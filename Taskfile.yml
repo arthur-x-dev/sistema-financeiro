@@ -1,0 +1,22 @@
+# Porta única de comandos do sistema-financeiro. As tasks do framework vêm de kit/base 0.2.0, com os ajustes da M-0001 do backprop-sandbox
+# (modelo/Taskfile.framework.yml); as da stack entram quando a primeira ficha definir a stack.
+version: '3'
+
+tasks:
+  hooks:test:
+    desc: Testa os guardrails de .claude/hooks contra amostras positivas e negativas
+    cmds:
+      - bash .claude/hooks/tests/run.sh
+      - bash .claude/hooks/tests/escopo.sh
+      # - bash .claude/hooks/tests/camadas.sh   # quando o repositório declarar `camadas` no config.json
+
+  check:
+    desc: Verificação antes do commit. Hoje só os hooks; lint, tipos e unidade entram com a stack
+    cmds:
+      - task: hooks:test
+
+  # --- o loop de backpropagation ----------------------------------------------
+  confrontar:
+    desc: 'Metade mecânica do confronto expectativa × diff: task confrontar [-- <id>] [--ate <sha>]'
+    cmds:
+      - python3 .claude/hooks/confrontar.py {{.CLI_ARGS}}
