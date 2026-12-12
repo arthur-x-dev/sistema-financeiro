@@ -1,0 +1,670 @@
+# ADR-0001 — O FinTrack é um monólito modular hexagonal em Java 21/Spring Boot 4 com SPA React em `/frontend`
+
+- **Status:** aceito (Arthur, 2026-12-12)
+- **Data:** 2026-12-12
+- **Origem:** pedido do Arthur em 2026-12-10 ([`docs/references/pedido-fintrack.md`](../references/pedido-fintrack.md)), com as decisões complementares do topo daquele arquivo
+- **Depende de resposta do Arthur:** sim — as perguntas da seção 9 (agregador real, hospedagem, e-mail/push, cadastro aberto, retenção LGPD, entre outras). Nenhuma bloqueia a Fase 0: a Q5 foi respondida (Spring Boot 4 com Java 21).
+
+## Contexto
+
+O pedido (`pedido-fintrack.md`, seção «FORMA DE TRABALHO», item 1) exige, antes de qualquer código:
+arquitetura, DER, lista de endpoints, decisões de integração bancária e riscos, aguardando aprovação.
+Este ADR é essa entrega. Ele é caro de mudar depois porque fixa: o corte dos 9 módulos e as regras
+de dependência (ArchUnit quebra o build), o esquema inicial do Flyway (migration aplicada não se
+edita), o contrato `/api/v1` (o front gera tipos a partir dele) e a porta `BankConnector` (todo adapter
+de banco depende dela).
+
+Decisões do Arthur já tomadas (2026-12-10) e respeitadas aqui:
+
+| # | Decisão | Efeito neste ADR |
+|---|---|---|
+| A1 | ADR antes da ficha da Fase 0 | Nenhuma ficha existe ainda; a Fase 0 nasce depois da aprovação deste ADR |
+| A2 | `PluggyConnector` contra contrato **simulado** em WireMock | Nenhuma rota, payload ou formato de assinatura do Pluggy ou de banco é citado como real; o contrato é nosso, em `docs/integrations.md` |
+| A3 | Só `Taskfile`, sem `Makefile` | `make up/test/e2e/cover` viram `task` (seção 6) |
+| A4 | Frontend em `/frontend` neste repositório, a partir do fim da Fase 1 | Fases 0 e 1 são só backend até o fluxo de auth fechar |
+
+O pedido deixa escolhas em aberto; a seção 1 recomenda uma para cada.
+
+## Decisão
+
+### 1. Stack
+
+**Backend (obrigatória pelo pedido, fixada aqui):** Java 21 LTS, Spring Boot 4.x (decisão do Arthur em 2026-12-12, Q5; o pedido dizia 3.x),
+Maven com wrapper (`./mvnw`), Spring Web/Data JPA/Security/Validation, PostgreSQL 16 + Flyway,
+Redis 7, RabbitMQ 3.13+, MapStruct, Lombok (moderado), springdoc-openapi, Actuator + Micrometer +
+Prometheus + Grafana, logs JSON (encoder Logback) com `correlationId`, Resilience4j, ShedLock.
+Testes: JUnit 5, Mockito, AssertJ, Testcontainers, RestAssured, WireMock, JaCoCo, ArchUnit, PIT.
+CI: GitHub Actions (`origin` já é GitHub).
+
+**Frontend (obrigatória pelo pedido):** React 19 + TypeScript `strict` (+ `noUncheckedIndexedAccess`),
+Vite, pnpm, React Router, TanStack Query/Virtual, Zustand (só UI), React Hook Form + Zod, Tailwind +
+shadcn/ui, Recharts, `openapi-typescript` + `openapi-fetch`, react-i18next, ESLint
+(typescript-eslint, jsx-a11y, react-hooks, `eslint-plugin-boundaries`), Prettier, Husky + lint-staged,
+Vitest + RTL + MSW, Playwright + `axe-core`.
+
+**Escolhas que o pedido deixou abertas:**
+
+| Escolha | Recomendação | Porquê (uma linha) |
+|---|---|---|
+| Hash de senha | **Argon2id** (`Argon2PasswordEncoder`, m=19 MiB, t=2, p=1 — mínimo OWASP; calibrar para ~250 ms no host) | Memory-hard, primeira recomendação OWASP; BCrypt trunca em 72 bytes |
+| Assinatura do JWT | **ES256** com `kid` no header | Chave e assinatura menores e verificação rápida; `kid` permite rotação sem derrubar sessões |
+| Análise estática | **Checkstyle + SpotBugs + find-sec-bugs** no `mvn verify` | Roda local e no CI sem servidor nem conta externa; Sonar exige SonarQube/SonarCloud |
+| Scan de dependências e imagem | **Trivy** (`fs` + `image`) | Uma ferramenta cobre as duas etapas do pipeline; Dependency-Check é lento e depende de chave da NVD |
+| Teste de carga | **k6** (contêiner `grafana/k6`) | Script curto, roda via `docker`, sem build; exporta para o Prometheus que já existe |
+| Tempo real no front | **Polling com TanStack Query** (`refetchInterval` 30 s na tela de transações, pausado com aba oculta) | `EventSource` não envia `Authorization`; polling funciona com o JWT em memória sem endpoint novo. SSE fica para ADR futuro se a latência incomodar |
+| Rate limiting | **Bucket4j com Redis (Lettuce)** | Algoritmo testado, estado compartilhado entre instâncias, sem código próprio de token bucket |
+| PDF de relatório | **OpenPDF** | Licença LGPL/MPL, API simples para tabela; evita licença AGPL do iText 7+ |
+| Pseudo-IDs | **UUID** gerado na aplicação (v7 preferido, biblioteca fixada na ficha da Fase 0) | Não expõe contagem, permite gerar antes de persistir; v7 mantém localidade no índice |
+| Layout do repositório | `backend/` (Maven, módulo único), `frontend/`, `docker-compose.yml` e `Taskfile.yml` na raiz | Separa o `case` de caminhos do `auto-test-runner` e as globs de ficha por stack |
+| Pacote raiz | `com.fintrack` | Curto e neutro; trocar custa só antes da Fase 0 |
+| Eventos entre módulos | Spring `ApplicationEvent` + **outbox próprio** (`outbox_events`) para o que precisa sobreviver a queda | Garantia de entrega sem framework novo além da stack obrigatória |
+| Multi-moeda | Moeda gravada em todo valor; **sem conversão** na v1; relatórios agrupados por moeda | Cumpre «moeda explícita» sem depender de fonte de câmbio (confirmar em Q11) |
+
+### 2. Arquitetura
+
+Monólito modular hexagonal, um processo Spring Boot, um banco. Pacotes `com.fintrack.<módulo>.<camada>`.
+
+| Módulo | Responsabilidade | Publica (API pública / eventos) |
+|---|---|---|
+| `auth` | Login, tokens, refresh com rotação, reset de senha, rate limit, bloqueio progressivo | `AuthenticatedUser` (porta), `UserLoggedIn`, `RefreshTokenReuseDetected` |
+| `users` | Perfil, roles, consentimentos LGPD, exportação e exclusão de dados | `UserQuery`, `UserRegistered`, `UserDeletionRequested` |
+| `accounts` | Instituições, contas, cartões, saldos | `AccountQuery`, `AccountBalanceChanged` |
+| `transactions` | Transações, tags, anexos, parcelas, recorrências, transferências, deduplicação | `TransactionQuery`, `TransactionCreated`, `TransactionRecategorized` |
+| `categories` | Categorias, regras, categorização automática e aprendizado | `Categorizer` (porta), `CategoryRuleLearned` |
+| `budgets` | Orçamentos mensais, metas, reserva de emergência | `BudgetThresholdReached` |
+| `integrations` | `BankConnector`, conexões, webhooks, polling, pipeline RabbitMQ, importação OFX/CSV | `BankConnectionStatusChanged` |
+| `notifications` | Regras de alerta, central de notificações, e-mail/webhook de saída | `NotificationSender` (porta) |
+| `reports` | Dashboard, relatórios, exportação CSV/PDF (somente leitura) | — |
+| `shared` | `Money`, `CurrencyCode`, `UserId`, paginação, `ProblemDetail`, correlation-id, auditoria | (kernel compartilhado, sem regra de negócio de módulo) |
+
+Camadas de cada módulo: `api` (controllers, DTOs `record`, mappers MapStruct) → `application` (casos de
+uso, portas de saída) → `domain` (entidades e regras em Java puro) ← `infrastructure` (JPA, Redis,
+RabbitMQ, clientes HTTP, implementa as portas).
+
+**Regras ArchUnit (cada uma vira um teste em `backend/src/test/java/com/fintrack/architecture/`):**
+
+| # | Regra |
+|---|---|
+| R1 | `..domain..` não depende de `org.springframework..`, `jakarta.persistence..`, `..api..`, `..application..`, `..infrastructure..` |
+| R2 | `..application..` não depende de `..api..` nem de `..infrastructure..` |
+| R3 | `..api..` não depende de `..infrastructure..`; nenhuma classe `@Entity` aparece em assinatura pública de `..api..` |
+| R4 | Entre módulos, o acesso permitido é **somente** a `com.fintrack.<outro>.application.port.in..` (interfaces públicas) e `com.fintrack.<outro>.domain.event..` (eventos); qualquer outro pacote de outro módulo é proibido. `shared` é acessível a todos e não acessa nenhum módulo |
+| R5 | Sem ciclo entre módulos (`slices().matching("com.fintrack.(*)..").should().beFreeOfCycles()`) |
+| R6 | `reports` só lê (`*Query`); nenhum módulo depende de `reports` |
+| R7 | Nenhum `double`/`float`/`Double`/`Float` em campo ou parâmetro de `..domain..` de `transactions`, `accounts`, `budgets`, `shared` |
+| R8 | Controllers não injetam `Repository`; só casos de uso |
+
+```mermaid
+flowchart LR
+  SPA["frontend (React SPA)"] -->|"/api/v1 + JWT"| API
+  AGG["agregador (contrato simulado)"] -->|"webhook HMAC"| WH
+  subgraph APP["backend (Spring Boot)"]
+    API["api: controllers"] --> UC["application: casos de uso"]
+    WH["integrations.api: webhook"] --> UC
+    UC --> DOM["domain: regras, Money, eventos"]
+    INFRA["infrastructure: JPA, Redis, AMQP, HTTP"] -.implementa portas.-> UC
+    SCHED["poller (Scheduler + ShedLock)"] --> UC
+    WK["workers AMQP"] --> UC
+  end
+  INFRA --> PG[("PostgreSQL 16")]
+  INFRA --> RD[("Redis")]
+  INFRA <--> MQ[("RabbitMQ")]
+  INFRA -->|"BankConnector"| AGG
+  INFRA -->|"SMTP"| MAIL["MailHog (dev)"]
+  APP -->|"/actuator/prometheus"| PROM["Prometheus"] --> GRAF["Grafana"]
+```
+
+**Convenções transversais (testáveis):**
+
+- Erro: `ProblemDetail` (RFC 7807) com `type = urn:fintrack:problem:<codigo>`, `title`, `status`,
+  `detail`, `instance`, `correlationId` e, em validação, `errors[{field, message}]`. Códigos mínimos:
+  `validation` 400, `unauthenticated` 401, `token-reused` 401, `forbidden` 403, `not-found` 404,
+  `conflict` 409, `rate-limited` 429 (com `Retry-After`), `provider-unavailable` 503.
+- Recurso de outro usuário responde **404** (não 403), para não revelar existência. 403 só para role insuficiente.
+- Listagem: `page` (0-based), `size` (padrão 20, máx. 100), `sort=campo,asc|desc` com lista branca por
+  recurso; resposta `{content: [...], page: {number, size, totalElements, totalPages}}`.
+- Correlation-id: header `X-Correlation-Id` aceito (UUID) ou gerado, no MDC, no `ProblemDetail`, no
+  header de mensagem AMQP e no `audit_log`.
+- Logs: JSON; e-mail, CPF, número de conta/cartão, tokens e `Authorization` mascarados por conversor do
+  Logback (teste: logar um DTO com esses campos não emite o valor).
+- Dinheiro: `Money(BigDecimal amount, CurrencyCode currency)`; escala 4 no banco; operações com
+  `RoundingMode.HALF_EVEN`; parcelamento distribui o resto na **primeira** parcela, e a soma das parcelas é
+  sempre igual ao total; somar moedas diferentes lança exceção.
+- Mês de orçamento e relatório: calculado no fuso do usuário (`users.timezone`, padrão
+  `America/Sao_Paulo`), armazenado em UTC.
+- Perfis Spring: `dev`, `test`, `prod`; `spring.jpa.hibernate.ddl-auto=validate`; `spring.flyway.clean-disabled=true` em todos.
+- Segredos só por variável de ambiente/Docker secret: `FINTRACK_JWT_PRIVATE_KEY`, `FINTRACK_JWT_KEY_ID`,
+  `FINTRACK_CRYPTO_KEYS` (mapa `kid→chave AES-256`), `FINTRACK_CRYPTO_ACTIVE_KEY_ID`,
+  `FINTRACK_WEBHOOK_SECRET_<PROVEDOR>`, `FINTRACK_AGGREGATOR_CLIENT_ID`/`_SECRET`, `SPRING_DATASOURCE_PASSWORD`,
+  `SPRING_RABBITMQ_PASSWORD`, `SPRING_DATA_REDIS_PASSWORD`, `SPRING_MAIL_PASSWORD`. Só nomes entram em `.env.example`.
+
+### 3. DER
+
+Colunas comuns omitidas do diagrama, presentes em toda tabela marcada «aud»: `created_at timestamptz NOT NULL`,
+`updated_at timestamptz NOT NULL`, `created_by uuid NULL` (nulo = sistema/integração), `version bigint NOT NULL`
+(lock otimista). Marcadas «sd» têm também `deleted_at timestamptz NULL` (soft delete; `@SQLRestriction("deleted_at IS NULL")`).
+Todo valor monetário é `NUMERIC(19,4)` acompanhado de coluna `char(3)` com `CHECK (col ~ '^[A-Z]{3}$')`.
+Toda data-hora é `timestamptz`; datas civis (mês de orçamento, data-alvo de meta) são `date`.
+
+```mermaid
+erDiagram
+  users ||--o{ refresh_tokens : "possui"
+  users ||--o{ password_reset_tokens : "possui"
+  users ||--o{ consents : "concede"
+  users ||--o{ bank_connections : "possui"
+  institutions ||--o{ bank_connections : "atende"
+  institutions ||--o{ accounts : "emite"
+  bank_connections ||--o{ accounts : "sincroniza"
+  users ||--o{ accounts : "possui"
+  accounts ||--o{ transactions : "contém"
+  bank_connections ||--o{ transactions : "origina"
+  categories ||--o{ transactions : "classifica"
+  categories ||--o{ categories : "pai de"
+  categories ||--o{ category_rules : "alvo de"
+  categories ||--o{ budgets : "limita"
+  users ||--o{ budgets : "define"
+  users ||--o{ goals : "define"
+  transactions ||--o{ transaction_tags : "marcada por"
+  tags ||--o{ transaction_tags : "aplicada em"
+  transactions ||--o{ attachments : "comprova"
+  recurrences ||--o{ transactions : "gera"
+  users ||--o{ notifications : "recebe"
+  users ||--o{ alert_rules : "configura"
+  bank_connections ||--o{ webhook_events : "recebe"
+  users ||--o{ audit_log : "ator"
+
+  users {
+    uuid id PK
+    citext email UK "único onde deleted_at IS NULL"
+    text password_hash "Argon2id"
+    text display_name
+    text roles "text[]: USER, ADMIN"
+    text status "ACTIVE, LOCKED, PENDING_DELETION"
+    text locale "pt-BR"
+    text timezone "America/Sao_Paulo"
+    timestamptz email_verified_at
+    bytea totp_secret_enc "v1.1, AES-GCM"
+  }
+  refresh_tokens {
+    uuid id PK
+    uuid user_id FK
+    uuid family_id "índice; revogação em bloco"
+    bytea token_hash UK "SHA-256 do token opaco"
+    uuid parent_id FK "token anterior da cadeia"
+    timestamptz expires_at
+    timestamptz used_at "rotação: uso único"
+    timestamptz revoked_at
+    text revoked_reason "LOGOUT, ROTATED, REUSE_DETECTED"
+  }
+  password_reset_tokens {
+    uuid id PK
+    uuid user_id FK
+    bytea token_hash UK
+    timestamptz expires_at "30 min"
+    timestamptz used_at
+  }
+  consents {
+    uuid id PK
+    uuid user_id FK
+    text purpose "TERMS, DATA_PROCESSING, BANK_SHARING"
+    text policy_version
+    timestamptz granted_at
+    timestamptz revoked_at
+  }
+  institutions {
+    uuid id PK
+    text name
+    char ispb UK "8 dígitos, nulo se não houver"
+    text logo_url
+  }
+  bank_connections {
+    uuid id PK
+    uuid user_id FK
+    uuid institution_id FK
+    text provider "AGGREGATOR, OFX_IMPORT, MANUAL"
+    text provider_connection_ref "id do lado do provedor; UK com provider"
+    text status "PENDING, ACTIVE, EXPIRED, REVOKED, ERROR"
+    text status_reason
+    bytea credentials_enc "AES-256-GCM, nonce 96 bits"
+    text credentials_key_id "kid da chave"
+    timestamptz consent_expires_at
+    timestamptz last_synced_at
+    timestamptz next_sync_at "índice parcial status=ACTIVE"
+  }
+  accounts {
+    uuid id PK
+    uuid user_id FK
+    uuid bank_connection_id FK
+    uuid institution_id FK
+    text external_id "UK com bank_connection_id"
+    text type "CHECKING, SAVINGS, CREDIT_CARD, INVESTMENT, CASH, OTHER"
+    text name
+    text number_masked "últimos 4"
+    numeric balance "19,4"
+    char balance_currency "ISO 4217"
+    timestamptz balance_updated_at
+    numeric credit_limit "19,4, só cartão"
+    smallint closing_day
+    smallint due_day
+  }
+  transactions {
+    uuid id PK
+    uuid user_id FK "denormalizado para tenancy e índice"
+    uuid account_id FK
+    uuid bank_connection_id FK
+    text external_id "UK com bank_connection_id, inclui soft-deletadas"
+    numeric amount "19,4, CHECK amount > 0"
+    char currency "ISO 4217"
+    text direction "DEBIT, CREDIT"
+    text status "PENDING, POSTED"
+    timestamptz booked_at
+    text description
+    text merchant_name
+    uuid category_id FK
+    text category_source "RULE, LEARNED, USER, NONE"
+    text origin "MANUAL, OFX, CSV, AGGREGATOR"
+    uuid transfer_group_id "par de transferência; fora de gasto"
+    uuid installment_group_id
+    smallint installment_number
+    smallint installment_total
+    uuid recurrence_id FK
+    boolean international
+    bytea fingerprint "hash conta+data+valor+descrição normalizada"
+    uuid duplicate_of_id FK "suspeita entre origens"
+    text notes
+  }
+  categories {
+    uuid id PK
+    uuid user_id FK "nulo = categoria do sistema"
+    uuid parent_id FK "um nível"
+    text name "UK com user_id e parent_id"
+    text kind "EXPENSE, INCOME, TRANSFER"
+  }
+  category_rules {
+    uuid id PK
+    uuid user_id FK
+    uuid category_id FK
+    text match_field "MERCHANT, DESCRIPTION"
+    text match_type "EQUALS, CONTAINS, STARTS_WITH; sem regex"
+    text pattern "normalizado: minúsculas, sem acento"
+    int priority
+    text source "SYSTEM, USER, LEARNED"
+    int hit_count
+  }
+  budgets {
+    uuid id PK
+    uuid user_id FK
+    uuid category_id FK
+    date month "dia 1; UK user+categoria+mês"
+    numeric amount "19,4, CHECK > 0"
+    char currency
+  }
+  goals {
+    uuid id PK
+    uuid user_id FK
+    text kind "GOAL, EMERGENCY_FUND"
+    text name
+    numeric target_amount "19,4"
+    numeric saved_amount "19,4"
+    char currency
+    date target_date
+    uuid account_id FK "opcional"
+  }
+  tags {
+    uuid id PK
+    uuid user_id FK
+    text name "UK com user_id"
+  }
+  transaction_tags {
+    uuid transaction_id PK,FK
+    uuid tag_id PK,FK
+  }
+  attachments {
+    uuid id PK
+    uuid transaction_id FK
+    text storage_key
+    text content_type "lista branca: pdf, png, jpeg"
+    bigint size_bytes
+    bytea sha256
+  }
+  recurrences {
+    uuid id PK
+    uuid user_id FK
+    uuid account_id FK
+    text rrule "MONTHLY, WEEKLY, YEARLY + dia"
+    numeric amount "19,4"
+    char currency
+    date next_occurrence
+  }
+  alert_rules {
+    uuid id PK
+    uuid user_id FK
+    text type "AMOUNT_ABOVE, CATEGORY_EXCEEDED, INTERNATIONAL, DUPLICATE_SUSPECT"
+    jsonb params "ex.: limite Money"
+    text channels "text[]: IN_APP, EMAIL, WEBHOOK"
+    boolean enabled
+  }
+  notifications {
+    uuid id PK
+    uuid user_id FK
+    text type
+    text title
+    text body
+    jsonb payload
+    text dedupe_key "UK com user_id"
+    timestamptz read_at
+    text delivery_status "PENDING, SENT, FAILED"
+  }
+  webhook_events {
+    uuid id PK
+    text provider
+    text external_event_id "UK com provider"
+    uuid bank_connection_id FK "resolvido no processamento"
+    timestamptz signed_at "timestamp da assinatura"
+    timestamptz received_at
+    jsonb payload "minimizado"
+    text status "RECEIVED, PUBLISHED, PROCESSED, FAILED"
+    int attempts
+    text last_error
+  }
+  outbox_events {
+    uuid id PK
+    text aggregate_type
+    uuid aggregate_id
+    text event_type
+    jsonb payload
+    timestamptz occurred_at
+    timestamptz published_at "índice parcial IS NULL"
+  }
+  audit_log {
+    bigint id PK
+    uuid actor_user_id "sem FK: sobrevive à exclusão"
+    text action
+    text entity_type
+    uuid entity_id
+    timestamptz occurred_at
+    text correlation_id
+    bytea ip_hash
+    jsonb details "mascarado"
+  }
+```
+
+Tabelas «aud»+«sd»: `users`, `bank_connections`, `accounts`, `transactions`, `categories`, `category_rules`,
+`budgets`, `goals`, `tags`, `attachments`, `recurrences`, `alert_rules`. Só «aud»: `consents`, `notifications`,
+`institutions`. Sem auditoria de linha (registros técnicos/imutáveis): `refresh_tokens`,
+`password_reset_tokens`, `webhook_events`, `outbox_events`, `audit_log`, `shedlock`. A tabela `shedlock` segue o
+esquema da biblioteca e não entra no diagrama.
+
+**Índices e restrições obrigatórios (cada linha é verificável por teste de migration com Testcontainers):**
+
+| Tabela | Índice / restrição |
+|---|---|
+| `transactions` | `(user_id, booked_at DESC)`; `(account_id, booked_at DESC)`; `(user_id, category_id, booked_at)`; `UNIQUE (bank_connection_id, external_id) WHERE external_id IS NOT NULL` (sem filtro de `deleted_at`: transação importada e apagada não volta); `(user_id, fingerprint)`; `CHECK (amount > 0)`; `CHECK ((installment_number IS NULL) = (installment_total IS NULL))` |
+| `accounts` | `UNIQUE (bank_connection_id, external_id) WHERE external_id IS NOT NULL`; `(user_id) WHERE deleted_at IS NULL` |
+| `bank_connections` | `UNIQUE (provider, provider_connection_ref)`; `(next_sync_at) WHERE status = 'ACTIVE'` |
+| `refresh_tokens` | `UNIQUE (token_hash)`; `(family_id)`; `(user_id, expires_at)` |
+| `webhook_events` | `UNIQUE (provider, external_event_id)`; `(status, received_at)` |
+| `budgets` | `UNIQUE (user_id, category_id, month) WHERE deleted_at IS NULL`; `CHECK (extract(day FROM month) = 1)` |
+| `notifications` | `UNIQUE (user_id, dedupe_key)`; `(user_id, read_at, created_at DESC)` |
+| `category_rules` | `(user_id, priority)` |
+| `users` | `UNIQUE (email) WHERE deleted_at IS NULL` |
+| `audit_log` | `(entity_type, entity_id)`; `(actor_user_id, occurred_at)`; papel da aplicação sem `UPDATE`/`DELETE` nesta tabela |
+| todas as FKs | `ON DELETE RESTRICT` (exclusão é soft delete; o expurgo LGPD apaga em ordem explícita) |
+
+### 4. Endpoints `/api/v1`
+
+Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrado por `user_id` do token.
+
+| Método | Rota | Módulo | Fase |
+|---|---|---|---|
+| GET | `/actuator/health`, `/actuator/prometheus` (porta de gestão separada) | infra | 0 |
+| GET | `/v3/api-docs`, `/swagger-ui.html` (só `dev`/`test`) | infra | 0 |
+| POST | `/api/v1/auth/register` «público» | auth | 1 |
+| POST | `/api/v1/auth/login` «público», rate-limited | auth | 1 |
+| POST | `/api/v1/auth/refresh` «público», lê cookie `fintrack_rt` | auth | 1 |
+| POST | `/api/v1/auth/logout` | auth | 1 |
+| POST | `/api/v1/auth/password/forgot` «público», sempre 202 | auth | 1 |
+| POST | `/api/v1/auth/password/reset` «público» | auth | 1 |
+| GET, PATCH | `/api/v1/users/me` | users | 1 |
+| PUT | `/api/v1/users/me/password` | users | 1 |
+| GET, POST | `/api/v1/users/me/consents`; DELETE `/api/v1/users/me/consents/{purpose}` | users | 1 |
+| POST | `/api/v1/users/me/data-exports` (202); GET `/api/v1/users/me/data-exports/{id}` | users | 1 |
+| DELETE | `/api/v1/users/me` (202, exclusão LGPD) | users | 1 |
+| GET | `/api/v1/admin/users` (ADMIN) | users | 1 |
+| GET | `/api/v1/institutions` | accounts | 2 |
+| GET, POST | `/api/v1/accounts`; GET, PATCH, DELETE `/api/v1/accounts/{id}` | accounts | 2 |
+| GET, POST | `/api/v1/transactions` (filtros: `from`, `to`, `accountId`, `categoryId`, `minAmount`, `maxAmount`, `q`, `status`, `direction`, `tag`); POST aceita `installments` | transactions | 2 |
+| GET, PATCH, DELETE | `/api/v1/transactions/{id}` | transactions | 2 |
+| PUT | `/api/v1/transactions/{id}/category` (alimenta o aprendizado) | transactions | 2 |
+| POST, GET, DELETE | `/api/v1/transactions/{id}/attachments`, `/api/v1/transactions/{id}/attachments/{attachmentId}` | transactions | 2 |
+| GET | `/api/v1/tags` | transactions | 2 |
+| POST | `/api/v1/transfers` (cria o par débito/crédito) | transactions | 2 |
+| GET, POST | `/api/v1/recurrences`; PATCH, DELETE `/api/v1/recurrences/{id}` | transactions | 2 |
+| GET, POST | `/api/v1/categories`; PATCH, DELETE `/api/v1/categories/{id}` | categories | 2 |
+| GET, POST | `/api/v1/category-rules`; PATCH, DELETE `/api/v1/category-rules/{id}` | categories | 2 |
+| GET | `/api/v1/integrations/providers` | integrations | 3 |
+| POST | `/api/v1/bank-connections` (inicia conexão; devolve o que o contrato simulado definir para o widget do agregador) | integrations | 3 |
+| GET | `/api/v1/bank-connections`; GET `/api/v1/bank-connections/{id}` | integrations | 3 |
+| POST | `/api/v1/bank-connections/{id}/sync` (rate-limited); POST `/api/v1/bank-connections/{id}/reconnect` | integrations | 3 |
+| DELETE | `/api/v1/bank-connections/{id}` (revoga consentimento) | integrations | 3 |
+| POST | `/api/v1/imports` (multipart OFX/CSV, 202); GET `/api/v1/imports/{id}` (relatório: novas, duplicadas, erros por linha) | integrations | 3 |
+| POST | `/api/v1/webhooks/{provider}` «público», HMAC | integrations | 3 |
+| GET | `/api/v1/admin/dead-letters`; POST `/api/v1/admin/dead-letters/{id}/replay` (ADMIN) | integrations | 3 |
+| GET, POST | `/api/v1/budgets`; GET, PATCH, DELETE `/api/v1/budgets/{id}` (GET traz consumo e %) | budgets | 4 |
+| GET, POST | `/api/v1/goals`; PATCH, DELETE `/api/v1/goals/{id}` | budgets | 4 |
+| GET | `/api/v1/notifications`; PUT `/api/v1/notifications/{id}/read`; POST `/api/v1/notifications/read-all` | notifications | 4 |
+| GET, POST | `/api/v1/alert-rules`; PATCH, DELETE `/api/v1/alert-rules/{id}` | notifications | 4 |
+| GET, PUT | `/api/v1/notification-preferences` | notifications | 4 |
+| GET | `/api/v1/reports/dashboard` | reports | 4 |
+| GET | `/api/v1/reports/spending-by-category`, `/monthly-evolution`, `/cash-flow`, `/month-comparison` (prefixo `/api/v1/reports`) | reports | 4 |
+| GET | `/api/v1/reports/{report}/export?format=csv\|pdf` | reports | 4 |
+| POST, DELETE | `/api/v1/auth/2fa` (setup/verify/disable) | auth | v1.1 |
+
+Cookie do refresh: `fintrack_rt`, `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`. Access token no corpo
+da resposta de `login`/`refresh`, nunca em cookie legível nem em storage do browser.
+
+### 5. Integração bancária
+
+**Premissa (A2 e pedido, item 5 da «FORMA DE TRABALHO»):** não sabemos com certeza a API real do Pluggy
+nem de nenhum banco. O `PluggyConnector` é escrito contra um **contrato simulado** que nós definimos em
+`docs/integrations.md` e servimos com WireMock (`backend/src/test/resources/wiremock/aggregator/`). Quando o
+Arthur escolher o agregador (Q1), o contrato real substitui o simulado **dentro do adapter**; domínio, fila e
+tabelas não mudam. Nenhuma rota, campo ou esquema de assinatura do provedor real é dado como fato neste ADR.
+
+**Porta (domínio, `com.fintrack.integrations.domain.port`):**
+
+```java
+public interface BankConnector {
+    ProviderId provider();
+    ConnectionStart startConnection(UserId user, InstitutionRef institution);
+    ConnectionStatus fetchStatus(BankConnectionRef connection);
+    List<ExternalAccount> fetchAccounts(BankConnectionRef connection);
+    TransactionPage fetchTransactions(BankConnectionRef connection, Instant since, Cursor cursor);
+    void revoke(BankConnectionRef connection);
+}
+```
+
+Erros da porta são tipados: `ConsentExpiredException` → `EXPIRED`, `ConsentRevokedException` → `REVOKED`,
+`ProviderUnavailableException` (timeout, 5xx, 429) → retry, `InvalidPayloadException` → DLQ sem retry.
+
+| Adapter | Fonte | Observação |
+|---|---|---|
+| `PluggyConnector` | agregador, contrato simulado | Resilience4j: `CircuitBreaker` + `TimeLimiter` + `RateLimiter` por provedor; credenciais de cliente via env |
+| `OfxImportConnector` | arquivo OFX/CSV enviado | `external_id` = hash de `(BANKID, ACCTID, FITID)`; CSV sem id usa `fingerprint` e marca duplicata em vez de inserir |
+| `ManualConnector` | entrada manual | Conexão `MANUAL` única por usuário; `external_id` nulo |
+
+PDF de fatura fica **fora** da v1 (Q12): parser por banco é frágil e não há especificação.
+
+**Webhook** (`POST /api/v1/webhooks/{provider}`), na ordem, cada passo com teste:
+
+1. Lê o corpo cru (limite 256 KiB; acima → 413).
+2. Verifica assinatura HMAC-SHA256 com `FINTRACK_WEBHOOK_SECRET_<PROVEDOR>`, comparação em tempo constante.
+   No contrato simulado: header `X-Signature: t=<epoch>,v1=<hex(HMAC(secret, t + "." + corpo))>`. Inválida → 401, nada persiste.
+3. Anti-replay: `|agora − t| > 5 min` → 401.
+4. Idempotência: `INSERT ... ON CONFLICT (provider, external_event_id) DO NOTHING` em `webhook_events`; duplicado → 200 sem republicar.
+5. Mesma transação grava `outbox_events`; responde 202. O relay do outbox publica no RabbitMQ e marca `PUBLISHED`.
+
+**Polling de reforço:** `@Scheduled` a cada 15 min com ShedLock (JDBC, tabela `shedlock`); seleciona conexões
+`ACTIVE` com `next_sync_at <= now()` em lotes e publica `SyncRequested` no mesmo pipeline. Sync manual
+(`/sync`) usa o mesmo caminho, limitado a 1 por conexão a cada 5 min.
+
+**Pipeline RabbitMQ:**
+
+| Item | Valor |
+|---|---|
+| Exchange | `fintrack.integrations` (topic) |
+| Filas | `integrations.webhook-received`, `integrations.sync-requested` |
+| DLX / DLQ | `fintrack.integrations.dlx` → `<fila>.dlq` |
+| Worker | normaliza para `Transaction` → deduplica (`UNIQUE (bank_connection_id, external_id)` + `fingerprint` entre origens) → categoriza (`Categorizer`) → persiste → `outbox_events` com `TransactionCreated` |
+| Retry | Spring Retry no listener: 5 tentativas, backoff exponencial 1 s ×2 até 30 s, com jitter; esgotou → `RejectAndDontRequeue` → DLQ |
+| Circuit breaker | Resilience4j por provedor (janela 20 chamadas, abre com 50% de falha, meia-abertura em 60 s); aberto → `ProviderUnavailableException` → retry/DLQ |
+| Garantia | at-least-once; idempotência pelas UKs; `messageId` = id do `webhook_events`/`outbox_events`; `correlationId` no header |
+| Reprocessamento | `POST /api/v1/admin/dead-letters/{id}/replay` (ADMIN) republica na fila de origem e grava `audit_log` |
+| Pendente → efetivada | mesmo `external_id` atualiza `status` para `POSTED`; não cria linha nova |
+
+**Estados da conexão** (`bank_connections.status`):
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING: POST /bank-connections
+  PENDING --> ACTIVE: consentimento confirmado
+  PENDING --> ERROR: falha na criação
+  ACTIVE --> EXPIRED: ConsentExpired / consent_expires_at
+  ACTIVE --> REVOKED: usuário revoga ou provedor informa
+  ACTIVE --> ERROR: erro não transitório após retries
+  EXPIRED --> ACTIVE: reconnect
+  ERROR --> ACTIVE: reconnect ou sync bem-sucedido
+  REVOKED --> [*]
+```
+
+Toda transição publica `BankConnectionStatusChanged`; `notifications` cria notificação (dedupe por
+`connection_id + status`). `EXPIRED`/`REVOKED` param o polling. Revogação apaga `credentials_enc`.
+
+**Criptografia em repouso:** `credentials_enc` com AES-256-GCM, nonce aleatório de 96 bits por gravação,
+`credentials_key_id` aponta a chave em `FINTRACK_CRYPTO_KEYS` (fora do banco). Rotação: chave nova vira ativa,
+job regrava com a nova; leitura aceita qualquer `kid` conhecido.
+
+### 6. Mapeamento para o `Taskfile.yml`
+
+| Pedido (`make`) / pendência do `TODO.md` | `task` | O que roda |
+|---|---|---|
+| `make up` | `task up` | `docker compose up -d --wait` (app, postgres, redis, rabbitmq, prometheus, grafana, mailhog) |
+| — | `task down` | `docker compose down` **sem** `-v` (volumes ficam; apagar volume é do Arthur) |
+| `make test` | `task test` | testes de unidade e ArchUnit (surefire), sem contêiner |
+| — | `task test:it` | integração com Testcontainers (failsafe, `*IT`) |
+| `make e2e` | `task test:e2e` | E2E do backend (`*E2E`, RestAssured + Testcontainers) |
+| `make cover` | `task cover` | `./mvnw -f backend/pom.xml verify` com `jacoco:check`; imprime o caminho do HTML |
+| Definição de pronto (`mvn verify`) | `task verify` | suíte inteira + gates (JaCoCo, Checkstyle, SpotBugs) |
+| pendente `task lint` | `task lint` | Checkstyle + SpotBugs; após a Fase 1 também `pnpm lint` e `tsc --noEmit` |
+| pendente `task build` | `task build` | `./mvnw package -DskipTests`; após a Fase 1 também `pnpm build` |
+| pendente `task test:filtro` | `task test:filtro -- <Classe>` | `-Dtest=<Classe>` |
+| pendente `task dev` | `task dev` | `task up` da infra + `spring-boot:run` com perfil `dev` |
+| pendente `task db:migrate` | `task db:migrate` | Flyway contra o Postgres do compose local |
+| pendente `task test:web` | `task test:web` | Vitest com cobertura v8 (a partir do fim da Fase 1) |
+| pendente `task test:web:filtro` | `task test:web:filtro -- <arquivo>` | `vitest related` |
+| — | `task test:web:e2e` | Playwright (3 navegadores) + `axe-core` contra o compose |
+| — | `task api:export` / `task web:api` | exporta o OpenAPI do backend / gera `openapi-typescript` no front |
+| — | `task mutation` | PIT em `auth`, `shared.money`, `transactions.domain`, `budgets.domain` |
+| — | `task scan` | Trivy `fs` + `image` |
+| — | `task image` | `docker build` multi-stage |
+| — | `task load` | k6 em `GET /transactions` e no webhook |
+| `task check` (já existe) | `task check` | passa a rodar `hooks:test` + `lint` + `test` (+ `test:web` após a Fase 1) |
+
+Continuam pendentes, fora desta stack: `task contracts:propagate` e `task limpar` (kits não instalados).
+
+### 7. Fases
+
+Cada fase vira uma ou mais fichas `M-NNNN`. Dono de cada passo, sempre: `qa-tester` escreve a ficha e os
+testes vermelhos; `implementador` escreve o código dentro de `arquivos:`; `docs-writer` atualiza README,
+`docs/security.md` e `docs/integrations.md`. Todo prompt dessas delegações leva o bloco de
+[`docs/references/subagent-checklist.md`](../references/subagent-checklist.md), mais as regras próprias da fase
+(última coluna).
+
+| Fase | Entrega | Critério de pronto (comando que passa) | Regras que a fase precisa carregar no prompt |
+|---|---|---|---|
+| 0 | Esqueleto `backend/`, compose completo, Flyway `V1` vazia de domínio + `shedlock`/`outbox_events`, ArchUnit R1–R8, JaCoCo gate, CI, `Dockerfile` não-root com healthcheck | `task up` sobe tudo e `/actuator/health` = UP; `task verify` verde; CI verde no PR | checklist 2, 6, 7; `ddl-auto=validate`; `flyway clean` desabilitado |
+| 1 | `auth` + `users`: cadastro, login, refresh com rotação e detecção de reuso, logout, reset, rate limit, LGPD (consentimento, exportação, exclusão); ao fim, esqueleto do `/frontend` com telas de login/cadastro/recuperação | `task test:e2e` com fluxos E2E 1, 2 e 6 verdes; `task cover` ≥ 95% em `auth`; `task mutation` ≥ 70% em `auth`; `task test:web` verde | checklist 5, 7; 404 para recurso alheio; nenhum token em storage do browser |
+| 2 | `accounts`, `transactions`, `categories`: CRUD, filtros, parcelas, transferências, recorrências, tags, anexos, categorização por regra e aprendizado; telas de transações e contas | E2E 6 estendido a contas/transações; testes de `Money` e parcelas; `task cover` ≥ 95% em `shared.money` e `transactions.domain`; `task test:web` verde | R7 (sem `double`); soma das parcelas = total; transferência fora de gasto |
+| 3 | `integrations`: `BankConnector`, 3 adapters, webhook, polling, pipeline RabbitMQ, DLQ, importação OFX/CSV; tela de conexões e importação | E2E 3, 4 e 7 verdes; WireMock cobre sucesso, timeout, 429, 500, payload inválido, consentimento revogado; `task test:web:e2e` cenários 5 e 7 | contrato simulado, nenhuma API real; segredo só por env; DLQ nunca descarta |
+| 4 | `budgets`, `notifications`, `reports`: orçamentos 80/100%, metas, regras de alerta, e-mail via MailHog, relatórios e exportação CSV/PDF; telas correspondentes | E2E 5 verde; alerta de 80% e 100% disparado uma única vez por mês (dedupe); `task test:web:e2e` cenários 4 e 6 | mês no fuso do usuário; `reports` só lê |
+| 5 | Observabilidade (dashboards Grafana versionados, métricas de fila/webhook), hardening (headers, CSP, CORS), Trivy, k6, Lighthouse | `task scan` sem HIGH/CRITICAL não justificado; `task load` dentro do SLO acordado na ficha; Playwright 8 cenários em 3 navegadores + axe sem violação AA; Lighthouse ≥ 90 | nada de segredo em dashboard/log; CSP sem `unsafe-inline` |
+
+## Consequências
+
+- **Passa a ser verdade:** o `backend/` é Maven módulo único com 9 módulos por pacote; ArchUnit R1–R8 quebra o
+  build; nenhum `double`/`float` em dinheiro; toda tabela de usuário tem `user_id` e todo acesso filtra por ele;
+  recurso alheio é 404; migration aplicada não se edita (nova `V<n>`); o frontend só fala com o backend pelo
+  client gerado do OpenAPI.
+- **Passa a ser proibido:** `ddl-auto=update`, `flyway clean`, H2 em teste, entidade JPA em DTO, chamada ao
+  provedor real em teste, token em `localStorage`/`sessionStorage`, segredo em literal (inclusive em teste,
+  compose e `.env.example`).
+- **Fica mais caro:** domínio puro separado de entidade JPA (mapeamento MapStruct a mais em cada módulo); o
+  outbox (tabela + relay) em vez de publicar direto; testes de integração exigem Docker no CI e na máquina.
+- **`implementador`:** respeita R1–R8 e as convenções da seção 2; não escolhe biblioteca fora desta lista sem ADR.
+- **`qa-tester`:** cada linha das tabelas de índices, regras ArchUnit, webhook e convenções é um caso; o contrato
+  de erro é o `ProblemDetail` da seção 2; o contrato externo é o simulado em `docs/integrations.md`.
+- **`docs-writer`:** `README.md` (setup em 5 min via `task up`), `docs/security.md`, `docs/integrations.md`
+  (contrato simulado, estados, pipeline), diagrama desta ADR mantido em sincronia.
+- **Ajustes em `.claude/**` pedidos (aplica o loop principal, na ficha da Fase 0, com `causa: M-NNNN D`):**
+  - `settings.json`: `autoMode.environment` com a stack, o compose local e os alvos `task`; `allow` de `task *` já cobre os comandos.
+  - `agents/implementador.md`: papel, escopo `backend/**` (e `frontend/**` a partir do fim da Fase 1, ou agente separado — Q10), fronteira e contrato.
+  - `agents/tech-lead.md`: preencher `{{PROJETO}}` = FinTrack; decisões externas = nenhuma até o agregador real (Q1).
+  - `agents/qa-tester.md`: contrato de erro = `ProblemDetail` desta ADR; arquivo de contrato = OpenAPI exportado.
+  - `hooks/auto-test-runner.sh`: hoje só trata `*.ts|*.tsx`; acrescentar `*.java` com `backend/src/main/*` → `task test:filtro` e `frontend/src/*` → `task test:web:filtro`.
+  - `hooks/config.json`: `segredos.sem_literal_em_lugar_nenhum` com os nomes de env da seção 2; `caminhos_sinteticos` + `backend/src/test/`, `frontend/src/tests/`, `frontend/e2e/`; `camadas` = `api → application → domain ← infrastructure` (ativa `tests/camadas.sh`); `artefatos`: `backend/src/main/resources/db/migration/` ↔ esquema, controllers ↔ `docs/artifacts/api.yml` (ou o OpenAPI exportado); `comandos_bloqueados` + `flyway(:|\s)clean` e `docker compose .*down.*(-v|--volumes)`; `fronteira.ativa: true` no fim da Fase 1 (front só importa do client gerado).
+  - `Taskfile.yml` (não é `.claude/`, mas é porta única): alvos da seção 6, na ficha da Fase 0.
+
+## Alternativas rejeitadas
+
+- **Microsserviços por módulo** — operação e consistência distribuída sem ganho para um usuário/poucos usuários; o pedido manda monólito modular.
+- **Maven multi-módulo (um artefato por módulo)** — impõe fronteira em compilação, mas multiplica POMs e configuração de JaCoCo/PIT; ArchUnit, exigido pelo pedido, basta.
+- **Spring Modulith** — daria verificação de módulos e registro de eventos, mas duplica o papel do ArchUnit exigido e acrescenta dependência fora da lista; reavaliar em ADR se o outbox próprio pesar.
+- **Entidades JPA como modelo de domínio** — menos código, mas viola R1 e prende regra financeira ao Hibernate.
+- **`amount` com sinal** — some a coluna `direction`, mas facilita somar débito como crédito por engano; `amount > 0` + `direction` é verificável por `CHECK`.
+- **Publicar no RabbitMQ direto no webhook** — perde evento se o broker cair entre o commit e o publish; outbox fecha essa janela.
+- **Retry por fila com TTL (delay queues)** — mais peças na topologia; retry no listener com backoff cobre o caso e é testável com Testcontainers.
+- **BCrypt, RS256, Sonar, Dependency-Check, Gatling, SSE/WebSocket** — ver o porquê na tabela da seção 1.
+- **Regex em `category_rules`** — risco de ReDoS com padrão escrito pelo usuário; `EQUALS/CONTAINS/STARTS_WITH` sobre texto normalizado bastam.
+- **Parser de PDF de fatura na v1** — depende do layout de cada banco, sem especificação; OFX/CSV cobrem o fallback.
+
+## 8. Riscos
+
+| Risco | Tipo | Mitigação |
+|---|---|---|
+| Agregador real difere do contrato simulado (assinatura, paginação, ids que mudam de pendente para efetivada) | integração | Contrato isolado no adapter; testes de contrato WireMock; quando Q1 for respondida, ficha própria só para trocar o contrato; `fingerprint` como segunda linha de deduplicação |
+| Custo e elegibilidade do agregador para pessoa física | integração | Q1; `OfxImportConnector` e `ManualConnector` entregam valor sem agregador |
+| Consentimento Open Finance expira em silêncio | integração | `consent_expires_at` + polling marca `EXPIRED` + notificação antes do vencimento |
+| Webhook forjado ou repetido | segurança | HMAC em tempo constante, janela de 5 min, UK de evento, limite de corpo, rate limit por IP |
+| Vazamento de credencial bancária | segurança/LGPD | AES-256-GCM com chave fora do banco, `kid` para rotação, revogação apaga o cifrado, nada em log |
+| Roubo de refresh token | segurança | Rotação + detecção de reuso revoga a família; cookie `HttpOnly; Secure; SameSite=Strict; Path` restrito |
+| Usuário A lê dados de B (IDOR) | segurança | `user_id` em toda consulta, 404, E2E 6 em todo módulo novo |
+| Força bruta no login / enumeração de e-mail | segurança | Bucket4j por IP e por e-mail, bloqueio progressivo, resposta e tempo uniformes em login e `forgot` |
+| Dado pessoal em log, métrica ou `audit_log` | LGPD | Conversor de mascaramento + teste; `audit_log.details` mascarado; IP só como hash |
+| Exclusão LGPD incompleta (backups, filas, anexos) | LGPD | Expurgo em ordem explícita; anexos apagados do storage; política de retenção (Q7) documentada em `docs/security.md` |
+| Arredondamento e parcelas erradas | técnico | `Money` com `HALF_EVEN`, propriedade «soma das parcelas = total», PIT ≥ 70% |
+| Mês de orçamento errado na virada (UTC × fuso) | técnico | Cálculo no fuso do usuário, testes na virada de mês e no horário de verão histórico |
+| Mensagem perdida ou processada duas vezes | técnico | Outbox + at-least-once + UKs idempotentes; DLQ com replay auditado |
+| Mudanças de API do Spring Boot 4 (Security, Jackson, starters) em relação a exemplos de 3.x | técnico | Q5 respondida; versão exata e compatibilidade de springdoc, ShedLock, Resilience4j, Bucket4j e MapStruct conferidas na ficha da Fase 0 |
+| Gate de 85%/95% incentiva teste raso | técnico | PIT nos módulos críticos; confronto rejeita teste sem asserção de comportamento |
+| Testcontainers lento no CI | técnico | Reuso de contêiner por suíte, `test` sem contêiner separado de `test:it`/`test:e2e` |
+| Listagem de transações lenta com volume | técnico | Índices da seção 3; `task load` na Fase 5; keyset pagination por ADR se precisar |
+
+## 9. Perguntas em aberto para o Arthur
+
+| # | Pergunta | Bloqueia | Recomendação provisória |
+|---|---|---|---|
+| Q1 | Qual agregador real (Pluggy, Belvo, outro) e quando? Você tem ou terá conta/contrato com ele? | troca do contrato simulado (pós-Fase 3) | Seguir simulado; decidir até o fim da Fase 3 |
+| Q2 | Onde roda em produção (VPS, nuvem, servidor em casa)? Há domínio e TLS? | Fase 5, cookies `Secure`, Docker secrets, backup | Compose em VPS com proxy TLS |
+| Q3 | E-mail em produção: qual provedor SMTP? | Fase 4 (prod) | MailHog em dev; SMTP genérico por env |
+| Q4 | «Push» é Web Push no navegador (VAPID), webhook de saída (ex.: para um app de mensagens) ou os dois? | Fase 4 | Webhook de saída assinado na v1; Web Push depois |
+| Q5 | ~~Manter Spring Boot 3.x ou autorizar Boot 4?~~ **Respondida em 2026-12-12: Spring Boot 4 com Java 21.** | Fase 0 | — |
+| Q6 | O sistema é só seu ou multiusuário? Cadastro aberto, por convite ou desligado após criar sua conta? | Fase 1 | Cadastro desligável por env (`FINTRACK_SIGNUP_ENABLED`), isolamento por usuário mantido |
+| Q7 | Prazos de retenção: `audit_log`, `webhook_events`, dados após pedido de exclusão, backups? | Fase 1 (exclusão), Fase 3 | 30 dias de carência na exclusão; webhooks 90 dias; audit 5 anos |
+| Q8 | Anexos: volume local ou storage compatível com S3 (MinIO)? Limite de tamanho? | Fase 2 | Porta `AttachmentStorage`, volume local em dev, 10 MiB |
+| Q9 | CI: publicar imagem em tag no GHCR do repositório `arthur-x-dev/sistema-financeiro`? Repositório público ou privado (afeta minutos de Actions)? | Fase 0 | GHCR, publicação só em tag `v*` |
+| Q10 | Um `implementador` para back e front, ou dois agentes (`backend`/`frontend`) a partir do fim da Fase 1? | fim da Fase 1 | Dois agentes, cada um com seu escopo de pastas |
+| Q11 | Multi-moeda: basta guardar a moeda e não converter na v1? | Fase 2 | Sim; relatórios só consolidam BRL |
+| Q12 | PDF de fatura fica fora da v1? | Fase 3 | Fora |
+| Q13 | 2FA (TOTP) fica para depois da Fase 5 (v1.1)? | — | Sim; coluna já prevista |
+| Q14 | Fuso padrão `America/Sao_Paulo` para mês de orçamento e relatório está certo? | Fase 2 | Sim |
+| Q15 | Grafana/Prometheus em produção também, ou só em dev? | Fase 5 | Ambos, atrás de autenticação |

@@ -6,5 +6,4 @@ supera o anterior.
 
 | ADR | Decisão | Status |
 |---|---|---|
-
-Nenhuma decisão registrada ainda. A primeira deve ser a da stack, que nasce com a primeira ficha.
+| [0001](0001-fintrack-stack-e-arquitetura.md) | O FinTrack é um monólito modular hexagonal em Java 21/Spring Boot 4 com SPA React em `/frontend` (stack, módulos, DER, endpoints, integração bancária, fases e riscos) | aceito |

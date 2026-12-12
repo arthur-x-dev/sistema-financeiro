@@ -2,7 +2,8 @@
 
 ## Em aberto
 
-- [ ] **Primeira ficha (`/expectativa`)**: escolher a stack e registrar a decisão em `docs/adr/0001-*.md`.
+- [x] **Stack escolhida**: ADR-0001 aceito em 2026-12-12 (Java 21, Spring Boot 4, React 19).
+- [ ] **Primeira ficha (`/expectativa`)**: M-0001, Fase 0 do ADR-0001.
 - [ ] **Preencher os `AJUSTE`** na primeira ficha:
   - `.claude/settings.json`: `autoMode.environment` e o `allow` da stack;
   - `.claude/agents/implementador.md`: nome do papel, escopo, contrato e fronteira (e o `{{PROJETO}}`);
