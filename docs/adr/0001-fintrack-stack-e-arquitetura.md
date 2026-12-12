@@ -1,6 +1,7 @@
 # ADR-0001 — O FinTrack é um monólito modular hexagonal em Java 21/Spring Boot 4 com SPA React em `/frontend`
 
 - **Status:** aceito (Arthur, 2026-12-12)
+- **Complementado por:** [ADR-0002](0002-estrategia-de-testes.md), que absorve as mudanças M1–M13 (dinheiro como string no JSON, revogação com reserva no Postgres, Mailpit no lugar do MailHog, entre outras); onde divergirem, vale o ADR-0002
 - **Data:** 2026-12-12
 - **Origem:** pedido do Arthur em 2026-12-10 ([`docs/references/pedido-fintrack.md`](../references/pedido-fintrack.md)), com as decisões complementares do topo daquele arquivo
 - **Depende de resposta do Arthur:** sim — as perguntas da seção 9 (agregador real, hospedagem, e-mail/push, cadastro aberto, retenção LGPD, entre outras). Nenhuma bloqueia a Fase 0: a Q5 foi respondida (Spring Boot 4 com Java 21).
@@ -661,7 +662,7 @@ testes vermelhos; `implementador` escreve o código dentro de `arquivos:`; `docs
 | Q6 | O sistema é só seu ou multiusuário? Cadastro aberto, por convite ou desligado após criar sua conta? | Fase 1 | Cadastro desligável por env (`FINTRACK_SIGNUP_ENABLED`), isolamento por usuário mantido |
 | Q7 | Prazos de retenção: `audit_log`, `webhook_events`, dados após pedido de exclusão, backups? | Fase 1 (exclusão), Fase 3 | 30 dias de carência na exclusão; webhooks 90 dias; audit 5 anos |
 | Q8 | Anexos: volume local ou storage compatível com S3 (MinIO)? Limite de tamanho? | Fase 2 | Porta `AttachmentStorage`, volume local em dev, 10 MiB |
-| Q9 | CI: publicar imagem em tag no GHCR do repositório `arthur-x-dev/sistema-financeiro`? Repositório público ou privado (afeta minutos de Actions)? | Fase 0 | GHCR, publicação só em tag `v*` |
+| Q9 | ~~Publicar imagem no GHCR? Repositório público ou privado?~~ **Respondida em 2026-12-12: repositório público (portfólio).** Publicação no GHCR só em tag `v*` | Fase 0 | — |
 | Q10 | Um `implementador` para back e front, ou dois agentes (`backend`/`frontend`) a partir do fim da Fase 1? | fim da Fase 1 | Dois agentes, cada um com seu escopo de pastas |
 | Q11 | Multi-moeda: basta guardar a moeda e não converter na v1? | Fase 2 | Sim; relatórios só consolidam BRL |
 | Q12 | PDF de fatura fica fora da v1? | Fase 3 | Fora |
