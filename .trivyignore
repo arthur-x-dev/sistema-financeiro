@@ -1,0 +1,4 @@
+# Exceções do Trivy (ADR-0002 S4 e seção 5). Começa VAZIO, de propósito.
+# Cada exceção exige justificativa na linha de cima e validade de no máximo 90 dias:
+#   # CVE-AAAA-NNNN: <por que não se aplica ou o que bloqueia a correção> (aprovado pelo Arthur)
+#   CVE-AAAA-NNNN exp:AAAA-MM-DD

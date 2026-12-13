@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# S3 do ADR-0002: prova que `task secrets` + `.gitleaks.toml` MORDEM. Monta um repositório descartável com o
+# Taskfile.yml e o .gitleaks.toml do projeto e roda `task secrets` nele (precisa de Docker, por isso não roda no
+# `task test`; entra no `task secrets`/CI quando a ficha da Fase 0 fecha).
+# Prova: repositório limpo passa; credencial com cara de real (gerada em tempo de execução, nunca em literal) é
+#        achado; valor com prefixo test/fake/dummy/exemplo/segredo é liberado.
+# Mata: `task secrets` que não escaneia o diretório corrente; `.gitleaks.toml` sem useDefault; allowlist larga
+#       demais (libera tudo) ou estreita demais (acusa valor de teste).
+# O diretório temporário fica para o sistema operacional limpar (sem `rm -r` nos scripts do repositório).
+set -uo pipefail
+raiz="$(cd "$(dirname "$0")/../.." && pwd)"
+falhas=0
+falha() { echo "FALHA: $*"; falhas=$((falhas + 1)); }
+ok() { echo "ok: $*"; }
+
+novo_repo() {
+  local d
+  d="$(mktemp -d "${TMPDIR:-/tmp}/fintrack-gitleaks.XXXXXX")"
+  git -C "$d" init -q -b main
+  git -C "$d" config user.email "test@exemplo.test"
+  git -C "$d" config user.name "test"
+  cp "$raiz/Taskfile.yml" "$raiz/.gitleaks.toml" "$d/"
+  [ -d "$raiz/scripts" ] && cp -r "$raiz/scripts" "$d/"
+  printf '# exemplo\n' > "$d/README.md"
+  echo "$d"
+}
+aleatorio() { LC_ALL=C tr -dc "$1" < /dev/urandom | head -c "$2"; }
+rodar() { (cd "$1" && git add -A && git commit -q -m "c" && task secrets >"$1/saida.txt" 2>&1); }
+
+limpo="$(novo_repo)"
+rodar "$limpo" && ok "repositório limpo passa" || { falha "repositório limpo foi acusado"; sed 's/^/    /' "$limpo/saida.txt"; }
+
+real="$(novo_repo)"
+printf 'aws_access_key_id = "AKIA%s"\naws_secret_access_key = "%s"\n' "$(aleatorio 'A-Z0-9' 16)" "$(aleatorio 'A-Za-z0-9' 40)" > "$real/config.txt"
+rodar "$real" && falha "credencial aleatória NÃO foi acusada" || ok "credencial com cara de real é achado"
+
+teste="$(novo_repo)"
+printf 'api_key = "test-%s"\n' "$(aleatorio 'A-Za-z0-9' 32)" > "$teste/config.txt"
+rodar "$teste" && ok "valor com prefixo test liberado" || { falha "valor com prefixo test foi acusado"; sed 's/^/    /' "$teste/saida.txt"; }
+
+if [ "$falhas" -gt 0 ]; then
+  echo "$falhas verificação(ões) falharam"
+  exit 1
+fi
+echo "task secrets: mordeu onde devia e deixou passar o que devia"
