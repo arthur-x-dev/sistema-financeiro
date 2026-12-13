@@ -1,0 +1,64 @@
+package com.fintrack.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.security.MatrizDeAutorizacao.Linha;
+import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.E2ETest;
+import io.restassured.response.Response;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+/** ADR-0002 4.2: a matriz de autorização contra a aplicação de verdade (Fase 0: só infraestrutura). */
+@E2ETest
+@Tag("seguranca")
+class MatrizDeAutorizacaoE2E {
+
+    @Autowired
+    ApplicationContext contexto;
+
+    @Test
+    void deve_ter_exatamente_as_rotas_da_matriz_quando_le_o_handler_mapping() {
+        // dado
+        List<RequestMappingInfo> mapeamentos = new ArrayList<>();
+        contexto.getBeansOfType(RequestMappingHandlerMapping.class)
+                .values().forEach(m -> mapeamentos.addAll(m.getHandlerMethods().keySet()));
+
+        // quando
+        List<String> problemas = MatrizDeAutorizacao.divergencias(MatrizDeAutorizacao.rotasDe(mapeamentos));
+
+        // então
+        assertThat(problemas).as("cada rota precisa de uma linha na matriz, e cada linha de uma rota").isEmpty();
+    }
+
+    @Test
+    void deve_servir_sem_token_as_rotas_publicas_quando_a_matriz_diz_publico(ApiClient api) {
+        // quando e então: infraestrutura não pertence ao contrato, por isso sem validação de esquema
+        ApiClient semContrato = ApiClient.semContrato(api.porta());
+        for (Linha linha : MatrizDeAutorizacao.LINHAS) {
+            if (linha.nivel() == Nivel.PUBLICO) {
+                int status = semContrato.requisicao().request(linha.metodo(), linha.caminho()).statusCode();
+                assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isBetween(200, 399);
+            }
+        }
+    }
+
+    @Test
+    void deve_responder_401_unauthenticated_quando_rota_protegida_e_chamada_sem_token(ApiClient api) {
+        // quando: rota que não está na matriz de público; negar por padrão é a regra
+        Response resposta = ApiClient.semContrato(api.porta()).requisicao().get("/api/v1/rota-que-nao-existe");
+
+        // então
+        assertThat(resposta.statusCode()).isEqualTo(401);
+        assertThat(resposta.contentType()).startsWith("application/problem+json");
+        assertThat(resposta.jsonPath().getString("type")).isEqualTo("urn:fintrack:problem:unauthenticated");
+        assertThat(resposta.jsonPath().getInt("status")).isEqualTo(401);
+    }
+}
