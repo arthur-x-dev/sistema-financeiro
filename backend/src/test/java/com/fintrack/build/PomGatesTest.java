@@ -111,15 +111,28 @@ class PomGatesTest {
         Set<String> criticos = Set.of("com.fintrack.auth", "com.fintrack.shared.money",
                 "com.fintrack.transactions.domain", "com.fintrack.budgets.domain");
         Set<String> cobertos = new java.util.HashSet<>();
+        List<String> includes = new java.util.ArrayList<>();
         for (int i = 0; i < nos(plugin("jacoco-maven-plugin") + "//*[local-name()='rule']", pom).getLength(); i++) {
             Node regra = nos(plugin("jacoco-maven-plugin") + "//*[local-name()='rule']", pom).item(i);
             double linhas = minimo(regra, "LINE");
             double ramos = minimo(regra, "BRANCH");
             if (linhas >= 0.95 && ramos >= 0.85) {
-                textos(".//*[local-name()='include']", regra).forEach(p -> cobertos.add(normaliza(p)));
+                textos(".//*[local-name()='include']", regra).forEach(p -> {
+                    includes.add(p);
+                    cobertos.add(normaliza(p));
+                });
             }
         }
         assertThat(cobertos).containsAll(criticos);
+        // O JaCoCo casa <include> de regra PACKAGE contra o nome do pacote com PONTOS (com.fintrack.auth),
+        // não contra o caminho com barras (com/fintrack/auth): com barras o filtro não casa nada e o gate
+        // passa vazio (mutante 18 do confronto da M-0001).
+        assertThat(includes)
+                .as("includes da regra PACKAGE de 95/85 devem usar pontos (com.fintrack.auth*), nunca barras: "
+                        + "com barras o JaCoCo não casa nenhum pacote e o gate dos pacotes críticos não vale")
+                .noneMatch(p -> p.contains("/"))
+                .containsExactlyInAnyOrder("com.fintrack.auth*", "com.fintrack.shared.money*",
+                        "com.fintrack.transactions.domain*", "com.fintrack.budgets.domain*");
     }
 
     @Test
