@@ -26,5 +26,4 @@ Doc duplicada é doc que diverge.
 calls para saber, a próxima sessão não deveria pagar de novo.
 
 Documentação em pt-BR **com acentuação** — o hook avisa, e aviso ignorado vira ruído que ensina
-a ignorar avisos. <!-- AJUSTE: outro idioma? mude `docs.idioma` em `.claude/hooks/config.json`
-e apague esta linha. -->
+a ignorar avisos.
