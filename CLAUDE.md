@@ -18,9 +18,9 @@ Toda delegação a subagente leva o bloco de `docs/references/subagent-checklist
 ## Regras
 
 1. O `Taskfile.yml` é a única porta de comando. `task hooks:test` depois de mexer em `.claude/hooks/`.
-2. A stack ainda não foi escolhida: ela nasce com a primeira ficha, registrada em ADR (`docs/adr/`),
-   e os `AJUSTE` de `.claude/settings.json`, `.claude/agents/` e `.claude/hooks/auto-test-runner.sh`
-   são preenchidos nela.
+2. A stack é a do ADR-0001 (Java 21, Spring Boot 4 em `backend/`, React 19 em `frontend/` a partir
+   do fim da Fase 1) e a estratégia de testes é a do ADR-0002. Mudar qualquer uma é ADR novo, do
+   `tech-lead`. Os `AJUSTE` de `.claude/**` foram preenchidos na M-0001.
 3. Ajuste em `.claude/**` segue o desenho 0011: commit `fix(framework):`/`feat(framework):` com
    `causa: M-NNNN <letra>`, para poder subir ao kit por diff.
 4. Conventional Commits; nunca `git push` sem pedido explícito do Arthur. Docs em pt-BR.
