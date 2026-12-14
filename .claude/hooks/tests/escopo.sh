@@ -53,6 +53,10 @@ expect block "bash: o segundo comando da linha" "$(bash_ 'ls src && echo x > src
 expect block "bash: o comando da linha de baixo" "$(bash_ 'ls src
 echo x > src/c.ts')"
 expect allow "bash: > dentro do escopo" "$(bash_ 'echo x > src/a/c.ts')"
+# M-0001 (causa R): o relativo depois de um `cd` literal vale a partir dele.
+expect allow "bash: cd dir && > relativo dentro do escopo" "$(bash_ 'mkdir -p src/a && cd src/a && echo x > b/c.ts')"
+expect block "bash: cd dir && > relativo fora do escopo" "$(bash_ 'cd src && echo x > c.ts')"
+expect block "bash: cd para destino expandido não esconde o alvo" "$(bash_ 'cd $X && echo x > src/c.ts')"
 expect allow "bash: sed -i dentro do escopo" "$(bash_ "sed -i 's/a/b/' src/a/b.ts docs/x.md")"
 expect allow "bash: mv dentro do escopo" "$(bash_ 'mv src/a/b.ts src/a/c.ts')"
 expect allow "bash: TODO.md sempre permitido" "$(bash_ 'echo x >> TODO.md')"
