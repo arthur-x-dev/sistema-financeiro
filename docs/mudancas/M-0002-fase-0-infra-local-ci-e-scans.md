@@ -3,7 +3,7 @@ id: M-0002
 titulo: Subir a infraestrutura local, a imagem, o CI e os scans do FinTrack (Fase 0, frentes C e D)
 origem: ADR-0001 (seção 7, Fase 0: compose, Dockerfile não-root com healthcheck, CI), ADR-0002 (seção 10, itens de compose, CI, imagem, smoke, secrets e scan) e pedido do Arthur em 2026-12-10 (docs/references/pedido-fintrack.md). Segunda metade da Fase 0, dividida no gate de 2026-12-13. **Depende da M-0001 (roda depois dela, com a M-0001 fechada).**
 status: expectativa
-expectativa_commit:
+expectativa_commit: 9e23dc6
 arquivos:
   - backend/Dockerfile
   - backend/.dockerignore

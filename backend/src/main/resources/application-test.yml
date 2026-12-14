@@ -1,0 +1,5 @@
+# Testes: o Testcontainers injeta datasource, Redis e RabbitMQ (@ServiceConnection) e a suíte entrega o relógio.
+# Swagger ligado (springdoc.* fica no padrão): o OpenApiSnapshotIT lê /v3/api-docs.
+logging:
+  level:
+    com.fintrack: INFO

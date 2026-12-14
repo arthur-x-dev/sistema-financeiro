@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC
+        "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+        "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!--
+  Regras proibidas por regex, em src/main e src/test (ADR-0002 seção 5 e 8; M-0001 seção B).
+  Cada uma existe porque o erro correspondente passa em silêncio por teste e por revisão:
+    - new BigDecimal(<literal numérico>): o literal double carrega erro binário; use new BigDecimal("10.00") ou BigDecimal.valueOf(long).
+    - BigDecimal.valueOf(double): converte pelo double e herda o erro; use o literal textual.
+    - @Disabled sem texto: teste desligado sem motivo é teste esquecido.
+-->
+<module name="Checker">
+  <property name="charset" value="UTF-8"/>
+  <property name="severity" value="error"/>
+  <property name="fileExtensions" value="java"/>
+
+  <module name="TreeWalker">
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="new\s+BigDecimal\(\s*[-+]?\.?\d"/>
+      <property name="message" value="new BigDecimal(literal numérico) é proibido: use new BigDecimal(&quot;texto&quot;) ou BigDecimal.valueOf(long)."/>
+      <property name="ignoreComments" value="true"/>
+    </module>
+
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="BigDecimal\.valueOf\(\s*[-+]?(\d+\.\d*|\.\d+|\d+[eE]|\d+[dDfF]\b)"/>
+      <property name="message" value="BigDecimal.valueOf(double) é proibido: use new BigDecimal(&quot;texto&quot;)."/>
+      <property name="ignoreComments" value="true"/>
+    </module>
+
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="@Disabled\s*(\(\s*\))?\s*($|[^\w(])"/>
+      <property name="message" value="@Disabled exige o motivo: @Disabled(&quot;texto&quot;)."/>
+      <property name="ignoreComments" value="true"/>
+    </module>
+
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="@Disabled\(\s*(&quot;\s*&quot;)?\s*\)"/>
+      <property name="message" value="@Disabled exige o motivo: @Disabled(&quot;texto&quot;)."/>
+      <property name="ignoreComments" value="true"/>
+    </module>
+  </module>
+
+  <module name="FileTabCharacter"/>
+  <module name="NewlineAtEndOfFile"/>
+</module>

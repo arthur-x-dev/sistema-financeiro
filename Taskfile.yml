@@ -1,6 +1,13 @@
 # Porta única de comandos do sistema-financeiro. As tasks do framework vêm de kit/base 0.2.0, com os ajustes da M-0001 do backprop-sandbox
-# (modelo/Taskfile.framework.yml); as da stack entram quando a primeira ficha definir a stack.
+# (modelo/Taskfile.framework.yml); as da stack (Java 21, Spring Boot 4, Maven na raiz) vieram com a M-0001 do FinTrack.
+# Os alvos de infra local, imagem, smoke e scans (up, down, image, smoke, secrets, scan) são da M-0002.
 version: '3'
+
+vars:
+  # Maven Wrapper na raiz; o projeto Maven mora em backend/.
+  MVN: ./mvnw -f backend/pom.xml
+  # Semente da ordem aleatória dos testes: `task test SEED=<n>` repete uma falha de ordem. Sem SEED o build gera e imprime.
+  SEED_ARG: '{{if .SEED}}-Dtest.seed={{.SEED}}{{end}}'
 
 tasks:
   hooks:test:
@@ -8,12 +15,148 @@ tasks:
     cmds:
       - bash .claude/hooks/tests/run.sh
       - bash .claude/hooks/tests/escopo.sh
-      # - bash .claude/hooks/tests/camadas.sh   # quando o repositório declarar `camadas` no config.json
+      - bash .claude/hooks/tests/camadas.sh
 
   check:
-    desc: Verificação antes do commit. Hoje só os hooks; lint, tipos e unidade entram com a stack
+    desc: Verificação antes do commit (hooks, lint, unidade e migrations)
     cmds:
       - task: hooks:test
+      - task: lint
+      - task: test
+      - task: db:check
+
+  # --- build e execução ---------------------------------------------------------
+  dev:
+    desc: Sobe o backend com o perfil dev (precisa de Postgres, Redis e RabbitMQ locais)
+    cmds:
+      - '{{.MVN}} spring-boot:run -Dspring-boot.run.profiles=dev'
+
+  build:
+    desc: Compila e empacota o backend (sem testes; a verificação é task verify)
+    cmds:
+      - '{{.MVN}} -DskipTests package'
+
+  # --- testes -----------------------------------------------------------------------
+  test:
+    desc: 'Testes de unidade (*Test), sem contêiner; SEED=<n> repete a ordem aleatória'
+    cmds:
+      - '{{.MVN}} test {{.SEED_ARG}}'
+
+  test:it:
+    desc: 'Testes de integração (*IT) com Testcontainers; precisa do Docker'
+    cmds:
+      - '{{.MVN}} test-compile failsafe:integration-test failsafe:verify -Dit.test=*IT {{.SEED_ARG}}'
+
+  test:e2e:
+    desc: 'Testes E2E (*E2E) com Testcontainers; precisa do Docker'
+    cmds:
+      - '{{.MVN}} test-compile failsafe:integration-test failsafe:verify -Dit.test=*E2E {{.SEED_ARG}}'
+
+  test:tag:
+    desc: 'Testes de unidade de uma tag: task test:tag -- <tag>'
+    cmds:
+      - '{{.MVN}} test -Dgroups={{.CLI_ARGS}} {{.SEED_ARG}}'
+
+  test:filtro:
+    desc: 'Testes de unidade de uma classe: task test:filtro -- <Classe>'
+    cmds:
+      - '{{.MVN}} test -Dtest={{.CLI_ARGS}} -Dsurefire.failIfNoSpecifiedTests=false {{.SEED_ARG}}'
+
+  test:noturno:
+    desc: 'Plano noturno: propriedades com 10 000 tentativas e a quarentena'
+    cmds:
+      - '{{.MVN}} test -Djqwik.tries.default=10000 "-Dgroups=propriedade | quarentena" {{.SEED_ARG}}'
+
+  cover:
+    desc: Unidade, IT e E2E mesclados, com o gate de cobertura do JaCoCo
+    cmds:
+      - '{{.MVN}} verify {{.SEED_ARG}}'
+      - 'echo "Relatório de cobertura: backend/target/site/jacoco/index.html"'
+
+  verify:
+    desc: Verificação completa do backend (unidade, IT, E2E e gates de cobertura)
+    cmds:
+      - '{{.MVN}} verify {{.SEED_ARG}}'
+
+  # --- qualidade -----------------------------------------------------------------------
+  lint:
+    desc: Checkstyle (regras proibidas) + SpotBugs com find-sec-bugs
+    cmds:
+      - '{{.MVN}} compile checkstyle:check spotbugs:check'
+
+  mutation:
+    desc: Teste de mutação (PIT) nos pacotes críticos; relatório em backend/target/pit-reports/index.html
+    cmds:
+      - '{{.MVN}} test-compile org.pitest:pitest-maven:mutationCoverage'
+      - 'echo "Relatório de mutação: backend/target/pit-reports/index.html"'
+
+  mutation:diff:
+    desc: Teste de mutação só nas classes críticas alteradas em relação a origin/main (ou HEAD, sem origin/main)
+    cmds:
+      - |
+        base=origin/main
+        if ! git rev-parse --verify --quiet "$base" > /dev/null; then
+          echo "AVISO: $base não existe aqui; comparando com HEAD."
+          base=HEAD
+        fi
+        alvos="$( { git diff --name-only "$base" -- backend/src/main/java; git ls-files --others --exclude-standard -- backend/src/main/java; } \
+          | sed -n 's#^backend/src/main/java/\(.*\)\.java$#\1#p' | tr '/' '.' \
+          | grep -E '^com\.fintrack\.(auth|shared\.money|transactions\.domain|budgets\.domain|integrations\.domain|shared\.logging)\.' \
+          | paste -sd, - || true)"
+        if [ -z "$alvos" ]; then
+          echo "mutation:diff: nenhuma classe dos pacotes críticos mudou em relação a $base"
+          exit 0
+        fi
+        echo "mutation:diff: $alvos"
+        {{.MVN}} test-compile org.pitest:pitest-maven:mutationCoverage -Pmutacao-diff "-Dpit.diff.classes=$alvos"
+
+  # --- banco e contrato ----------------------------------------------------------------
+  db:migrate:
+    desc: Aplica as migrations no banco de SPRING_DATASOURCE_URL (nunca clean)
+    cmds:
+      - '{{.MVN}} flyway:migrate'
+
+  db:check:
+    desc: Recusa migration já aplicada alterada, apagada ou renomeada; só migration nova (V<n>) passa
+    cmds:
+      - |
+        base=origin/main
+        pasta=backend/src/main/resources/db/migration
+        if ! git rev-parse --verify --quiet "$base" > /dev/null; then
+          echo "AVISO: $base não existe aqui; db:check não tem com o que comparar e passa. O CI compara com a main."
+          exit 0
+        fi
+        ofensoras="$(git diff --name-status --no-renames "$base" -- "$pasta" | grep -v '^A' || true)"
+        if [ -n "$ofensoras" ]; then
+          echo "ERRO: migration já aplicada não pode ser alterada, apagada nem renomeada; crie a próxima V<n>:"
+          echo "$ofensoras"
+          exit 1
+        fi
+        echo "db:check: só migrations novas em relação a $base"
+
+  api:export:
+    desc: Gera docs/artifacts/api.yml a partir da aplicação (perfil openapi, sem banco nem fila)
+    cmds:
+      - defer: '{{.MVN}} -q spring-boot:stop'
+      - '{{.MVN}} -q compile spring-boot:start -Dspring-boot.run.profiles=openapi "-Dspring-boot.run.arguments=--server.port=18080"'
+      - |
+        curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:18080/v3/api-docs.yaml \
+          | awk '/^servers:/ {pula=1; next} pula && /^[ -]/ {next} {pula=0; print}' > docs/artifacts/api.yml
+        echo "docs/artifacts/api.yml atualizado"
+
+  api:check:
+    desc: O OpenAPI gerado é igual ao snapshot (OpenApiSnapshotIT) e não quebra a main (oasdiff)
+    cmds:
+      - '{{.MVN}} test-compile failsafe:integration-test failsafe:verify -Dit.test=OpenApiSnapshotIT {{.SEED_ARG}}'
+      - |
+        base=origin/main
+        if ! git cat-file -e "$base:docs/artifacts/api.yml" 2> /dev/null; then
+          echo "AVISO: $base não tem docs/artifacts/api.yml; oasdiff não tem com o que comparar e passa."
+          exit 0
+        fi
+        mkdir -p backend/target
+        git show "$base:docs/artifacts/api.yml" > backend/target/api-main.yml
+        docker run --rm -v "$PWD:/repo:ro" tufin/oasdiff:v1.44.0 breaking /repo/backend/target/api-main.yml /repo/docs/artifacts/api.yml --fail-on ERR
 
   # --- o loop de backpropagation ----------------------------------------------
   confrontar:

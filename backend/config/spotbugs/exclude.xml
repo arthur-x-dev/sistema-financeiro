@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exclusões do SpotBugs. Cada uma precisa de motivo; sem motivo, não entra.
+-->
+<FindBugsFilter>
+  <!-- Beans do Spring guardam e devolvem colaboradores injetados (JsonMapper): a exposição é o desenho. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+</FindBugsFilter>
