@@ -136,4 +136,13 @@ public class ControladorDeContrato {
         dele.setTitle("titulo-interno-da-excecao");
         throw new ErrorResponseException(HttpStatus.UNPROCESSABLE_ENTITY, dele, null);
     }
+
+    /** {@code ErrorResponseException} com qualquer status 4xx/5xx e texto próprio (nunca no corpo). */
+    @GetMapping("/erro-de-resposta/{codigo}")
+    void erroDeRespostaComStatus(@PathVariable int codigo) {
+        HttpStatusCode status = HttpStatusCode.valueOf(codigo);
+        ProblemDetail dele = ProblemDetail.forStatusAndDetail(status, "detalhe-interno-da-excecao");
+        dele.setTitle("titulo-interno-da-excecao");
+        throw new ErrorResponseException(status, dele, null);
+    }
 }

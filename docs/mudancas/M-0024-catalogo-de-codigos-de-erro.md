@@ -2,9 +2,9 @@
 id: M-0024
 titulo: Aplicar o catálogo de 14 códigos de erro do ADR-0004 ao advice (405, 406, 413, 415, request-rejected, internal)
 origem: ADR-0004 (aceito em 2026-12-20, P1 a P4 como recomendadas); docs/fases/fase-1.md, seção «M-0024»; causa M-0004 D
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: ede2c7c
 arquivos:                      # globs do que a implementação PODE tocar; o hook recusa o resto
   - backend/src/main/java/com/fintrack/shared/problem/**
   - backend/src/main/resources/messages*.properties
@@ -17,6 +17,7 @@ fora_do_escopo:
   - .claude/**: o ajuste do `qa-tester.md` pedido pelo ADR-0004 já está na `main` (commit 46014f8).
 testes:
   - backend/src/test/java/com/fintrack/shared/web/ContratoDeErroWebTest.java
+  - backend/src/test/java/exemplo/fundacaohttp/ControladorDeContrato.java
   - backend/src/test/java/com/fintrack/shared/I18nCompletudeTest.java
   - backend/src/test/java/com/fintrack/shared/I18nCompletudeMordeTest.java
   - backend/src/test/java/com/fintrack/testsupport/ProblemaMatchersMordeTest.java
@@ -93,6 +94,15 @@ exceção). Os 13 métodos vermelhos novos ou endurecidos (15 execuções, conta
   exceção (403 → `forbidden`, 401 → `unauthenticated`). **Decisão do gate (Arthur, 2026-12-20):** vale o ADR-0004 seção 3
   como está (toda `ResponseStatusException` 4xx sem linha própria é `request-rejected`, mantendo o status); `forbidden` é só
   do `AccessDeniedException`.
+- `deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_response_status_exception_404_ou_409`
+  (404, 409; reforço pós-confronto, vermelho hoje) · prova: `ResponseStatusException` 404/409 → status mantido, `type`
+  `request-rejected` (não `not-found`/`conflict`), sem o texto da exceção e sem `errors` · mata: mapear 404/409 por status em
+  vez de por exceção (o desvio do `codigoDe` achado no confronto).
+- `deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_error_response_exception_404_ou_409`
+  (404, 409; reforço pós-confronto, vermelho hoje; rota nova `/erro-de-resposta/{codigo}` no `ControladorDeContrato`) · prova:
+  o mesmo para `ErrorResponseException`, sem `interno-da-excecao` no corpo · mata: o mesmo mapeamento por status. Os casos de
+  `not-found` (rota inexistente, `RecursoNaoEncontradoException`) e `conflict` (`ConflitoException`, lock otimista) seguem
+  exigindo os códigos de domínio.
 - `deve_responder_request_rejected_400_sem_errors_quando_a_condicao_de_parametro_nao_e_satisfeita` · prova:
   `UnsatisfiedServletRequestParameterException` → 400 `request-rejected` sem `errors` · mata: tratar toda
   `ServletRequestBindingException` como `validation`.
@@ -167,19 +177,49 @@ Outros buracos desta ficha:
 - [ ] 405 e 415 respondem `Allow`/`Accept` não vazios, o 406 responde `problem+json` e nenhum `validation` sai sem `errors[]`
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE** — se DIVERGE, a lista do que precisa mudar (no código ou na ficha)
-- **Causa** (uma por item da lista, com a EVIDÊNCIA; sem evidência, `?`):
-  - `E` expectativa — a ficha era ambígua/errada → cite a linha da ficha
-  - `I` implementação — o diff desviou do que a ficha dizia → cite o hunk do diff
-  - `R` regra/hook/skill — o erro era previsível e nada barrou → cite a regra/hook que deveria existir
-  - `D` decisão — dependia de escolha que ninguém tinha feito → cite a pergunta sem ADR
-  - `?` não sei — é resposta válida; forçar categoria é o que produz classificação inventada
-  _A causa é PROPOSTA pelo qa-tester e CONFIRMADA por pessoa na sessão de manutenção; o que é
-  mecânico já vem classificado pelo `task confrontar` (fora do escopo → I; teste declarado ausente → E;
-  artefato parado → R)._
-- Commits: `<hash>` …
+- `task confrontar -- M-0024`: CONFORME (mecânico). 3 arquivos dentro do escopo: `ManipuladorDeProblemas.java`,
+  `messages.properties`, `messages_pt_BR.properties`. `git diff ede2c7c -- backend/src/test tests` vazio.
+- Suíte: `task test` 318/0, `task test:it` 47/0 (com `ConteudoGrandeIT`), `task test:e2e` verde, `task lint` verde,
+  `task api:check` «No changes detected» (`api.yml` inalterado). Nada vermelho; os testes de `testes:` que estavam vermelhos
+  em `ede2c7c` estão verdes.
+- Mutantes (um de cada vez, em `arquivos:`; `sha256sum` idêntico ao de antes após cada restauração; `git status --short`
+  igual ao do início):
+  - 405 → `request-rejected`: morto por `deve_responder_405_method_not_allowed_com_allow…` e `deve_listar_no_allow_so_os_metodos…`
+  - 406 → `request-rejected`: morto por `deve_responder_406_not_acceptable_em_problem_json…`
+  - 413 → `request-rejected`: morto por `deve_responder_413_content_too_large…`
+  - 415 → `validation`: morto por `deve_responder_415_…_com_accept…` e `deve_trazer_accept_patch_no_415…`
+  - 4xx padrão → `validation`: morto por 6 execuções (400/410/418, 403, `UnsatisfiedServletRequestParameter`)
+  - 5xx só o 500 é `internal`: morto por `deve_responder_internal_com_o_status_original…` (3 execuções)
+  - `errors[].field` do cabeçalho → `"parametro"`: morto por `deve_responder_400_validation_com_o_nome_do_cabecalho…`
+  - `.headers(headers)` removido: morto por 4 testes (`Allow`, `Accept`, `Accept-Patch`)
+  - `problem.request-rejected.detail` copiado de `validation`: morto por `I18nCompletudeTest` (a falha vem da verificação
+    de bundles; não separei se foi a de texto repetido ou a de divergência entre os dois arquivos, pois só alterei um)
+  - Não mutados: cookie e parte do multipart (mesma forma do cabeçalho; ficaram cobertos só por leitura), `ConteudoGrandeIT`
+    (exige Tomcat; o 413 foi morto no unitário).
+- O diff faz o **O quê**? Sim, e só isso: 3 arquivos de `arquivos:`, 14 códigos no bundle, `codigoDe` reescrito, tratadores de
+  `ServletRequestBindingException` e `MissingServletRequestPartException`, cabeçalhos preservados. Nada a mais. Resta um desvio
+  do ADR, abaixo.
+- **Veredito: DIVERGE** (um item, pequeno; o resto é CONFORME)
+  1. `codigoDe` mapeia 404 e 409 **pelo status** (`ManipuladorDeProblemas.java`, hunk de `codigoDe`: `status.value() == NOT_FOUND`
+     → `not-found`, `== CONFLICT` → `conflict`). Por isso um `ResponseStatusException(404)` ou `(409)` (e um
+     `ErrorResponseException` 404/409) sai `not-found`/`conflict`. O ADR-0004 seção 3 reserva `not-found` a
+     `NoHandlerFoundException`, `NoResourceFoundException` e `RecursoNaoEncontradoException`, `conflict` a `ConflitoException` e ao
+     lock otimista, e manda «qualquer outra que chegue ao advice com status 4xx (`ResponseStatusException`,
+     `ErrorResponseException`…)» para `request-rejected`. A decisão do gate registrada na ficha (linhas 93 a 95: toda
+     `ResponseStatusException` 4xx sem linha própria é `request-rejected`) diz o mesmo. **Nenhum teste cobre esse caso**: os
+     casos de `request-rejected` usam 400, 410, 418 e 403, e nenhum mutante que troque o ramo por status por um ramo por
+     exceção seria morto. A suíte passa com o desvio.
+- **Causa:**
+  - Item 1: `I` (implementação), com evidência no hunk de `codigoDe` e na seção 3 do ADR. Concorre `E`: a ficha não tem caso
+    404/409 em `ResponseStatusException`, então o teste não morde o desvio. Uma saída alternativa seria `D`: se o Arthur
+    preferir `not-found`/`conflict` por status, o ADR-0004 seção 3 precisa dizer isso; hoje diz o contrário. Proposta: manter
+    a leitura do ADR, o `implementador` separa 404/409 por exceção (os handlers de `NoResource`/`NoHandler` já existem) e o
+    `qa-tester` acrescenta os casos `ResponseStatusException(404)` e `(409)` esperando `request-rejected`.
+- Buracos que seguem declarados, sem mudança: `/error` (P3 do ADR), 405/415/406 só em `MockMvc`, PIT fora do gate no
+  pacote `shared.problem`.
+- Reforço da expectativa (2026-12-20): as causas `I` e `E` foram confirmadas pelo Arthur em 2026-12-20 (o ADR-0004 fica como
+  está). A expectativa foi reforçada com os 4 casos de `ResponseStatusException`/`ErrorResponseException` 404 e 409, que hoje
+  falham por `expected …request-rejected but was …not-found/conflict`; `status:` volta a `em-execucao` para o implementador
+  separar 404/409 por exceção.
+- Commits: (nenhum; implementação não commitada)

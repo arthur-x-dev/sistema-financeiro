@@ -388,6 +388,35 @@ class ContratoDeErroWebTest {
         assertThat(r.getResponse().getContentAsString()).doesNotContain("forbidden", "detalhe-interno-da-excecao");
     }
 
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {404, 409})
+    @WithMockUser
+    void deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_response_status_exception_404_ou_409(
+            int status) throws Exception {
+        // quando: ADR-0004 seção 3, not-found e conflict são só de NoHandler/NoResource/RecursoNaoEncontrado e de
+        // ConflitoException/lock otimista; ResponseStatusException 404/409 é request-rejected (decisão do gate, 2026-12-20)
+        MvcResult r = mvc.perform(get(BASE + "/status/" + status))
+
+                // então: o status é mantido e o código não é o de domínio
+                .andExpect(problema(status, "request-rejected", BASE + "/status/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("detalhe-interno-da-excecao", "errors");
+    }
+
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {404, 409})
+    @WithMockUser
+    void deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_error_response_exception_404_ou_409(
+            int status) throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/erro-de-resposta/" + status))
+
+                // então: o texto da exceção não chega ao corpo e o código não é o de domínio
+                .andExpect(problema(status, "request-rejected", BASE + "/erro-de-resposta/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("interno-da-excecao", "errors");
+    }
+
     @Test
     @WithMockUser
     void deve_responder_request_rejected_400_sem_errors_quando_a_condicao_de_parametro_nao_e_satisfeita()
