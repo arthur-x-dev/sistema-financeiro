@@ -3,7 +3,7 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql`; o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit.
 # Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
@@ -65,6 +65,19 @@ if [ -n "$aplicadas" ] && [ "$arquivos" -ge 1 ] && [ "$aplicadas" = "$arquivos" 
 else
   falha "Flyway: $aplicadas aplicada(s) para $arquivos arquivo(s) V*.sql"
 fi
+
+# 4b. dois papéis (M-0005, D5): o app grava como `fintrack_app` e esse papel não tem UPDATE/DELETE/TRUNCATE em audit_log;
+#     as migrations ficaram com o dono (POSTGRES_USER)
+conectados="$(docker compose exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from pg_stat_activity where usename = '"'"'fintrack_app'"'"'"' 2>/dev/null | tr -d '[:space:]')"
+[ -n "$conectados" ] && [ "$conectados" -ge 1 ] && ok "app conectado como fintrack_app ($conectados conexões)" || falha "nenhuma conexão do papel fintrack_app (o app usa o dono?)"
+privilegios="$(docker compose exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select has_table_privilege('"'"'fintrack_app'"'"', '"'"'audit_log'"'"', '"'"'UPDATE'"'"') or has_table_privilege('"'"'fintrack_app'"'"', '"'"'audit_log'"'"', '"'"'DELETE'"'"') or has_table_privilege('"'"'fintrack_app'"'"', '"'"'audit_log'"'"', '"'"'TRUNCATE'"'"')"' 2>/dev/null | tr -d '[:space:]')"
+[ "$privilegios" = "f" ] && ok "fintrack_app sem UPDATE/DELETE/TRUNCATE em audit_log" || falha "fintrack_app altera audit_log (has_table_privilege = '$privilegios')"
+autores="$(docker compose exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select string_agg(distinct installed_by, '"'"','"'"') from flyway_schema_history"' 2>/dev/null | tr -d '[:space:]')"
+dono="$(docker compose exec -T postgres sh -c 'printf %s "$POSTGRES_USER"' 2>/dev/null | tr -d '[:space:]')"
+[ -n "$autores" ] && [ "$autores" = "$dono" ] && ok "Flyway aplicou como o dono ($dono)" || falha "Flyway aplicou como '$autores' (esperado o dono '$dono')"
 
 # 5. Prometheus: o alvo `app` está UP (espera até 90 s: o primeiro scrape leva um intervalo)
 alvo=""

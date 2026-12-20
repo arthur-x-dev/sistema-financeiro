@@ -3,7 +3,9 @@
 # Fase 0 (ADR-0001 seção 6 e ADR-0002 seção 11), cada um com `desc`, e os comandos têm a forma prometida: `up` espera
 # os serviços (--wait); `down`, `up` e `smoke` nunca apagam volume; `smoke` sobe o compose e roda tests/smoke/smoke.sh;
 # `image:test` roda tests/smoke/imagem.sh. Os alvos de build, teste e qualidade (M-0001) ficam em tests/taskfile/alvos.sh.
-# Mata: alvo removido ou renomeado; `docker compose down -v`; `up` sem --wait; alvo sem `desc`;
+# Mata: `up` que não aplica o script do papel em volume antigo (papel ausente), que o reaplica com o papel presente ou que sobe o app
+#       antes dele; `up` que não gera POSTGRES_APP_PASSWORD e FINTRACK_AUDIT_IP_HMAC_KEY (M-0005), que não completa um .env antigo,
+#       que regrava senha existente ou imprime o valor; alvo removido ou renomeado; `docker compose down -v`; `up` sem --wait; alvo sem `desc`;
 #       `smoke` que não sobe o compose; `image:test` que não roda o script.
 # Roda por `task test` (ScriptsDeComposeTest) e à mão: `bash tests/taskfile/alvos-infra.sh`.
 # A saída de `task --dry` é lida sem cor: todo `task --dry` roda com NO_COLOR=1 (CI=true ou FORCE_COLOR a coloririam; M-0003).
@@ -56,6 +58,84 @@ printf '%s\n' "$saida" | grep -q 'tests/smoke/smoke.sh' || falha "task smoke nã
 
 saida="$(seco image:test)"
 printf '%s\n' "$saida" | grep -q 'tests/smoke/imagem.sh' || falha "task image:test não roda tests/smoke/imagem.sh"
+
+
+# M-0005 (decisão D5): `task up` gera a senha do papel restrito da aplicação e a chave do HMAC do IP, no .env novo e
+# também num .env que já existe e não as tem; nunca regrava o que já havia e nunca imprime o valor. Roda numa cópia do
+# Taskfile em diretório temporário com um `docker` de mentira no PATH: o .env do repositório não é tocado.
+novas=(POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY)
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin"
+# o `docker` de mentira registra cada chamada em $tmp/docker.log e responde à consulta de papel (pg_roles) com $PAPEL_EXISTE
+cat > "$tmp/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/../docker.log"
+case "$*" in *pg_roles*) printf '%s\n' "${PAPEL_EXISTE:-}" ;; esac
+exit 0
+FAKE
+chmod +x "$tmp/bin/docker"
+cp Taskfile.yml "$tmp/Taskfile.yml"
+
+valor_de() { grep -E "^$2=" "$1" | head -n 1 | cut -d= -f2-; }
+roda_up() { (cd "$tmp" && PATH="$tmp/bin:$PATH" NO_COLOR=1 task up 2>&1); }
+
+# 1. sem .env: nasce com as quatro senhas antigas e as duas novas, cada nova com 32 caracteres ou mais
+rm -f "$tmp/.env"
+saida="$(roda_up)"
+for nome in "${novas[@]}"; do
+  v="$(valor_de "$tmp/.env" "$nome")"
+  if [ "${#v}" -ge 32 ]; then ok "up sem .env gera $nome (${#v} caracteres)"; else falha "task up sem .env não gera $nome com 32+ caracteres"; fi
+  [ -n "$v" ] && printf '%s' "$saida" | grep -qF "$v" && falha "task up imprimiu o valor de $nome"
+done
+[ -n "$(valor_de "$tmp/.env" POSTGRES_PASSWORD)" ] || falha "task up sem .env deixou de gerar POSTGRES_PASSWORD"
+
+# 2. .env antigo (sem as variáveis novas): as novas são acrescentadas e as antigas ficam como estavam
+printf 'POSTGRES_DB=fintrack\nPOSTGRES_USER=fintrack\nPOSTGRES_PASSWORD=test-senha-antiga-do-dono\nREDIS_PASSWORD=test-redis-antiga\n' > "$tmp/.env"
+saida="$(roda_up)"
+[ "$(valor_de "$tmp/.env" POSTGRES_PASSWORD)" = "test-senha-antiga-do-dono" ] || falha "task up regravou POSTGRES_PASSWORD de um .env existente"
+[ "$(valor_de "$tmp/.env" REDIS_PASSWORD)" = "test-redis-antiga" ] || falha "task up regravou REDIS_PASSWORD de um .env existente"
+for nome in "${novas[@]}"; do
+  v="$(valor_de "$tmp/.env" "$nome")"
+  if [ "${#v}" -ge 32 ]; then ok "up com .env antigo acrescenta $nome"; else falha "task up não acrescenta $nome a um .env que já existe"; fi
+  [ -n "$v" ] && printf '%s' "$saida" | grep -qF "$v" && falha "task up imprimiu o valor de $nome (.env antigo)"
+done
+
+# 3. segunda subida: o valor gerado não muda (senão o papel criado no volume deixaria de bater com o .env)
+antes="$(valor_de "$tmp/.env" POSTGRES_APP_PASSWORD)"
+roda_up > /dev/null
+[ "$(valor_de "$tmp/.env" POSTGRES_APP_PASSWORD)" = "$antes" ] || falha "task up trocou POSTGRES_APP_PASSWORD numa segunda subida"
+[ "$(stat -c '%a' "$tmp/.env")" = "600" ] || falha ".env fora do modo 600 depois do task up"
+
+# M-0005 / P2 (volume antigo): o initdb.d só roda em volume vazio. `task up` sobe o postgres sozinho e espera ficar saudável,
+# pergunta ao banco (`docker compose exec ... pg_roles`) se `fintrack_app` existe e, se NÃO existe, aplica os scripts de
+# /docker-entrypoint-initdb.d por `docker compose exec`, ANTES de subir o app (o app conecta com o papel). Papel presente:
+# não reaplica. Só depois vem o `up --wait --build` do compose inteiro.
+printf 'POSTGRES_DB=fintrack\nPOSTGRES_USER=fintrack\nPOSTGRES_PASSWORD=test-x\nPOSTGRES_APP_PASSWORD=test-y\nFINTRACK_AUDIT_IP_HMAC_KEY=test-z\n' > "$tmp/.env"
+linha_de() { grep -n -E "$1" "$tmp/docker.log" | head -n 1 | cut -d: -f1; }
+
+: > "$tmp/docker.log"
+PAPEL_EXISTE= roda_up > /dev/null
+sobe_pg="$(linha_de 'up .*--wait.* postgres')"
+consulta="$(linha_de 'exec .*pg_roles')"
+aplica="$(linha_de 'exec .*/docker-entrypoint-initdb\.d/')"
+sobe_tudo="$(linha_de 'up .*--build')"
+if [ -z "$sobe_pg" ]; then falha "papel ausente: task up não sobe o postgres sozinho com --wait antes de consultar o papel"
+elif [ -z "$consulta" ] || [ "$consulta" -le "$sobe_pg" ]; then falha "papel ausente: task up não consulta pg_roles depois de subir o postgres"
+elif [ -z "$aplica" ] || [ "$aplica" -le "$consulta" ]; then falha "papel ausente: task up não aplica /docker-entrypoint-initdb.d por 'docker compose exec' depois da consulta"
+elif [ -z "$sobe_tudo" ] || [ "$sobe_tudo" -le "$aplica" ]; then falha "papel ausente: o compose inteiro (app) sobe antes de o script do papel ser aplicado"
+else ok "papel ausente: up sobe o postgres, consulta, aplica o script e só então sobe o app"; fi
+
+: > "$tmp/docker.log"
+PAPEL_EXISTE=1 roda_up > /dev/null
+if [ -n "$(linha_de 'exec .*/docker-entrypoint-initdb\.d/')" ]; then falha "papel presente: task up reaplicou o script do papel"
+elif [ -z "$(linha_de 'exec .*pg_roles')" ]; then falha "papel presente: task up nem consultou pg_roles (aplicaria às cegas)"
+elif [ -z "$(linha_de 'up .*--build')" ]; then falha "papel presente: task up não subiu o compose inteiro"
+else ok "papel presente: up consulta e não reaplica"; fi
+
+: > "$tmp/docker.log"
+PAPEL_EXISTE= roda_up > /dev/null
+if grep -E -q 'down|volume|-v( |$)' "$tmp/docker.log"; then falha "task up chamou docker down/volume ao aplicar o papel (nunca apaga volume)"; else ok "aplicar o papel não apaga volume"; fi
 
 if [ "$falhas" -gt 0 ]; then
   echo "$falhas verificação(ões) falharam"

@@ -1,0 +1,69 @@
+package com.fintrack.build;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.testsupport.Repo;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+/**
+ * {@code docs/artifacts/schema.yml} acompanha as migrations no mesmo commit (docs/artifacts/README.md). Hoje só o
+ * {@code artifact-reminder} avisa e não bloqueia; este teste faz o par ficar honesto: a lista de migrations e a versão do
+ * esquema batem com os arquivos {@code V*.sql}, e a M-0005 documenta {@code audit_log} (colunas, índices e a restrição de
+ * privilégio do papel da aplicação).
+ */
+class EsquemaDocumentadoTest {
+
+    private static Map<String, Object> esquema;
+
+    @BeforeAll
+    static void ler() {
+        esquema = new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/schema.yml")));
+    }
+
+    private static List<String> migrations() throws IOException {
+        Path pasta = Repo.backend().resolve("src/main/resources/db/migration");
+        try (Stream<Path> arquivos = Files.list(pasta)) {
+            return arquivos.map(p -> p.getFileName().toString()).filter(n -> n.matches("V\\d+__.+\\.sql")).sorted().toList();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_listar_todas_as_migrations_e_a_ultima_versao_quando_o_schema_yml_e_lido() throws IOException {
+        List<String> arquivos = migrations();
+        List<Map<String, Object>> listadas = (List<Map<String, Object>>) esquema.get("migrations");
+        assertThat(listadas).extracting(m -> String.valueOf(m.get("arquivo"))).containsExactlyElementsOf(arquivos);
+        int ultima = Integer.parseInt(arquivos.get(arquivos.size() - 1).replaceAll("^V(\\d+)__.*$", "$1"));
+        assertThat(esquema.get("versao_do_esquema")).isEqualTo(ultima);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_o_audit_log_com_colunas_indices_e_privilegios_quando_a_v2_existe() {
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("audit_log");
+        Map<String, Object> audit = (Map<String, Object>) tabelas.get("audit_log");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) audit.get("colunas");
+        assertThat(colunas.keySet()).containsExactly("id", "actor_user_id", "action", "entity_type", "entity_id",
+                "occurred_at", "correlation_id", "ip_hash", "details");
+        assertThat(colunas.get("id")).containsEntry("tipo", "bigint").containsEntry("nulo", false);
+        assertThat(colunas.get("actor_user_id")).containsEntry("tipo", "uuid").containsEntry("nulo", true);
+        assertThat(colunas.get("ip_hash")).containsEntry("tipo", "bytea").containsEntry("nulo", true);
+        assertThat(colunas.get("details")).containsEntry("tipo", "jsonb").containsEntry("nulo", false);
+        assertThat(colunas.get("occurred_at")).containsEntry("tipo", "timestamptz").containsEntry("nulo", false);
+        assertThat((List<String>) audit.get("chave_primaria")).containsExactly("id");
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) audit.get("indices");
+        assertThat(indices).extracting(i -> String.valueOf(i.get("colunas")))
+                .containsExactlyInAnyOrder("[entity_type, entity_id]", "[actor_user_id, occurred_at]");
+        // a restrição de privilégio é parte do contrato da tabela: quem lê o artefato precisa vê-la
+        assertThat(String.valueOf(audit.get("descricao"))).contains("UPDATE").contains("DELETE");
+    }
+}
