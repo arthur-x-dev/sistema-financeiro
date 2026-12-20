@@ -16,10 +16,15 @@ import java.util.regex.Pattern;
  */
 final class I18nCompletude {
 
-    /** Códigos de erro do ADR-0001 seção 2, mais {@code internal} (500 sem detalhe). */
+    /**
+     * O catálogo de 14 códigos do ADR-0004 seção 2 (os 8 do ADR-0001 §2, {@code internal} e os 5 novos). Escrita
+     * à mão, sem ler {@code src/main}: o oráculo não deriva do código que ele julga.
+     */
     static final List<String> CODIGOS = List.of(
             "validation", "unauthenticated", "token-reused", "forbidden", "not-found", "conflict", "rate-limited",
-            "provider-unavailable", "internal");
+            "provider-unavailable", "internal",
+            "method-not-allowed", "not-acceptable", "content-too-large", "unsupported-media-type",
+            "request-rejected");
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\d+)}");
     private static final Pattern CHAVE_DE_PROBLEMA = Pattern.compile("problem\\.([a-z-]+)\\.(title|detail)");
@@ -61,6 +66,7 @@ final class I18nCompletude {
                 });
             }
         }
+        bundles.forEach((nome, p) -> verificarTextoUnicoPorCodigo(nome, p, problemas));
         for (String chave : uniao) {
             Matcher m = CHAVE_DE_PROBLEMA.matcher(chave);
             if (m.matches() && !CODIGOS.contains(m.group(1))) {
@@ -68,6 +74,24 @@ final class I18nCompletude {
             }
         }
         return problemas;
+    }
+
+    /** C4 do ADR-0004: nenhum erro sai com {@code title}/{@code detail} de outro caso (dois códigos, o mesmo texto). */
+    private static void verificarTextoUnicoPorCodigo(String nome, Properties p, List<String> problemas) {
+        for (String sufixo : List.of("title", "detail")) {
+            Map<String, String> dono = new TreeMap<>();
+            for (String codigo : CODIGOS) {
+                String valor = p.getProperty("problem." + codigo + "." + sufixo);
+                if (valor == null) {
+                    continue;
+                }
+                String anterior = dono.putIfAbsent(valor, codigo);
+                if (anterior != null) {
+                    problemas.add("texto repetido: '" + codigo + "' e '" + anterior + "' têm o mesmo " + sufixo
+                            + " em " + nome);
+                }
+            }
+        }
     }
 
     private static void verificarValores(String nome, Properties p, List<String> problemas) {

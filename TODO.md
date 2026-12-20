@@ -15,15 +15,23 @@
 - [x] **Decomposição da Fase 1** (`docs/fases/fase-1.md`): aprovada em 2026-12-20 com D1 a D13 como recomendadas.
 - [x] **ADR-0003** (D12: como a SPA é servida): aceito pelo Arthur em 2026-12-20 (PR #2).
 - [x] **M-0004** (fundação HTTP do kernel): fechada CONFORME em 2026-12-20 (`8afcf4f` → `a241741`).
-- [ ] **Código de erro para 405, 415 e 406** (causa `M-0004 D`), do `tech-lead`, antes da M-0006.
+- [x] **Código de erro para 405, 415 e 406** (causa `M-0004 D`): ADR-0004 aceito em 2026-12-20 (PR #5), executado na M-0024.
 - [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
 - [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
+- [x] **M-0024** (catálogo de códigos de erro, ADR-0004): fechada CONFORME no 2º confronto em 2026-12-20; causas I e E.
+- [ ] **`/error` fora do catálogo** (medição da M-0024, P3 do ADR-0004): erro do conector do Tomcat sai em HTML e o
+  firewall do Spring Security em JSON do `BasicErrorController`, sem `ProblemDetail` nem `X-Correlation-Id`. Ficha
+  própria antes da M-0017.
 - [ ] **M-0005** (trilha de auditoria): próxima ficha, por `/expectativa`.
 
 ## Dívidas conhecidas
 
 - **Os jobs `image`, `scan` e `smoke` ainda baixam o Maven** dentro do `docker build` (fora do escopo da M-0023): o
   `actions/cache` não chega lá. Saída: `--mount=type=cache` do BuildKit no `backend/Dockerfile`, numa ficha própria.
+- **Downloads do Maven Central falham às vezes no CI**: o Maven (noturno 50580326853, PR #3 50666544813) e, mesmo
+  com o cache da M-0023, um plugin do failsafe (PR #5, 50676530657, job `test-it`). Cada falha pede `gh run rerun` do
+  Arthur. Saída provável: `-Dmaven.wagon.http.retryHandler.count` / `aether.connector.http.retryHandler.count` no
+  `.mvn/maven.config` ou no alvo do `task`, numa ficha própria.
 - **Sem nova tentativa no download do Maven** (M-0023): o `mvnw` não tem opção de retry; se o cache não bastar, um
   alvo `task wrapper:aquecer` com retry.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno

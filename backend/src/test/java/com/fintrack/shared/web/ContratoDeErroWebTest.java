@@ -4,7 +4,10 @@ import static com.fintrack.testsupport.ProblemaMatchers.campos;
 import static com.fintrack.testsupport.ProblemaMatchers.problema;
 import static com.fintrack.testsupport.ProblemaMatchers.semVazamento;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,6 +19,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
@@ -31,7 +36,9 @@ import org.springframework.test.web.servlet.MvcResult;
  * controller de teste fora de {@code com.fintrack}: todo erro é {@code ProblemDetail} com {@code type},
  * {@code title}, {@code status}, {@code detail}, {@code instance} e {@code correlationId}; em validação,
  * {@code errors[{field,message}]}. Texto sempre por chave de {@code messages_pt_BR} (B20) e nunca com detalhe
- * interno. Só usa tipos do Spring e do JDK: compila hoje e falha por comportamento.
+ * interno. Desde a M-0024, o catálogo de 14 códigos do ADR-0004: 405, 406, 413, 415, o resto dos 4xx
+ * ({@code request-rejected}) e dos 5xx ({@code internal}). Só usa tipos do Spring e do JDK: compila hoje e falha
+ * por comportamento.
  */
 @WebMvcTest(controllers = ControladorDeContrato.class)
 @Import(FundacaoHttpDoSlice.class)
@@ -223,28 +230,229 @@ class ContratoDeErroWebTest {
         assertThat(r.getResponse().getContentAsString()).doesNotContain("password_hash", "segredo", "ClasseInterna");
     }
 
+    // ---- protocolo: 405, 406, 413, 415 (ADR-0004 C2, C6, C7) ---------------------------------------------------
+
     @Test
     @WithMockUser
-    void deve_responder_problem_json_quando_o_metodo_nao_e_permitido() throws Exception {
-        // quando
+    void deve_responder_405_method_not_allowed_com_allow_quando_o_metodo_nao_e_permitido() throws Exception {
+        // quando: POST numa rota só de GET
         MvcResult r = mvc.perform(post(BASE + "/ok"))
 
-                // então: todo erro é ProblemDetail do FinTrack, também o que o Spring gera sozinho
-                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/problem+json")))
-                .andExpect(jsonPath("$.status").value(405))
-                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.startsWith("urn:fintrack:problem:")))
-                .andExpect(jsonPath("$.correlationId").isNotEmpty())
+                // então: código próprio (não «validation»), problem+json, e Allow diz o que a rota aceita (C6)
+                .andExpect(problema(405, "method-not-allowed", BASE + "/ok"))
                 .andReturn();
-        semVazamento(r.getResponse().getContentAsString());
+        String allow = r.getResponse().getHeader("Allow");
+        assertThat(allow).as("Allow").isNotBlank().doesNotContain("*").contains("GET");
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("errors");
     }
 
     @Test
     @WithMockUser
-    void deve_responder_problem_json_quando_o_content_type_nao_e_suportado() throws Exception {
-        mvc.perform(post(BASE + "/itens").contentType(MediaType.TEXT_PLAIN).content("nome=x"))
-                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("application/problem+json")))
-                .andExpect(jsonPath("$.status").value(415))
-                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.startsWith("urn:fintrack:problem:")));
+    void deve_listar_no_allow_so_os_metodos_da_rota_quando_ela_e_so_de_post() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(delete(BASE + "/itens"))
+
+                // então: o Allow vem da rota, não de uma lista fixa
+                .andExpect(problema(405, "method-not-allowed", BASE + "/itens"))
+                .andReturn();
+        assertThat(r.getResponse().getHeader("Allow")).isNotBlank().doesNotContain("*").contains("POST")
+                .doesNotContain("GET");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_415_unsupported_media_type_com_accept_quando_o_content_type_nao_e_suportado() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(post(BASE + "/itens").contentType(MediaType.TEXT_PLAIN).content("nome=x"))
+
+                // então: código próprio e Accept com os tipos aceitos (C6); Accept-Patch só existe no PATCH
+                .andExpect(problema(415, "unsupported-media-type", BASE + "/itens"))
+                .andReturn();
+        assertThat(r.getResponse().getHeader("Accept")).as("Accept").isNotBlank().contains("application/json");
+        assertThat(r.getResponse().getHeader("Accept-Patch")).as("Accept-Patch no POST").isNull();
+    }
+
+    @Test
+    @WithMockUser
+    void deve_trazer_accept_patch_no_415_quando_o_metodo_e_patch() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(patch(BASE + "/itens/abc").contentType(MediaType.TEXT_PLAIN).content("nome=x"))
+
+                // então
+                .andExpect(problema(415, "unsupported-media-type", BASE + "/itens/abc"))
+                .andReturn();
+        assertThat(r.getResponse().getHeader("Accept")).as("Accept").isNotBlank().contains("application/json");
+        assertThat(r.getResponse().getHeader("Accept-Patch")).as("Accept-Patch").isNotBlank()
+                .contains("application/json");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_406_not_acceptable_em_problem_json_quando_o_accept_pede_so_xml() throws Exception {
+        // quando: C7, o corpo é JSON mesmo com Accept: application/xml (RFC 9110 §12.1)
+        MvcResult r = mvc.perform(get(BASE + "/ok").accept(MediaType.APPLICATION_XML))
+
+                // então: o matcher exige o Content-Type problem+json e o contrato inteiro
+                .andExpect(problema(406, "not-acceptable", BASE + "/ok"))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("errors");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_413_content_too_large_quando_o_corpo_passa_do_limite() throws Exception {
+        // quando: o DispatcherServlet lança MaxUploadSizeExceededException em qualquer rota
+        mvc.perform(post(BASE + "/grande"))
+
+                // então: código próprio, nada de «validation» sem campo
+                .andExpect(problema(413, "content-too-large", BASE + "/grande"));
+    }
+
+    // ---- 400 validation por cabeçalho, cookie ou parte ausentes (ADR-0004 seção 3) -----------------------------
+
+    @Test
+    @WithMockUser
+    void deve_responder_400_validation_com_o_nome_do_cabecalho_quando_o_cabecalho_obrigatorio_falta() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/com-cabecalho"))
+
+                // então: errors[].field é o nome do cabeçalho
+                .andExpect(problema(400, "validation", BASE + "/com-cabecalho"))
+                .andReturn();
+        assertThat(campos(r.getResponse().getContentAsString())).containsExactly("X-Exemplo-Cabecalho");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_400_validation_com_o_nome_do_cookie_quando_o_cookie_obrigatorio_falta() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/com-cookie"))
+
+                // então
+                .andExpect(problema(400, "validation", BASE + "/com-cookie"))
+                .andReturn();
+        assertThat(campos(r.getResponse().getContentAsString())).containsExactly("exemplo_cookie");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_400_validation_com_o_nome_da_parte_quando_a_parte_do_multipart_falta() throws Exception {
+        // quando: multipart sem a parte «exemplo_parte»
+        MvcResult r = mvc.perform(multipart(BASE + "/com-parte").file("outra", "x".getBytes()))
+
+                // então
+                .andExpect(problema(400, "validation", BASE + "/com-parte"))
+                .andReturn();
+        assertThat(campos(r.getResponse().getContentAsString())).containsExactly("exemplo_parte");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_200_quando_cabecalho_cookie_e_parte_vem_no_pedido() throws Exception {
+        // guarda contra um 400 para todo mundo
+        mvc.perform(get(BASE + "/com-cabecalho").header("X-Exemplo-Cabecalho", "valor"))
+                .andExpect(jsonPath("$.valor").value("valor"));
+        mvc.perform(get(BASE + "/com-cookie").cookie(new jakarta.servlet.http.Cookie("exemplo_cookie", "valor")))
+                .andExpect(jsonPath("$.valor").value("valor"));
+        mvc.perform(multipart(BASE + "/com-parte").file("exemplo_parte", "x".getBytes()))
+                .andExpect(jsonPath("$.nome").exists());
+    }
+
+    // ---- request-rejected e internal: o resto, mantendo o status (C4) ------------------------------------------
+
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {400, 410, 418})
+    @WithMockUser
+    void deve_responder_request_rejected_com_o_status_original_quando_o_controller_lanca_outro_4xx(int status)
+            throws Exception {
+        // quando: ResponseStatusException sem linha na tabela; o 400 prova que «validation» não é o 400 genérico
+        MvcResult r = mvc.perform(get(BASE + "/status/" + status))
+
+                // então
+                .andExpect(problema(status, "request-rejected", BASE + "/status/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("detalhe-interno-da-excecao", "errors");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_request_rejected_403_e_nao_forbidden_quando_o_controller_lanca_response_status_exception_403()
+            throws Exception {
+        // quando: ADR-0004 seção 3, toda ResponseStatusException 4xx sem linha própria é request-rejected; o
+        // «forbidden» é só do AccessDeniedException (decisão do gate, Arthur, 2026-12-20)
+        MvcResult r = mvc.perform(get(BASE + "/status/403"))
+
+                // então: o status 403 é mantido e o código não é o de papel insuficiente
+                .andExpect(problema(403, "request-rejected", BASE + "/status/403"))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("forbidden", "detalhe-interno-da-excecao");
+    }
+
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {404, 409})
+    @WithMockUser
+    void deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_response_status_exception_404_ou_409(
+            int status) throws Exception {
+        // quando: ADR-0004 seção 3, not-found e conflict são só de NoHandler/NoResource/RecursoNaoEncontrado e de
+        // ConflitoException/lock otimista; ResponseStatusException 404/409 é request-rejected (decisão do gate, 2026-12-20)
+        MvcResult r = mvc.perform(get(BASE + "/status/" + status))
+
+                // então: o status é mantido e o código não é o de domínio
+                .andExpect(problema(status, "request-rejected", BASE + "/status/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("detalhe-interno-da-excecao", "errors");
+    }
+
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {404, 409})
+    @WithMockUser
+    void deve_responder_request_rejected_e_nao_o_codigo_de_dominio_quando_o_controller_lanca_error_response_exception_404_ou_409(
+            int status) throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/erro-de-resposta/" + status))
+
+                // então: o texto da exceção não chega ao corpo e o código não é o de domínio
+                .andExpect(problema(status, "request-rejected", BASE + "/erro-de-resposta/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("interno-da-excecao", "errors");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_responder_request_rejected_400_sem_errors_quando_a_condicao_de_parametro_nao_e_satisfeita()
+            throws Exception {
+        // quando: UnsatisfiedServletRequestParameterException, 400 sem campo a corrigir
+        MvcResult r = mvc.perform(get(BASE + "/so-com-modo"))
+
+                // então
+                .andExpect(problema(400, "request-rejected", BASE + "/so-com-modo"))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("errors");
+    }
+
+    @Test
+    @WithMockUser
+    void deve_usar_o_texto_do_bundle_quando_o_error_response_exception_traz_problem_detail_proprio() throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/erro-de-resposta"))
+
+                // então: 422 mantido; o título e o detalhe da exceção não chegam ao corpo
+                .andExpect(problema(422, "request-rejected", BASE + "/erro-de-resposta"))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("interno-da-excecao");
+    }
+
+    @ParameterizedTest(name = "status {0}")
+    @ValueSource(ints = {500, 501, 502, 504})
+    @WithMockUser
+    void deve_responder_internal_com_o_status_original_quando_o_controller_lanca_um_5xx(int status) throws Exception {
+        // quando
+        MvcResult r = mvc.perform(get(BASE + "/status/" + status))
+
+                // então: o status não vira 500 e o texto da exceção fica só no log
+                .andExpect(problema(status, "internal", BASE + "/status/" + status))
+                .andReturn();
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("detalhe-interno-da-excecao");
     }
 
     // ---- correlation-id e idioma -------------------------------------------------------------------------------
