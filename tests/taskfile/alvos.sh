@@ -6,6 +6,7 @@
 # Mata: alvo removido ou renomeado; `check` sem db:check; `docker compose down -v` no Taskfile;
 #       `test:filtro` que ignora a classe pedida; alvo sem `desc`.
 # Roda por `task test` (ScriptsDeInfraTest) e à mão: `bash tests/taskfile/alvos.sh`.
+# A saída de `task --dry` é lida sem cor: todo `task --dry` roda com NO_COLOR=1 (CI=true ou FORCE_COLOR a coloririam; M-0003).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -35,7 +36,7 @@ for alvo in "${esperados[@]}"; do
   fi
 done
 
-seco() { task --dry "$@" 2>&1; }
+seco() { NO_COLOR=1 task --dry "$@" 2>&1; }
 
 # check = hooks:test + lint + test + db:check (ADR-0002 seção 11, última linha)
 saida="$(seco check)"
@@ -49,15 +50,15 @@ if grep -Eq "$apaga_volume" Taskfile.yml; then
   falha "Taskfile.yml contém 'down -v/--volumes'"
 fi
 for alvo in dev; do
-  if task --dry "$alvo" 2>&1 | grep -Eq "$apaga_volume"; then
+  if NO_COLOR=1 task --dry "$alvo" 2>&1 | grep -Eq "$apaga_volume"; then
     falha "task $alvo executa 'down -v/--volumes'"
   fi
 done
 
-saida="$(task --dry test:filtro -- ClasseDeExemplo 2>&1)"
+saida="$(NO_COLOR=1 task --dry test:filtro -- ClasseDeExemplo 2>&1)"
 printf '%s\n' "$saida" | grep -q -- '-Dtest=ClasseDeExemplo' || falha "task test:filtro não repassa -Dtest=<Classe>"
 
-saida="$(task --dry test:tag -- seguranca 2>&1)"
+saida="$(NO_COLOR=1 task --dry test:tag -- seguranca 2>&1)"
 printf '%s\n' "$saida" | grep -Eq -- '-D(groups|includeTags)=seguranca' || falha "task test:tag não filtra pela tag (-Dgroups= ou -DincludeTags=)"
 
 saida="$(seco test)"

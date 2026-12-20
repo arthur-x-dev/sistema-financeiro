@@ -6,6 +6,7 @@
 # Mata: alvo removido ou renomeado; `docker compose down -v`; `up` sem --wait; alvo sem `desc`;
 #       `smoke` que não sobe o compose; `image:test` que não roda o script.
 # Roda por `task test` (ScriptsDeComposeTest) e à mão: `bash tests/taskfile/alvos-infra.sh`.
+# A saída de `task --dry` é lida sem cor: todo `task --dry` roda com NO_COLOR=1 (CI=true ou FORCE_COLOR a coloririam; M-0003).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -33,7 +34,7 @@ for alvo in "${esperados[@]}"; do
   fi
 done
 
-seco() { task --dry "$@" 2>&1; }
+seco() { NO_COLOR=1 task --dry "$@" 2>&1; }
 
 saida="$(seco up)"
 printf '%s\n' "$saida" | grep -Eq 'docker compose .*up .*--wait' || falha "task up não usa 'docker compose up ... --wait'"
@@ -44,7 +45,7 @@ printf '%s\n' "$saida" | grep -Eq 'docker compose .*down' || falha "task down n�
 # nenhum caminho do Taskfile apaga volume (guardrail do ADR-0001 seção 6): nem no texto, nem no que roda de fato
 apaga_volume='down[^#]*[[:space:]](-v|--volumes)([^[:alnum:]-]|$)'
 for alvo in up down smoke; do
-  if task --dry "$alvo" 2>&1 | grep -Eq "$apaga_volume"; then
+  if NO_COLOR=1 task --dry "$alvo" 2>&1 | grep -Eq "$apaga_volume"; then
     falha "task $alvo executa 'down -v/--volumes'"
   fi
 done
