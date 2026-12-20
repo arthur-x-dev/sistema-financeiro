@@ -39,7 +39,9 @@ ambiente local de verdade — nunca contra homologação ou produção.
 (RFC 7807, `application/problem+json`) com `type = urn:fintrack:problem:<codigo>`, `title`,
 `status`, `detail`, `instance` e `correlationId`; em validação, `errors[{field, message}]`.
 Códigos: `validation` 400, `unauthenticated` 401, `token-reused` 401, `forbidden` 403, `not-found`
-404, `conflict` 409, `rate-limited` 429 (com `Retry-After`), `provider-unavailable` 503. Recurso de
+404, `conflict` 409, `rate-limited` 429 (com `Retry-After`), `provider-unavailable` 503; pelo ADR-0004,
+`method-not-allowed` 405 (com `Allow`), `not-acceptable` 406, `content-too-large` 413, `unsupported-media-type` 415
+(com `Accept`), `request-rejected` (resto dos 4xx) e `internal` (resto dos 5xx). `validation` só com `errors[]`. Recurso de
 outro usuário responde 404, nunca 403 (ADR-0001, seção 2).
 
 **Teste o que a regra promete, não só o que a função faz.** Se a regra diz "token nunca chega ao
