@@ -26,7 +26,14 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -35,6 +42,8 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.validation.method.ParameterErrors;
@@ -158,6 +167,24 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     }
 
     @Override
+    protected ResponseEntity<Object> handleServletRequestBindingException(ServletRequestBindingException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (ex instanceof MissingRequestHeaderException h) {
+            return validacao(request, List.of(new ErroDeCampo(h.getHeaderName(), texto("validation.obrigatorio"))));
+        }
+        if (ex instanceof MissingRequestCookieException c) {
+            return validacao(request, List.of(new ErroDeCampo(c.getCookieName(), texto("validation.obrigatorio"))));
+        }
+        return handleExceptionInternal(ex, null, headers, status, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMissingServletRequestPart(MissingServletRequestPartException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return validacao(request, List.of(new ErroDeCampo(ex.getRequestPartName(), texto("validation.obrigatorio"))));
+    }
+
+    @Override
     protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
         String campo = ex instanceof MethodArgumentTypeMismatchException m ? m.getName() : ex.getPropertyName();
@@ -178,20 +205,30 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) {
             LOG.error("Erro do servidor em {}", caminho(request), ex);
         }
-        ProblemDetail problema = fabrica.criar(status, codigoDe(status), caminho(request), locale());
+        ProblemDetail problema = fabrica.criar(status, codigoDe(ex, status), caminho(request), locale());
         return ResponseEntity.status(status).headers(headers).body(problema);
     }
 
     // ---- apoio ------------------------------------------------------------------------------------------------
 
-    private static String codigoDe(HttpStatusCode status) {
-        if (status.value() == HttpStatus.NOT_FOUND.value()) {
+    /** Código do catálogo (ADR-0004 seção 3): protocolo por exceção, rota inexistente como 404, o resto pelo genérico. */
+    private static String codigoDe(Exception ex, HttpStatusCode status) {
+        if (ex instanceof HttpRequestMethodNotSupportedException) {
+            return "method-not-allowed";
+        }
+        if (ex instanceof HttpMediaTypeNotAcceptableException) {
+            return "not-acceptable";
+        }
+        if (ex instanceof MaxUploadSizeExceededException) {
+            return "content-too-large";
+        }
+        if (ex instanceof HttpMediaTypeNotSupportedException) {
+            return "unsupported-media-type";
+        }
+        if (ex instanceof NoHandlerFoundException || ex instanceof NoResourceFoundException) {
             return "not-found";
         }
-        if (status.value() == HttpStatus.CONFLICT.value()) {
-            return "conflict";
-        }
-        return status.is5xxServerError() ? "internal" : "validation";
+        return status.is5xxServerError() ? "internal" : "request-rejected";
     }
 
     private static String nomeDoCampo(JacksonException je) {
