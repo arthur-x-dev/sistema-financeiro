@@ -319,8 +319,9 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   limites de IP altos (M12); Playwright nos 3 navegadores; cenário 1 (cadastro → login → logout, também em `Pixel 7`),
   cenário 8 (sem sessão não entra em rota protegida) e `a11y.spec.ts` (F6); `task test:web:e2e`; job E4 no CI.
 - **`arquivos:`** `frontend/{Dockerfile,nginx/**}` (ou o que o ADR-0003 fixar), `docker-compose.yml`,
-  `docker-compose.e2e.yml`, `Taskfile.yml`, `.github/workflows/ci.yml`.
-- **Depende de:** M-0020, M-0009, M-0010; **ADR-0003 aceito**; **D11 = sim**.
+  `docker-compose.e2e.yml`, `Taskfile.yml`, `.github/workflows/ci.yml`,
+  `backend/src/main/resources/application*.yml` (regra 20 do ADR-0003: `X-Forwarded-For` só do proxy interno).
+- **Depende de:** M-0020, M-0009, M-0010; **ADR-0003 aceito** (em 2026-12-20); **D11 = sim**.
 - **Paralelo:** com M-0017, se ainda aberta.
 - **Riscos / em aberto:** imagem nova entra no `task scan`/`image:test`; o E4 obrigatório na proteção da `main` é
   configuração do Arthur no GitHub (P4).
