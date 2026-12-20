@@ -317,7 +317,10 @@
       "SPRING_DATASOURCE_PASSWORD",
       "SPRING_RABBITMQ_PASSWORD",
       "SPRING_DATA_REDIS_PASSWORD",
-      "SPRING_MAIL_PASSWORD"
+      "SPRING_MAIL_PASSWORD",
+      "POSTGRES_APP_PASSWORD",
+      "FINTRACK_AUDIT_IP_HMAC_KEY",
+      "SPRING_FLYWAY_PASSWORD"
     ],
     "_sem_literal_por_que": "Os nomes de ambiente do ADR-0001 seção 2 (M-0001): nenhum valor deles entra no repositório, nem em teste, `.env.example`, compose ou doc (desenho 0006 do claude-orchestrator: o agente nunca vê o valor). `FINTRACK_WEBHOOK_SECRET_` é prefixo: vale para o segredo de cada provedor.",
     "como_corrigir": "Segredo vem de variável de ambiente lida no servidor, nunca de literal no código — num front, literal vaza também no BUNDLE que o browser baixa.\nA sessão vive em cookie httpOnly emitido pela API, nunca em localStorage/sessionStorage/estado global."
