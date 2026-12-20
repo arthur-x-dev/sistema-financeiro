@@ -123,4 +123,45 @@ class I18nCompletudeMordeTest {
         assertThat(I18nCompletude.divergencias(bundles(raiz, ptBr)))
                 .contains("chave de problema com código desconhecido: 'problem.not-fund.title'");
     }
+
+    @Test
+    void deve_ter_os_14_codigos_do_catalogo_quando_o_oraculo_e_lido() {
+        // o oráculo é escrito à mão (ADR-0004 seção 2) e não lê src/main
+        assertThat(I18nCompletude.CODIGOS).hasSize(14).doesNotHaveDuplicates().contains(
+                "method-not-allowed", "not-acceptable", "content-too-large", "unsupported-media-type",
+                "request-rejected");
+    }
+
+    @Test
+    void deve_acusar_codigo_novo_sem_chave_quando_o_bundle_nao_tem_os_5_codigos_do_adr_0004() {
+        Properties velho = completo();
+        for (String codigo : List.of("method-not-allowed", "not-acceptable", "content-too-large",
+                "unsupported-media-type", "request-rejected")) {
+            velho.remove("problem." + codigo + ".title");
+            velho.remove("problem." + codigo + ".detail");
+        }
+
+        assertThat(I18nCompletude.divergencias(bundles(velho, velho)))
+                .contains("falta a chave 'problem.request-rejected.detail' em messages_pt_BR.properties",
+                        "falta a chave 'problem.method-not-allowed.title' em messages.properties");
+    }
+
+    @Test
+    void deve_acusar_texto_repetido_quando_dois_codigos_tem_o_mesmo_detail() {
+        Properties ptBr = completo();
+        ptBr.setProperty("problem.request-rejected.detail", ptBr.getProperty("problem.validation.detail"));
+
+        assertThat(I18nCompletude.divergencias(bundles(completo(), ptBr)))
+                .anyMatch(s -> s.startsWith("texto repetido: ") && s.contains("detail")
+                        && s.endsWith("em messages_pt_BR.properties"));
+    }
+
+    @Test
+    void deve_acusar_texto_repetido_quando_dois_codigos_tem_o_mesmo_title() {
+        Properties ptBr = completo();
+        ptBr.setProperty("problem.method-not-allowed.title", ptBr.getProperty("problem.validation.title"));
+
+        assertThat(I18nCompletude.divergencias(bundles(completo(), ptBr)))
+                .anyMatch(s -> s.startsWith("texto repetido: ") && s.contains("title"));
+    }
 }

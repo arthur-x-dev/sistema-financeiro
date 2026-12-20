@@ -24,6 +24,10 @@
 
 - **Os jobs `image`, `scan` e `smoke` ainda baixam o Maven** dentro do `docker build` (fora do escopo da M-0023): o
   `actions/cache` não chega lá. Saída: `--mount=type=cache` do BuildKit no `backend/Dockerfile`, numa ficha própria.
+- **Downloads do Maven Central falham às vezes no CI**: o Maven (noturno 50580326853, PR #3 50666544813) e, mesmo
+  com o cache da M-0023, um plugin do failsafe (PR #5, 50676530657, job `test-it`). Cada falha pede `gh run rerun` do
+  Arthur. Saída provável: `-Dmaven.wagon.http.retryHandler.count` / `aether.connector.http.retryHandler.count` no
+  `.mvn/maven.config` ou no alvo do `task`, numa ficha própria.
 - **Sem nova tentativa no download do Maven** (M-0023): o `mvnw` não tem opção de retry; se o cache não bastar, um
   alvo `task wrapper:aquecer` com retry.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
