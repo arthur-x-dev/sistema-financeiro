@@ -4,8 +4,12 @@
 
 - [x] **Stack escolhida**: ADR-0001 aceito em 2026-12-12 (Java 21, Spring Boot 4, React 19).
 - [x] **M-0001** (Fase 0, frentes A, B e E): fechada em 2026-12-14, CONFORME no segundo confronto.
-- [ ] **M-0002** (Fase 0, frentes C e D): depois da M-0001 fechada. Ela tira os cinco testes de
-  compose, Dockerfile, CI e imagem do `<excludes>` do surefire no `backend/pom.xml`.
+- [x] **M-0002** (Fase 0, frentes C e D): fechada em 2026-12-20, CONFORME no primeiro confronto. Compose com 7
+  serviços, imagem distroless `java21-debian13` não-root, CI E0–E3, esqueleto do noturno, `task secrets` e `task scan`.
+- [ ] **Verificações manuais 5 e 6 da M-0002**, que exigem push: CI verde no PR da Fase 0 (E0 a E3), o noturno verde
+  por `workflow_dispatch` e, na primeira execução agendada sem commit novo na `main`, terminando sem rodar os jobs.
+- [ ] **Fase 1**: pedir ao `tech-lead` a decomposição em fichas, marcando quais são independentes (o Arthur decidiu
+  seguir em série na Fase 0 e reavaliar o paralelismo ali).
 
 ## Dívidas conhecidas
 
@@ -23,7 +27,16 @@
   a janela `expectativa_commit..HEAD` acusa como FORA os testes que a ficha seguinte commitou, e
   `--ate` não serve quando a implementação ainda não foi commitada. Proposta ao kit: descontar de `fora`
   o que está em `testes:`/`arquivos:` de outra ficha aberta. Até lá, confira os ✗ contra `git show --stat`
-  das expectativas seguintes.
+  das expectativas seguintes. O caso inverso (outra ficha commitou **entre** a expectativa e a implementação) foi
+  resolvido na M-0002 com `--desde <sha>`/`inicio_commit:`; este continua aberto.
+- **`confrontar.py` com `--desde`/`inicio_commit` é ajuste local** (causa `M-0002 R`): subir ao kit pelo diff do
+  commit `fix(framework):`.
+- **`task secrets` só examina commits** (decisão do Arthur na M-0002): segredo não commitado fica de fora no local.
+- **`task scan` com `--ignore-unfixed`** (decisão do Arthur na M-0002): CVE sem correção publicada não quebra o scan.
+- **Cada ciclo `task up`/`task down` deixa 3 volumes anônimos** (Redis, RabbitMQ, Grafana; observação do confronto
+  da M-0002). Inofensivo; nomeá-los ou usar `tmpfs` se incomodar.
+- **`backend/.dockerignore` não tem efeito**: o contexto do build é a raiz (`-f backend/Dockerfile .`), e vale o
+  `.dockerignore` da raiz. Apagar ou manter como documentação.
 - **O hook de escopo barra a licença de confronto do `qa-tester`** (D2 do confronto da M-0001, causa `R`):
   com a ficha `em-execucao`, o rascunho em `src/test` das verificações manuais é recusado. Contorno de hoje:
   fazer as verificações depois de a ficha passar a `confrontada`. Proposta ao kit: exceção do hook para

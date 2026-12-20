@@ -2,8 +2,10 @@
 id: M-0002
 titulo: Subir a infraestrutura local, a imagem, o CI e os scans do FinTrack (Fase 0, frentes C e D)
 origem: ADR-0001 (seção 7, Fase 0: compose, Dockerfile não-root com healthcheck, CI), ADR-0002 (seção 10, itens de compose, CI, imagem, smoke, secrets e scan) e pedido do Arthur em 2026-12-10 (docs/references/pedido-fintrack.md). Segunda metade da Fase 0, dividida no gate de 2026-12-13. **Depende da M-0001 (roda depois dela, com a M-0001 fechada).**
-status: expectativa
+status: fechada
 expectativa_commit: 9e23dc6
+inicio_commit: 6fc43a0      # a M-0001 commitou entre a expectativa e a implementação
+ultimo_commit: 3a84a2d
 arquivos:
   - backend/Dockerfile
   - backend/.dockerignore
@@ -15,8 +17,9 @@ arquivos:
   - .gitignore                   # criado na M-0001; aqui só acrescenta `.env` (gerado pelo `task up`)
   - Taskfile.yml                 # criado na M-0001; aqui acrescenta up, down, image, image:test, smoke, secrets e scan
   - README.md                    # criado na M-0001; aqui acrescenta compose, imagem, CI e scans
+  - backend/pom.xml              # emenda de 2026-12-20: SÓ remove as 5 linhas <exclude> dos testes da M-0002 no surefire
 fora_do_escopo:
-  - Frentes A, B e E → M-0001 (já fechada quando esta começa): backend/pom.xml, backend/src/main/**, backend/config/**, Maven Wrapper, os alvos de build/teste/qualidade, docs/artifacts/**, ajustes em `.claude/**` e `CLAUDE.md`. Se o compose ou o CI exigirem mudar algo nesses arquivos, **pare e reporte**: quem amplia `arquivos:` é a ficha, não o implementador.
+  - Frentes A, B e E → M-0001 (já fechada quando esta começa): backend/pom.xml (salvo a emenda de 2026-12-20), backend/src/main/**, backend/config/**, Maven Wrapper, os alvos de build/teste/qualidade, docs/artifacts/**, ajustes em `.claude/**` e `CLAUDE.md`. Se o compose ou o CI exigirem mudar algo nesses arquivos, **pare e reporte**: quem amplia `arquivos:` é a ficha, não o implementador.
   - Workflow semanal e job de publicação no GHCR na tag `v*` (decisão 4 do gate); jobs do noturno que dependem de ferramenta das fases 3 e 5 (zap, load, lighthouse, visual).
   - frontend/**, docker-compose.e2e.yml (M12) e os alvos task test:web*, web:api (fim da Fase 1).
   - Alvos das fases 3 e 5 — zap, load, load:stress, load:soak, lighthouse, test:web:visual, backup:test.
@@ -65,7 +68,7 @@ A suíte desta ficha rodou verde contra arquivos estáticos equivalentes (compos
   quatro primeiros com `healthcheck`; volume nomeado para o Postgres; segredos só por `${VAR}` (`.env` gerado por `task up`, ignorado pelo
   git; `.env.example` só com nomes). Portas no host (sobrescrevíveis por variável): app **8080**, gestão **8081**, Prometheus **9090**,
   Grafana **3000**, Mailpit **8025**. O Prometheus raspa a gestão do app com o job chamado **`app`**; o Grafana provisiona o datasource.
-- `backend/Dockerfile`: multi-stage; runtime **distroless** (`gcr.io/distroless/java21-debian12:nonroot`); `USER` não-root;
+- `backend/Dockerfile`: multi-stage; runtime **distroless** (`gcr.io/distroless/java21-debian13:nonroot` (emenda de 2026-12-20; era `debian12`)); `USER` não-root;
   `HEALTHCHECK` em forma exec; estágio final só com `COPY --from=`; sem `ARG`/`ENV` de segredo. `task image` constrói **`fintrack-backend:local`**.
 
 **D. CI e cadeia de entrega (`.github/workflows/*.yml`).**
@@ -132,10 +135,12 @@ Hoje não existem `docker-compose.yml`, `backend/Dockerfile`, `.github/workflows
 
 ## Buracos declarados (sem cobertura, e por quê)
 
-- **`/actuator/env` etc. no perfil `prod` de verdade:** `ActuatorIT` roda no `test`; o `smoke.sh` confere contra o que o compose roda. O ADR-0002 4.2 fala de `prod`: o compose deveria subir o app com um perfil que reproduza a configuração de `prod` (a confirmar).
+- ~~**`/actuator/env` etc. no perfil `prod` de verdade:**~~ **Fechado no confronto (2026-12-20):** o compose sobe o app com o perfil `prod` e o `smoke.sh` passa contra ele. Texto original: `ActuatorIT` roda no `test`; o `smoke.sh` confere contra o que o compose roda. O ADR-0002 4.2 fala de `prod`: o compose deveria subir o app com um perfil que reproduza a configuração de `prod` (a confirmar).
 - **Noturno «só roda se houve commit na `main`» e a hora do `cron`:** só verificável em execução real agendada (verificação manual 6). `WorkflowsCiTest` prova `schedule`, o `cron` e `workflow_dispatch`.
 - **`task scan` (Trivy) e a validade ≤ 90 dias do `.trivyignore`:** sem teste de mordida (CVE plantada) nem verificador de validade; o arquivo nasce vazio.
 - **`tests/secrets/gitleaks.sh`** não roda no CI (precisa de Docker e não é o `task secrets` do ADR-0002); roda à mão no fecho da fase.
+- **`task secrets` só examina commits** (decisão do Arthur, 2026-12-20, causa `D` confirmada): o gitleaks roda em modo `git` para não acusar o `.env` gerado. No local, segredo ainda não commitado fica de fora; o hook `check-secrets.py` barra segredo na escrita e o CI examina tudo o que foi commitado.
+- **`task scan` com `--ignore-unfixed`** (decisão do Arthur, 2026-12-20): CVE HIGH/CRITICAL **sem correção publicada** não quebra o scan, porque não há o que atualizar; travar o PR por ela só empurraria exceções para o `.trivyignore`. CVE com correção continua quebrando.
 - **Propagação do `.env` gerado:** `task up` gera o `.env` com valores aleatórios; só se confere que ele não vai para o git (`git status`), não que os valores são fortes.
 
 ## Decisões do gate (2026-12-13, aprovado pelo Arthur no gate)
@@ -152,5 +157,99 @@ O Arthur aprovou a expectativa, **o corte em duas fichas** (M-0001 = frentes A +
 8. **Portas do host** (8080/8081/9090/3000/8025), job `app` no Prometheus, imagem `fintrack-backend:local`, `backend/Dockerfile` → M-0002; **Maven Wrapper na raiz** → M-0001.
 9. **PIT com `com.fintrack.shared.logging` no alvo** na Fase 0; **`JwtForge` na Fase 0**. → M-0001
 
+## Emenda (2026-12-20, aprovada pelo Arthur)
+
+O `backend/pom.xml` da M-0001 exclui do surefire os 5 testes Java desta ficha (`ComposeEstaticoTest`, `DockerfileEstaticoTest`, `WorkflowsCiTest`, `ScriptsDeComposeTest`, `ImagensSincronizadasTest`), com o comentário «A M-0002 remove estas linhas». Sem removê-las, o item «`task test` … lista» do «Pronto quando» é inatingível. `backend/pom.xml` entra em `arquivos:` **só** para remover essas 5 linhas e o comentário; qualquer outra mudança no pom é DIVERGE.
+
+**Segunda emenda (2026-12-20, aprovada pelo Arthur):** a base de runtime passa de `java21-debian12:nonroot` para `java21-debian13:nonroot`. Com a `debian12`, o `task scan` dava 18 CVEs (17 HIGH, 1 CRITICAL), todas em pacotes Debian 12 da base e todas com correção publicada. Uma cópia temporária com a `debian13` deu 0 achados. Os ADRs exigem só «distroless», então a troca não pede ADR novo. O `.trivyignore` continua vazio.
+
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+_Preenchido pelo `qa-tester` em 2026-12-20, sem ter implementado nada desta ficha._
+
+### Relatório mecânico e a janela
+
+- **Primeira execução** (`task confrontar -- M-0002`, janela aberta em `expectativa_commit` 9e23dc6): 14 ✓ dentro do escopo e **24 ✗ fora**, todos de `d4976d4..6fc43a0`, os commits da M-0001 (mvnw, `backend/src/main/**`, `application*.yml`, V1, `CLAUDE.md`, `docs/artifacts/**`, `PomGatesTest`…) → DIVERGE (mecânico). Conferido por conta própria: `git log 9e23dc6..HEAD` lista só os 5 commits da M-0001 e nenhum da M-0002; `git status --short` mostra exatamente os 14 arquivos, mais a ficha. A M-0002 não tem commit; os 24 ✗ vêm de a expectativa dela (9e23dc6) ter sido commitada antes da M-0001 e de o `confrontar.py` só fechar o fim da janela (`--ate`), não o início. **Achado, causa proposta `R`** (a regra «janela = expectativa → HEAD» não vale quando uma ficha anterior commita entre a expectativa e a implementação). Não é defeito do diff da M-0002; o fix (`--desde`/`inicio_commit`) foi feito pelo loop principal em `.claude/**`, fora do meu escopo.
+- **Relatório a valer** (`task confrontar -- M-0002 --desde 6fc43a0`): **14 ✓, 0 ✗ → CONFORME (mecânico)**. Dentro de `arquivos:`: `.dockerignore`, `.env.example`, `.github/workflows/ci.yml` e `noturno.yml`, `.gitignore`, `README.md`, `Taskfile.yml`, `backend/.dockerignore`, `backend/Dockerfile`, `backend/pom.xml`, `docker-compose.yml`, `docker/grafana/provisioning/datasources/prometheus.yml`, `docker/healthcheck/Healthcheck.java`, `docker/prometheus/prometheus.yml`.
+- Os arquivos de `.claude/**` e `docs/mudancas/README.md` que aparecem no `git status` são do fix do confrontar, não da implementação; não os julguei aqui.
+- `backend/pom.xml`: o diff é só a remoção das 5 linhas `<exclude>` e do comentário (−6 linhas, nada mais), como a primeira emenda permite.
+
+### Suíte
+
+| Comando | Resultado |
+|---|---|
+| `task test` | verde, 143 testes, 14 s (≤ 90 s, sem Docker). Lista `ComposeEstaticoTest` (7), `DockerfileEstaticoTest` (7), `WorkflowsCiTest` (6), `ScriptsDeComposeTest` (1), `ImagensSincronizadasTest` (2) e também `ScriptsDeInfraTest` (2, da M-0001) |
+| `task check` | verde (exit 0; `db:check` avisa que `origin/main` não existe aqui e passa) |
+| `task image` / `task image:test` | verdes (usuário `nonroot`, HEALTHCHECK exec, sem `.env`/`.git`/`src/test`, nenhum jar com classes de teste) |
+| `task secrets` | verde (11 commits, nenhum vazamento) |
+| `bash tests/secrets/gitleaks.sh` | verde nas 3 provas (limpo passa, credencial aleatória é achado, `test-…` é liberado) |
+| `task scan` | verde: Trivy 0.77.0, `debian 13.8` 0 vulnerabilidades, `app.jar` 0 (a segunda emenda resolveu os 18 CVEs) |
+| `task smoke` (sobe via `task up`) | verde, 16 verificações: 7 serviços, `app` healthy, health UP só na 8081, `env`/`heapdump`/`threaddump` 404 nas duas portas, Flyway 1 migration, alvo `app` UP no Prometheus, Grafana ok, Mailpit 200 |
+| `curl localhost:8081/actuator/health` | `{"groups":["liveness","readiness"],"status":"UP"}` |
+| `task down` | contêineres e rede removidos; o volume nomeado `fintrack_postgres-data` continua em `docker volume ls` |
+| `.env` | ignorado (`.gitignore:3`), fora do `git status`; não li o conteúdo |
+
+Os testes de `testes:` estavam vermelhos em 9e23dc6 (NoSuchFile no compose, no Dockerfile e nos workflows; «alvo ausente: task up…») e agora estão todos verdes; nenhum outro ficou vermelho.
+
+**Testes e fixtures alterados?** `git diff 9e23dc6 -- backend/src/test tests .gitleaks.toml .trivyignore` mostra só `PomGatesTest.java` (+14/−1), que é do commit `d4976d4` da M-0001; não há mudança não commitada em `backend/src/test/**`, `tests/**`, `.gitleaks.toml` nem `.trivyignore` (este continua só com comentários). Item do «Pronto quando» cumprido.
+
+### Mutantes (um de cada vez, em arquivo de `arquivos:`; rodei `task test`)
+
+sha256 antes e depois da restauração, iguais em todos: `docker-compose.yml` 762bb7ea…, `backend/Dockerfile` 4573bcf4…, `.github/workflows/ci.yml` 91979b43…, `Taskfile.yml` 601c5743…. No fim o `git status --short` é o mesmo do início (conferido por diff) e nenhum mutante foi commitado.
+
+| # | Mutante | Quem matou |
+|---|---|---|
+| 1 | `POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}` → literal no compose | MORTO: `ComposeEstaticoTest.deve_receber_segredo_so_por_interpolacao_ou_arquivo…` (`postgres.POSTGRES_PASSWORD`) |
+| 2 | `axllent/mailpit` → `mailhog/mailhog:v1.0.1` | MORTO: `ComposeEstaticoTest.deve_usar_mailpit_e_nao_mailhog…` |
+| 3 | Redis `7.4.12` → `7.4.11` no compose | MORTO: `ImagensSincronizadasTest.deve_usar_a_mesma_tag_do_compose…` |
+| 4 | `grafana/grafana:12.2.0` → `:latest` | MORTO: `ComposeEstaticoTest.deve_fixar_tag_exata_e_nunca_latest…` |
+| 5 | `USER nonroot` → `USER root` | MORTO: `DockerfileEstaticoTest.deve_rodar_como_nao_root…` (o `imagem.sh` não rodei sobre este mutante; ele só é provado pelo estático) |
+| 6 | `HEALTHCHECK … CMD ["…"]` → `CMD-SHELL …` | MORTO: `DockerfileEstaticoTest.deve_declarar_healthcheck_em_forma_exec…` |
+| 7 | `run: task cover` → `run: ./mvnw -f backend/pom.xml verify` | MORTO: `WorkflowsCiTest.deve_chamar_so_o_taskfile…` e `…deve_rodar_os_estagios_e0_a_e3…` |
+| 8 | job `smoke` sem `needs: [test]` | MORTO: `WorkflowsCiTest.deve_respeitar_a_ordem_dos_estagios…` |
+| 9 | `task down` → `docker compose down -v` | MORTO: `ScriptsDeComposeTest` (`task down executa 'down -v/--volumes'`) e `ScriptsDeInfraTest` |
+
+Nenhum hook recusou mutante; nenhum sobreviveu. Não apliquei «`up` sem `--wait`» nem «COPY . . no estágio final» (a ficha os cita nos scripts, mas não estavam na lista pedida).
+
+### Análise: o diff faz o pedido, e só o pedido?
+
+Faz. Os sete serviços, as portas, o job `app` do Prometheus, o datasource do Grafana, a imagem `fintrack-backend:local`, os sete alvos do Taskfile, o CI com E0 a E3 e o esqueleto do noturno estão lá; o `README` e o `.gitignore` acrescentam só o que a ficha manda. Nada em `backend/src/main/**`, `backend/config/**` ou nos testes. Pontos julgados:
+
+- **(a) `task secrets` em modo `git`:** confirmado, só olha commits (a saída diz «11 commits scanned»); segredo ainda não commitado fica de fora no local. É coerente com o desenho (o `tests/secrets/gitleaks.sh` commita antes de rodar o `task secrets`, e no CI o checkout é só de commits), então não é DIVERGE. Mas é um buraco que a ficha não declara em «Buracos»: hoje, por exemplo, os 14 arquivos desta ficha só são escaneados depois do commit. O hook de segredos na escrita cobre a ponta local. Registrado como **achado `D`** (a ficha podia dizer isso).
+- **(b) contexto de build na raiz:** confirmado, `-f backend/Dockerfile .` usa o `.dockerignore` da raiz (lista branca: `mvnw`, `.mvn`, `backend/pom.xml`, `backend/config`, `backend/src/main`, `docker/healthcheck`); o `backend/.dockerignore` não tem efeito neste fluxo, só se alguém construir com o contexto `backend/`. É arquivo vivo só por hipótese; está em `arquivos:` e o comentário dele diz isso com honestidade. Inofensivo, **não é DIVERGE**; a proteção que vale (sem `.env`, sem `src/test`) é a do `.dockerignore` da raiz, provada por `imagem.sh`.
+- **(c) `actions/github-script` no noturno:** a regra «todo `run:` é `task`» continua respeitada, porque aquele passo é `uses:`, não `run:`; os `run:` do `noturno.yml` são `task mutation`, `task test:noturno` e `task scan`, e o `WorkflowsCiTest` passa. A decisão «só roda se houve commit na `main`» mora em JavaScript dentro do YAML, fora do Taskfile, mas a ficha pede a regra e não há `task` que a dê; o comentário do arquivo explica. Aceito. Não verificável aqui (precisa do GitHub).
+- **(d) perfil `prod` no compose:** o compose define `SPRING_PROFILES_ACTIVE: prod`; o log do app confirma «The following 1 profile is active: "prod"», e o `smoke.sh` (`env`/`heapdump`/`threaddump` 404, health só na 8081) passou contra esse perfil. Isso **fecha o «a confirmar»** da seção Como e o primeiro item de «Buracos» (o `ActuatorIT` roda em `test`, o smoke roda em `prod`). A ficha em si não foi atualizada para dizer isso; fica para o Arthur, no fecho.
+- **(e) `Healthcheck.java`:** está em `docker/**`, dentro do escopo; é um utilitário de infraestrutura, sem dependência do produto, compilado no estágio de build, que consulta a gestão e exige 200 com `"status":"UP"`. A imagem distroless não tem shell, então é o jeito de ter HEALTHCHECK em forma exec; o `app` chegou a `healthy` no compose. Aceito.
+- **`--ignore-unfixed` no `task scan`:** não está na ficha («HIGH e CRITICAL quebram»). Deixa passar CVE HIGH/CRITICAL sem correção publicada; o README documenta «corrigíveis». É decisão de política de segurança que ninguém pediu; não muda o verde de hoje (0 achados). **Achado `D`/`?`, para o Arthur decidir**: manter e declarar na ficha, ou tirar a flag.
+- **Volumes anônimos:** cada ciclo `task up`/`task down` deixa 3 volumes anônimos (imagens de Redis, RabbitMQ e Grafana declaram `VOLUME`); `down` sem `-v` não os apaga, por desenho. Sem consequência para o dado do Postgres (volume nomeado). Só observação.
+- `artefatos: []` (vazio): confere, nada em `docs/artifacts/**` mudou. `regras: [1, 2, 3, 7]`: (1) todo `run:` é `task` e os alvos novos têm `desc`; (2)/(3) os arquivos tocados estão em `arquivos:` e o `Taskfile.yml` é a porta; (7) nenhum segredo literal no compose, no Dockerfile nem nos workflows (`ComposeEstaticoTest`, `gitleaks` e o mutante 1 provam), `.env.example` só com nomes.
+
+### Sem verificação possível aqui
+
+O CI no GitHub (E0 a E3 de verdade num PR) e o noturno, por `workflow_dispatch` e na primeira execução agendada sem commit (verificação manual 6), exigem push; não rodei e não declaro verdes. As duas caixas correspondentes do «Pronto quando» continuam abertas. Também não verifiquei que `go-task/setup-task@v1`, `actions/*@v4` e o `ubuntu-latest` se comportam como o YAML supõe; o `WorkflowsCiTest` só lê a estrutura.
+
+### Sem cobertura, e por quê
+
+`task secrets` sobre arquivos não commitados (acima); `task scan` sem teste de mordida com CVE plantada e sem verificador de validade do `.trivyignore` (já declarados na ficha); a força dos valores do `.env` gerado (declarado); o texto da ficha sobre o perfil `prod` está desatualizado em relação ao que foi feito.
+
+### Veredito
+
+**CONFORME** — o diff real da M-0002 faz o pedido e só o pedido; suíte, scans, imagem e smoke verdes; 9 de 9 mutantes mortos; nenhum teste alterado. Pendências que **não** tornam o veredito DIVERGE:
+
+1. **Achado R (framework, não do diff):** a janela do `confrontar.py` não abre o início; já corrigida pelo loop principal com `--desde`/`inicio_commit`. Falta gravar `inicio_commit: 6fc43a0` no frontmatter da ficha: eu não o escrevi, porque a minha licença cobre só `## Confronto` e `status:`; quem edita o frontmatter é o loop principal/Arthur.
+2. **Achado D:** documentar na ficha o buraco do `task secrets` em modo `git` (não olha o não commitado) e a decisão do `--ignore-unfixed` (manter ou tirar), e atualizar o texto dos «Buracos» sobre o perfil `prod` (fechado pelo `smoke`).
+3. **Fora da minha mão:** CI e noturno no GitHub (verificação manual 6) antes de marcar essas caixas do «Pronto quando».
+
+### Causas confirmadas pelo Arthur (2026-12-20)
+
+- **`R`, a janela do `confrontar.py`:** confirmada. Corrigida com `--desde`/`inicio_commit` (commit `fix(framework):` próprio).
+- **`D`, o `task secrets` só examina commits:** confirmada; aceita e declarada em «Buracos».
+- **A base `debian12` fixada no texto da ficha** (segunda emenda): o loop principal a apresentou ao Arthur como `R` proposta pelo `qa-tester`, o que não é verdade: o confronto não propôs causa para ela. A causa que o loop principal propõe é `E` (a expectativa fixou uma base que tinha CVEs com correção publicada; a verificação de 2026-12-12 conferiu as imagens do compose, não a base do runtime). **`E` confirmada pelo Arthur em 2026-12-20.**
+
+## Commits
+
+- `9e23dc6` test(fase-0): a expectativa da infra local, CI e scans, vermelha
+- `2a5fbdd` fix(framework): o confrontar abre a janela com --desde (causa: M-0002 R)
+- `3a84a2d` feat(infra): compose, imagem distroless, CI e scans da Fase 0
+- Fechada em 2026-12-20, CONFORME no primeiro confronto. Verificações manuais 5 e 6 (CI e noturno no GitHub) ficam abertas no `TODO.md`: exigem push.
+
