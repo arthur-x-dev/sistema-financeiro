@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# S1 do ADR-0002: o compose sobe sem passo manual e tudo responde. Roda DEPOIS de `docker compose up -d --wait`
+# (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
+# Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
+#        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
+#        `V*.sql`; o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+# Mata: serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
+#       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit.
+# Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+
+APP_PORT="${APP_PORT:-8080}"
+MGMT_PORT="${MGMT_PORT:-8081}"
+PROMETHEUS_PORT="${PROMETHEUS_PORT:-9090}"
+GRAFANA_PORT="${GRAFANA_PORT:-3000}"
+MAILPIT_PORT="${MAILPIT_PORT:-8025}"
+ESPERADOS="app grafana mailpit postgres prometheus rabbitmq redis"
+
+falhas=0
+falha() { echo "FALHA: $*"; falhas=$((falhas + 1)); }
+ok() { echo "ok: $*"; }
+status_http() { local c; c="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/dev/null)"; echo "${c:-000}"; }
+json() { python3 -I -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
+
+# 1. os sete serviços existem no compose e estão rodando
+declarados="$(docker compose config --services 2>/dev/null | sort | tr '\n' ' ' | sed 's/ $//')"
+if [ "$declarados" != "$ESPERADOS" ]; then
+  falha "serviços do compose: '$declarados' (esperado: '$ESPERADOS')"
+else
+  ok "compose declara: $declarados"
+fi
+rodando="$(docker compose ps --services --status running 2>/dev/null | sort | tr '\n' ' ' | sed 's/ $//')"
+[ "$rodando" = "$ESPERADOS" ] && ok "todos rodando" || falha "rodando: '$rodando' (esperado: '$ESPERADOS')"
+
+# 2. o app está healthy pelo HEALTHCHECK da própria imagem
+cid="$(docker compose ps -q app 2>/dev/null | head -n 1)"
+if [ -n "$cid" ]; then
+  saude="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}' "$cid" 2>/dev/null)"
+  [ "$saude" = "healthy" ] && ok "app healthy" || falha "app: estado de saúde '$saude'"
+else
+  falha "contêiner do app não encontrado"
+fi
+
+# 3. /actuator/health = UP na porta de gestão; 404 na porta do app
+status="$(curl -s --max-time 10 "http://localhost:${MGMT_PORT}/actuator/health" | json "d['status']")"
+[ "$status" = "UP" ] && ok "gestão: /actuator/health UP" || falha "gestão: /actuator/health = '$status'"
+for caminho in /actuator/health /actuator/prometheus; do
+  codigo="$(status_http "http://localhost:${APP_PORT}${caminho}")"
+  [ "$codigo" = "404" ] && ok "porta do app: $caminho = 404" || falha "porta do app: $caminho = $codigo (esperado 404)"
+done
+for porta in "$APP_PORT" "$MGMT_PORT"; do
+  for caminho in /actuator/env /actuator/heapdump /actuator/threaddump; do
+    codigo="$(status_http "http://localhost:${porta}${caminho}")"
+    [ "$codigo" = "404" ] && ok ":$porta$caminho = 404" || falha ":$porta$caminho = $codigo (esperado 404)"
+  done
+done
+
+# 4. o Flyway aplicou todas as migrations (ADR-0001 seção 6: V1 + shedlock/outbox_events)
+arquivos="$(ls backend/src/main/resources/db/migration/V*.sql 2>/dev/null | wc -l | tr -d ' ')"
+aplicadas="$(docker compose exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select count(*) from flyway_schema_history where success"' 2>/dev/null | tr -d '[:space:]')"
+if [ -n "$aplicadas" ] && [ "$arquivos" -ge 1 ] && [ "$aplicadas" = "$arquivos" ]; then
+  ok "Flyway: $aplicadas migration(s) aplicada(s)"
+else
+  falha "Flyway: $aplicadas aplicada(s) para $arquivos arquivo(s) V*.sql"
+fi
+
+# 5. Prometheus: o alvo `app` está UP (espera até 90 s: o primeiro scrape leva um intervalo)
+alvo=""
+for _ in $(seq 1 30); do
+  alvo="$(curl -s --max-time 10 "http://localhost:${PROMETHEUS_PORT}/api/v1/targets" | json \
+    "next((t['health'] for t in d['data']['activeTargets'] if t['labels'].get('job') == 'app'), 'ausente')")"
+  [ "$alvo" = "up" ] && break
+  sleep 3
+done
+[ "$alvo" = "up" ] && ok "Prometheus: alvo app UP" || falha "Prometheus: alvo app = '$alvo'"
+
+# 6. Grafana e Mailpit
+banco="$(curl -s --max-time 10 "http://localhost:${GRAFANA_PORT}/api/health" | json "d['database']")"
+[ "$banco" = "ok" ] && ok "Grafana: database ok" || falha "Grafana: /api/health database='$banco'"
+codigo="$(status_http "http://localhost:${MAILPIT_PORT}/api/v1/info")"
+[ "$codigo" = "200" ] && ok "Mailpit: /api/v1/info 200" || falha "Mailpit: /api/v1/info = $codigo"
+
+if [ "$falhas" -gt 0 ]; then
+  echo "$falhas verificação(ões) falharam"
+  exit 1
+fi
+echo "smoke: tudo respondeu"

@@ -25,7 +25,8 @@ de onde estava). O corpo do heredoc é texto, não comando, e não é lido.
     `rsync`, `ln`, `touch`, `truncate`, `rm`);
   - o alvo que só existe depois de expandido (`$VAR/f`, `` `cmd` ``, `*.ts`, `{a,b}`) nem o que chega
     pelo stdin (`… | xargs sed -i`);
-  - o `cd` no meio da linha: o caminho relativo é lido a partir do `cwd` da chamada;
+  - o `cd` dentro de subshell ou para destino expandido (`cd $X`, `cd -`): o `cd` literal na linha é
+    seguido, o resto é lido a partir do `cwd` da chamada;
   - o comando com aspas sem par, que ele não consegue ler.
 O que ele barra é o descuido comum — o `sed -i` ou o `>` que gravou fora do escopo sem ninguém ver.
 Quem quer gravar fora do escopo consegue; a resposta a isso é o confronto, que lê o diff.
@@ -189,6 +190,14 @@ def alvos_do_bash(comando: str, cwd: str) -> list:
         return []
     caminhos = []
     for pedacos in lidos:
+        # `cd dir && cat > rel/f`: o relativo vale a partir do `cd` (achado da M-0001, causa R).
+        # O `cd` para um alvo que só existe expandido (`$VAR`, `cd -`) não muda nada: fica o cwd
+        # que se sabe, que é o comportamento antigo.
+        if pedacos and pedacos[0] in ("cd", "pushd"):
+            destino = pedacos[1] if len(pedacos) > 1 else "~"
+            if destino != "-" and not INDEFINIDO.search(destino):
+                cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(destino)))
+            continue
         for alvo in alvos_do_comando(pedacos, cwd):
             if not alvo or alvo.startswith("/dev/") or INDEFINIDO.search(alvo):
                 continue

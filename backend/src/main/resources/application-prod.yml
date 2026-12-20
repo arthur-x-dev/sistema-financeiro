@@ -1,0 +1,6 @@
+# Produção: nada de documentação interativa nem do contrato servido pela aplicação.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

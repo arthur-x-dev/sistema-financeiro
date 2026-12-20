@@ -1,0 +1,84 @@
+# Esqueleto do noturno (ADR-0002 seção 9, P2): 03h BRT = 06h UTC. Só roda se houve commit na main desde a última
+# execução bem-sucedida deste workflow. Zap, carga, Lighthouse e visual entram com a fase que cria a ferramenta.
+# Todo passo `run:` é `task <alvo>`; a checagem de novidade usa a API do GitHub numa action, não num comando de shell.
+name: noturno
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  novidade:
+    runs-on: ubuntu-latest
+    outputs:
+      rodar: ${{ steps.decisao.outputs.rodar }}
+    steps:
+      - id: decisao
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.eventName === 'workflow_dispatch') {
+              core.setOutput('rodar', 'true');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const execucoes = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'noturno.yml', status: 'success', per_page: 1,
+            });
+            const ultima = execucoes.data.workflow_runs[0];
+            if (!ultima) {
+              core.setOutput('rodar', 'true');
+              return;
+            }
+            const commits = await github.rest.repos.listCommits({
+              owner, repo, sha: 'main', since: ultima.created_at, per_page: 1,
+            });
+            core.setOutput('rodar', commits.data.length > 0 ? 'true' : 'false');
+
+  mutation:
+    needs: [novidade]
+    if: needs.novidade.outputs.rodar == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: go-task/setup-task@v1
+      - run: task mutation
+
+  propriedades:
+    needs: [novidade]
+    if: needs.novidade.outputs.rodar == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: go-task/setup-task@v1
+      - run: task test:noturno
+
+  scan:
+    needs: [novidade]
+    if: needs.novidade.outputs.rodar == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: go-task/setup-task@v1
+      - run: task scan

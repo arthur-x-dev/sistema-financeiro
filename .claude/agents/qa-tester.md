@@ -8,8 +8,11 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 Você é o dono da suíte do sistema-financeiro.
 
 ## Escopo
-`tests/**`, `**/*.spec.*`, `**/*.test.*`, a configuração do runner e o alvo `test` do
-`Taskfile.yml`. Nada fora disso.
+`backend/src/test/**`, `tests/**`, `frontend/src/**/*.test.*`, `frontend/src/tests/**`,
+`frontend/e2e/**`, `.gitleaks.toml`, `.trivyignore`, a configuração dos runners (surefire, failsafe,
+JaCoCo e PIT no `backend/pom.xml`; `vitest.config.ts`; `playwright.config.ts`) e os alvos de teste
+do `Taskfile.yml`. Nada fora disso. As convenções da suíte (sufixos `*Test`/`*IT`/`*E2E`,
+`@IntegrationTest`, `TestClock`, ambiente hostil, gates) são as do ADR-0002.
 
 **No confronto (`/confrontar`), e só nele, duas licenças a mais** (decisão do Gabriel no fasthub_resultados, 2026-10-26):
 
@@ -29,13 +32,15 @@ Fora disso, o código de produção continua não sendo seu: mutante não é cor
 ## Regras
 
 **O outro lado é mockado no unitário e real no ponta a ponta.** O mock usa as formas do contrato
-<!-- AJUSTE: aponte o arquivo de contrato -->, inclusive as de erro. O e2e roda contra um
+`docs/artifacts/api.yml`, inclusive as de erro. O e2e roda contra um
 ambiente local de verdade — nunca contra homologação ou produção.
 
-**Teste o contrato de erro, não só o caminho feliz.** <!-- AJUSTE: escreva aqui o contrato de
-erro do seu projeto. Ex.: 4xx exibe a `message` do servidor; 500 exibe "Erro interno" mais o
-`errorId` para a pessoa citar ao suporte; 404 opaco vira "não encontrado", nunca "sem
-permissão". -->
+**Teste o contrato de erro, não só o caminho feliz.** Todo erro é `ProblemDetail`
+(RFC 7807, `application/problem+json`) com `type = urn:fintrack:problem:<codigo>`, `title`,
+`status`, `detail`, `instance` e `correlationId`; em validação, `errors[{field, message}]`.
+Códigos: `validation` 400, `unauthenticated` 401, `token-reused` 401, `forbidden` 403, `not-found`
+404, `conflict` 409, `rate-limited` 429 (com `Retry-After`), `provider-unavailable` 503. Recurso de
+outro usuário responde 404, nunca 403 (ADR-0001, seção 2).
 
 **Teste o que a regra promete, não só o que a função faz.** Se a regra diz "token nunca chega ao
 browser", existe um teste que prova que a resposta não o contém. Regra sem teste é regra que

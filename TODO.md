@@ -3,26 +3,49 @@
 ## Em aberto
 
 - [x] **Stack escolhida**: ADR-0001 aceito em 2026-12-12 (Java 21, Spring Boot 4, React 19).
-- [ ] **Primeira ficha (`/expectativa`)**: M-0001, Fase 0 do ADR-0001.
-- [ ] **Preencher os `AJUSTE`** na primeira ficha:
-  - `.claude/settings.json`: `autoMode.environment` e o `allow` da stack;
-  - `.claude/agents/implementador.md`: nome do papel, escopo, contrato e fronteira (e o `{{PROJETO}}`);
-  - `.claude/agents/tech-lead.md`: o `{{PROJETO}}` e as decisões externas;
-  - `.claude/agents/qa-tester.md`: o contrato de erro e o arquivo de contrato;
-  - `.claude/hooks/auto-test-runner.sh`: o `case` de caminhos e as tasks de teste;
-  - `.claude/hooks/config.json`: fronteira, segredos de terceiros e artefatos, quando existirem.
-- [ ] **Completar `task check`** com lint, tipos e testes de unidade quando a stack existir (hoje roda só
-  `hooks:test`).
+- [x] **M-0001** (Fase 0, frentes A, B e E): fechada em 2026-12-14, CONFORME no segundo confronto.
+- [x] **M-0002** (Fase 0, frentes C e D): fechada em 2026-12-20, CONFORME no primeiro confronto. Compose com 7
+  serviços, imagem distroless `java21-debian13` não-root, CI E0–E3, esqueleto do noturno, `task secrets` e `task scan`.
+- [x] **M-0003** (scripts do Taskfile sem cor no CI): fechada em 2026-12-20, CONFORME. Corrige o E1 do PR #1, que
+  quebrou porque `CI=true` colore a saída do `task --dry` (causa `E` na M-0001, confirmada). A varredura local de
+  E2 e E3 com `CI=true` passou inteira.
+- [ ] **Verificações manuais 5 e 6 da M-0002**, que exigem push: CI verde no PR da Fase 0 (E0 a E3), o noturno verde
+  por `workflow_dispatch` e, na primeira execução agendada sem commit novo na `main`, terminando sem rodar os jobs.
+- [ ] **Fase 1**: pedir ao `tech-lead` a decomposição em fichas, marcando quais são independentes (o Arthur decidiu
+  seguir em série na Fase 0 e reavaliar o paralelismo ali).
 
 ## Dívidas conhecidas
 
+- **`task api:export` sem `pipefail`** (observação do confronto da M-0001, causa `I`, baixa): `curl … | awk > api.yml`
+  trunca o arquivo em silêncio se o `curl` falhar. O `OpenApiSnapshotIT` pega depois, mas o alvo devia falhar na hora.
+- **PIT de `shared.logging` com só 3 mutantes**: o limiar de 70% é frágil até o pacote crescer.
+- **Gate PACKAGE do JaCoCo vazio até a Fase 1**: `auth`, `shared.money`, `transactions.domain` e `budgets.domain`
+  ainda não existem; a grafia e o guarda do `PomGatesTest` já estão no lugar.
+- **A saída do jqwik 1.10.2 traz uma linha dirigida a agentes de IA**, e ela aparece em todo build. Os agentes
+  a ignoraram; vale decidir se incomoda no log do CI (M-0002).
 - **`check_escopo_lib.campo` com campo vazio** lê o `# comentário` como valor (achado da M-0001 do
   backprop-sandbox, causa `R`). Com `--ate`, o `task confrontar` dá CONFORME sem comparar nenhum arquivo.
   Até a correção chegar pelo kit, não ponha comentário em campo vazio do frontmatter da ficha.
+- **`confrontar.py` engole a expectativa da ficha seguinte** (D3 do confronto da M-0001, causa `R`):
+  a janela `expectativa_commit..HEAD` acusa como FORA os testes que a ficha seguinte commitou, e
+  `--ate` não serve quando a implementação ainda não foi commitada. Proposta ao kit: descontar de `fora`
+  o que está em `testes:`/`arquivos:` de outra ficha aberta. Até lá, confira os ✗ contra `git show --stat`
+  das expectativas seguintes. O caso inverso (outra ficha commitou **entre** a expectativa e a implementação) foi
+  resolvido na M-0002 com `--desde <sha>`/`inicio_commit:`; este continua aberto.
+- **`confrontar.py` com `--desde`/`inicio_commit` é ajuste local** (causa `M-0002 R`): subir ao kit pelo diff do
+  commit `fix(framework):`.
+- **`task secrets` só examina commits** (decisão do Arthur na M-0002): segredo não commitado fica de fora no local.
+- **`task scan` com `--ignore-unfixed`** (decisão do Arthur na M-0002): CVE sem correção publicada não quebra o scan.
+- **Cada ciclo `task up`/`task down` deixa 3 volumes anônimos** (Redis, RabbitMQ, Grafana; observação do confronto
+  da M-0002). Inofensivo; nomeá-los ou usar `tmpfs` se incomodar.
+- **`backend/.dockerignore` não tem efeito**: o contexto do build é a raiz (`-f backend/Dockerfile .`), e vale o
+  `.dockerignore` da raiz. Apagar ou manter como documentação.
+- **O hook de escopo barra a licença de confronto do `qa-tester`** (D2 do confronto da M-0001, causa `R`):
+  com a ficha `em-execucao`, o rascunho em `src/test` das verificações manuais é recusado. Contorno de hoje:
+  fazer as verificações depois de a ficha passar a `confrontada`. Proposta ao kit: exceção do hook para
+  `testes:` da ficha durante o confronto, ou pôr as verificações manuais no passo do `qa-tester` pós-status.
 - Alvos de `task` citados que ainda não existem:
-  - `task lint`, `task build`, `task test` e `task test:e2e` (`implementador`, `auto-test-runner.sh`,
-    `/session-end`), `task test:web`, `task test:filtro`, `task test:web:filtro` (`auto-test-runner.sh`),
-    `task dev` (`guard-dangerous-commands.py`) e `task db:migrate` (`settings.json`) dependem da stack;
+  - `task test:web` e `task test:web:filtro` nascem com o frontend (fim da Fase 1);
   - `task contracts:propagate` (`hooks/config.json`) e `task limpar` (`guard-dangerous-commands.py`)
     dependem de kits não instalados (contratos, implantação).
 - Os artefatos de `docs/artifacts/` serão mantidos à mão até existir gerador (ver o README de lá).

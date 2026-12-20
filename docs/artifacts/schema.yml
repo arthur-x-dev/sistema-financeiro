@@ -1,0 +1,32 @@
+# Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
+# Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
+# Estado: V1 (Fase 0), só infraestrutura; nenhuma tabela de domínio ainda.
+versao_do_esquema: 1
+migrations:
+  - versao: 1
+    arquivo: V1__infraestrutura_shedlock_e_outbox.sql
+tabelas:
+  shedlock:
+    descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
+    colunas:
+      name: {tipo: varchar(64), nulo: false}
+      lock_until: {tipo: timestamptz, nulo: false}
+      locked_at: {tipo: timestamptz, nulo: false}
+      locked_by: {tipo: varchar(255), nulo: false}
+    chave_primaria: [name]
+    indices: []
+  outbox_events:
+    descricao: Outbox transacional; o evento nasce na transação do dado e o relay o publica depois.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      aggregate_type: {tipo: text, nulo: false}
+      aggregate_id: {tipo: uuid, nulo: false}
+      event_type: {tipo: text, nulo: false}
+      payload: {tipo: jsonb, nulo: false}
+      occurred_at: {tipo: timestamptz, nulo: false}
+      published_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_outbox_events_nao_publicados
+        colunas: [occurred_at]
+        parcial: published_at IS NULL

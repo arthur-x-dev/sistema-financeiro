@@ -1,0 +1,53 @@
+# Configuração comum a todos os perfis (dev, test, prod). Credenciais e endereços vêm das variáveis de ambiente
+# padrão do Spring (SPRING_DATASOURCE_*, SPRING_DATA_REDIS_*, SPRING_RABBITMQ_*, SPRING_MAIL_*): nenhum segredo
+# mora aqui, só `${VAR}` ou vazio. Os perfis acrescentam o que muda.
+server:
+  port: 8080
+
+spring:
+  application:
+    name: fintrack
+  main:
+    banner-mode: "off"
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    clean-disabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/fintrack}
+    username: ${SPRING_DATASOURCE_USERNAME:fintrack}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:fintrack}
+    password: ${SPRING_RABBITMQ_PASSWORD:}
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:1025}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+
+# Actuator só na porta de gestão (a aplicação responde 404 para /actuator/**) e só o que foi decidido.
+management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,info
+
+# Log em JSON no console, com o MDC (correlationId); todo texto passa por Mascaramento.mascarar.
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      customizer: com.fintrack.shared.observability.MascaramentoJsonCustomizer

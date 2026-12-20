@@ -1,0 +1,8 @@
+# Contexto de build da imagem: a raiz do repositório. Só entra o que o backend/Dockerfile copia.
+*
+!mvnw
+!.mvn
+!backend/pom.xml
+!backend/config
+!backend/src/main
+!docker/healthcheck

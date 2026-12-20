@@ -1,0 +1,12 @@
+# Configuração do gitleaks (ADR-0002 S3): nenhum segredo no repositório. Roda por `task secrets`.
+# O prefixo test/fake/dummy/exemplo/segredo libera valor de teste (o mesmo critério do hook de segredos);
+# qualquer outro valor com cara de credencial é achado.
+# Prova de que a configuração morde: tests/secrets/gitleaks.sh.
+title = "FinTrack"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "valores de teste com prefixo combinado"
+regexes = ['''(?i)^(test|fake|dummy|exemplo|segredo)''']

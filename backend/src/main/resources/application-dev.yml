@@ -1,0 +1,4 @@
+# Desenvolvimento local: Swagger ligado (springdoc.* fica no padrão, que é ligado).
+logging:
+  level:
+    com.fintrack: DEBUG

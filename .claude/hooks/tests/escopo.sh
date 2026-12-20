@@ -53,6 +53,10 @@ expect block "bash: o segundo comando da linha" "$(bash_ 'ls src && echo x > src
 expect block "bash: o comando da linha de baixo" "$(bash_ 'ls src
 echo x > src/c.ts')"
 expect allow "bash: > dentro do escopo" "$(bash_ 'echo x > src/a/c.ts')"
+# M-0001 (causa R): o relativo depois de um `cd` literal vale a partir dele.
+expect allow "bash: cd dir && > relativo dentro do escopo" "$(bash_ 'mkdir -p src/a && cd src/a && echo x > b/c.ts')"
+expect block "bash: cd dir && > relativo fora do escopo" "$(bash_ 'cd src && echo x > c.ts')"
+expect block "bash: cd para destino expandido não esconde o alvo" "$(bash_ 'cd $X && echo x > src/c.ts')"
 expect allow "bash: sed -i dentro do escopo" "$(bash_ "sed -i 's/a/b/' src/a/b.ts docs/x.md")"
 expect allow "bash: mv dentro do escopo" "$(bash_ 'mv src/a/b.ts src/a/c.ts')"
 expect allow "bash: TODO.md sempre permitido" "$(bash_ 'echo x >> TODO.md')"
@@ -152,5 +156,32 @@ sed -i "s/^status: confrontada/status: confrontada\nultimo_commit: $FIM_DA_0004/
 out="$(CLAUDE_PROJECT_DIR="$TMP" python3 "$HOOKS/confrontar.py" M-0004 2>&1)"; rc=$?
 if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "CONFORME"; then PASS=$((PASS+1)); echo "  ok    confrontar.py                ultimo_commit: no frontmatter vale como o --ate → CONFORME"; else FAIL=$((FAIL+1)); echo "  FALHA confrontar.py ultimo_commit (rc=$rc)"; echo "$out" | sed 's/^/          /'; fi
 rm src/nao-commitado.ts
+# Achado do confronto da M-0002 (sistema-financeiro): a expectativa da M-0002 foi commitada ANTES dos commits da
+# M-0001, e o confrontar, medindo desde `expectativa_commit`, acusava os arquivos da M-0001. `--desde <sha>` e
+# `inicio_commit:` abrem a janela depois dos commits da outra ficha, sem perder o não commitado.
+git add -A && git commit -qm "o fecho da M-0004 e da seguinte"
+cat > docs/mudancas/M-0006.md <<M
+---
+id: M-0006
+status: em-execucao
+expectativa_commit: $BASE
+arquivos:
+  - src/b/**
+---
+M
+git add -A && git commit -qm "a expectativa da M-0006, antes da implementação de outra ficha"
+mkdir -p src/b && echo v > src/b/da-0006.ts
+out="$(CLAUDE_PROJECT_DIR="$TMP" python3 "$HOOKS/confrontar.py" M-0006 2>&1)"; rc=$?
+if [ $rc -eq 1 ] && printf '%s' "$out" | grep -q "src/da-0005.ts"; then PASS=$((PASS+1)); echo "  ok    confrontar.py                desde a expectativa, os commits de outra ficha aparecem → DIVERGE"; else FAIL=$((FAIL+1)); echo "  FALHA confrontar.py desde a expectativa (rc=$rc)"; echo "$out" | sed 's/^/          /'; fi
+INICIO_DA_0006="$(git rev-parse HEAD)"
+out="$(CLAUDE_PROJECT_DIR="$TMP" python3 "$HOOKS/confrontar.py" M-0006 --desde "$INICIO_DA_0006" 2>&1)"; rc=$?
+if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "CONFORME" && printf '%s' "$out" | grep -q "src/b/da-0006.ts" && ! printf '%s' "$out" | grep -q "src/da-0005.ts"; then PASS=$((PASS+1)); echo "  ok    confrontar.py                --desde <sha>: sem os commits da outra ficha, com o não commitado → CONFORME"; else FAIL=$((FAIL+1)); echo "  FALHA confrontar.py --desde (rc=$rc)"; echo "$out" | sed 's/^/          /'; fi
+sed -i "s/^status: em-execucao/status: em-execucao\ninicio_commit: $INICIO_DA_0006/" docs/mudancas/M-0006.md
+out="$(CLAUDE_PROJECT_DIR="$TMP" python3 "$HOOKS/confrontar.py" M-0006 2>&1)"; rc=$?
+if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "CONFORME" && ! printf '%s' "$out" | grep -q "src/da-0005.ts"; then PASS=$((PASS+1)); echo "  ok    confrontar.py                inicio_commit: no frontmatter vale como o --desde → CONFORME"; else FAIL=$((FAIL+1)); echo "  FALHA confrontar.py inicio_commit (rc=$rc)"; echo "$out" | sed 's/^/          /'; fi
+echo u > src/b/commitado-da-0006.ts && git add -A && git commit -qm "a M-0006"
+FIM_DA_0006="$(git rev-parse HEAD)"
+out="$(CLAUDE_PROJECT_DIR="$TMP" python3 "$HOOKS/confrontar.py" M-0006 --ate "$FIM_DA_0006" 2>&1)"; rc=$?
+if [ $rc -eq 0 ] && printf '%s' "$out" | grep -q "src/b/commitado-da-0006.ts" && ! printf '%s' "$out" | grep -q "src/da-0005.ts"; then PASS=$((PASS+1)); echo "  ok    confrontar.py                inicio_commit + --ate: só a janela da ficha → CONFORME"; else FAIL=$((FAIL+1)); echo "  FALHA confrontar.py inicio + ate (rc=$rc)"; echo "$out" | sed 's/^/          /'; fi
 
 echo ""; echo "  $PASS ok, $FAIL falha(s)"; echo ""; [ $FAIL -eq 0 ]

@@ -1,0 +1,22 @@
+openapi: 3.0.3
+info:
+  title: Contrato mínimo de teste do ApiClient
+  version: "0"
+paths:
+  /itens/1:
+    get:
+      operationId: obterItem
+      responses:
+        "200":
+          description: o item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, nome]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: integer
+                  nome:
+                    type: string

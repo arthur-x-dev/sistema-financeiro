@@ -5,9 +5,11 @@
 # Roda em PostToolUse: o arquivo já foi escrito; o que este hook faz é não deixar a sessão
 # seguir em frente com um teste vermelho atrás dela.
 #
-# Só a suíte de UNIDADE (`vitest.config.ts` da api; `vitest run` do web): o e2e precisa do
-# Postgres do compose e leva minutos — esse fica para `task test:e2e`, na conversa principal,
-# ao fim de cada fase. Sem `node_modules`, sai em silêncio.
+# Só a suíte de UNIDADE (`*Test`, surefire, sem contêiner), pela porta do Taskfile:
+# `task test:filtro -- <Classe>`. Os `*IT` e `*E2E` precisam de Docker e levam minutos — esses
+# ficam para `task test:it` e `task test:e2e`, na conversa principal. O teste relacionado a
+# `backend/src/main/**/X.java` é o `XTest` (convenção de nome do surefire).
+# O ramo `frontend/src/*` (`task test:web:filtro`) entra quando o alvo existir (fim da Fase 1).
 #
 # Por que AVISA e não BLOQUEIA no caso "sem teste": bloquear obrigaria a escrever teste antes
 # de um fix de uma linha, e hook que bloqueia demais é hook que alguém desliga. O ratchet é
@@ -24,31 +26,42 @@ FILE="$(printf '%s' "$PAYLOAD" | python3 -c \
 
 [ -n "$FILE" ] || exit 0
 case "$FILE" in
-  *.ts|*.tsx) ;;
+  *.java) ;;
   *) exit 0 ;;
 esac
 
 REL="${FILE#"$ROOT/"}"
-# AJUSTE: o layout deste repositório — cada pasta de código, o app dela e a task que roda a suíte.
+NOME="$(basename "$REL" .java)"
+# AJUSTE feito na M-0001: o layout deste repositório — a pasta de código e a classe de teste que a cobre.
 case "$REL" in
-  apps/api/src/*) APP="$ROOT/apps/api"; SUITE="task test" ;;
-  apps/web/src/*) APP="$ROOT/apps/web"; SUITE="task test:web" ;;
+  backend/src/test/*IT.java|backend/src/test/*E2E.java) exit 0 ;;
+  backend/src/test/*Test.java) CLASSE="$NOME" ;;
+  backend/src/main/*) CLASSE="${NOME}Test" ;;
   *) exit 0 ;;
 esac
-case "$REL" in
-  *.spec.ts|*.spec.tsx|*.e2e-spec.ts) exit 0 ;;
-esac
+SUITE="task test"
 
-[ -d "$APP/node_modules/vitest" ] || exit 0
+# O Java 21 do SDKMAN fica em ~/.local/bin: o .bashrc não roda em shell não interativo.
+export PATH="$HOME/.local/bin:$PATH"
+command -v task >/dev/null 2>&1 || exit 0
 
-OUTPUT="$(cd "$APP" && npx vitest related --run --passWithNoTests --reporter=dot "$FILE" 2>&1)"
+if [ -z "$(find "$ROOT/backend/src/test" -name "$CLASSE.java" -print -quit 2>/dev/null)" ]; then
+  {
+    echo "[auto-test-runner] aviso — nenhum teste cobre $REL (não existe $CLASSE.java)."
+    echo "  A edição seguiu, mas este arquivo não tem rede de segurança. Código novo nasce com"
+    echo "  teste, escrito vermelho pelo qa-tester na ficha (/expectativa)."
+  } >&2
+  exit 0
+fi
+
+OUTPUT="$(cd "$ROOT" && task test:filtro -- "$CLASSE" 2>&1)"
 STATUS=$?
 
 if [ $STATUS -ne 0 ]; then
   # Só as linhas que dizem O QUE falhou (o FAIL, o erro) e o resumo, cada uma cortada: a saída inteira já
   # trouxe um `.js` minificado de 180 kB para a conversa (medido na frota).
   RESUMO="$(printf '%s\n' "$OUTPUT" \
-    | grep -E '(^|[[:space:]])(FAIL|×|✗)[[:space:]]|AssertionError|Error:|Test Files|^[[:space:]]+Tests[[:space:]]' \
+    | grep -E '(^|[[:space:]])(FAIL|×|✗)[[:space:]]|\[ERROR\]|AssertionError|Error:|Tests run:|BUILD FAILURE' \
     | cut -c1-240 | head -n 30)"
   [ -n "$RESUMO" ] || RESUMO="$(printf '%s\n' "$OUTPUT" | tail -n 15 | cut -c1-240)"
   # Com ficha em execução, o vermelho pode ser o do incremento seguinte, escrito antes do código (passo 1 do loop no CLAUDE.md).
@@ -79,19 +92,11 @@ PY
     echo "Como corrigir:"
     echo "  Corrija o código até o teste passar. Teste não se apaga para fazer build passar."
     echo "  Se o teste virou obsoleto de verdade, o commit explica por quê."
-    echo "  A saída inteira: task test:filtro -- <caminho> (api) ou task test:web:filtro -- <caminho> (web)."
+    echo "  A saída inteira: task test:filtro -- $CLASSE"
     echo "  Rode a suíte inteira com: $SUITE   (e o e2e com: task test:e2e)"
     echo ""
   } >&2
   exit 2
-fi
-
-if printf '%s' "$OUTPUT" | grep -qi "no test files found"; then
-  {
-    echo "[auto-test-runner] aviso — nenhum teste cobre $REL."
-    echo "  A edição seguiu, mas este arquivo não tem rede de segurança. Código novo nasce com"
-    echo "  teste, escrito vermelho pelo qa-tester na ficha (/expectativa)."
-  } >&2
 fi
 
 exit 0

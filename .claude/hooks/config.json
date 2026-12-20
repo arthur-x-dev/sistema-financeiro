@@ -9,19 +9,326 @@
     ]
   },
   "fronteira": {
-    "_por_que": "Sem fronteira ainda: o repositório nasce vazio. Quando a primeira ficha trouxer uma camada que fala com o mundo de fora, ela entra aqui.",
+    "_por_que": "Ainda sem frontend: a fronteira (o front só importa do client gerado de docs/artifacts/api.yml) liga no fim da Fase 1 do ADR-0001.",
     "ativa": false
+  },
+  "camadas": {
+    "_por_que": "ADR-0001 seção 2: em cada módulo, api → application → domain ← infrastructure (R1 a R3 do ArchUnit). O ArchUnit pega no `task test`; este hook pega na hora da escrita, antes de o import virar código que depende dele. Os nove módulos do ADR-0001 já estão listados: a regra vale no dia em que a pasta nascer.",
+    "ativa": true,
+    "regras": [
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/auth/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/auth/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/auth/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/users/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/users/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/users/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/accounts/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/accounts/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/accounts/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/transactions/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/transactions/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/transactions/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/categories/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/categories/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/categories/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/budgets/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/budgets/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/budgets/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/integrations/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/integrations/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/integrations/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/notifications/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/notifications/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/notifications/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/reports/domain/"
+        ],
+        "camada": "domain",
+        "proibido": [
+          "api",
+          "application",
+          "infrastructure",
+          "framework"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/reports/application/"
+        ],
+        "camada": "application",
+        "proibido": [
+          "api",
+          "infrastructure"
+        ]
+      },
+      {
+        "arquivos": [
+          "backend/src/main/java/com/fintrack/reports/api/"
+        ],
+        "camada": "api",
+        "proibido": [
+          "infrastructure"
+        ]
+      }
+    ],
+    "padroes": {
+      "api": "^\\s*import\\s+(static\\s+)?com\\.fintrack\\.\\w+\\.api\\.",
+      "application": "^\\s*import\\s+(static\\s+)?com\\.fintrack\\.\\w+\\.application\\.",
+      "infrastructure": "^\\s*import\\s+(static\\s+)?com\\.fintrack\\.\\w+\\.infrastructure\\.",
+      "framework": "^\\s*import\\s+(static\\s+)?(org\\.springframework|jakarta\\.persistence)\\."
+    },
+    "como_corrigir": "A seta anda api → application → domain ← infrastructure (ADR-0001, R1 a R3). O domain é Java puro: sem Spring, sem JPA, sem as outras camadas. A application fala com o mundo por porta de saída (interface no próprio módulo) que a infrastructure implementa; a api chama caso de uso, nunca repositório."
   },
   "segredos": {
     "storage_do_browser": true,
-    "sem_literal_em_lugar_nenhum": [],
-    "_sem_literal_por_que": "Ainda não há segredo de terceiro no produto. Quando houver, o nome da variável entra aqui: nenhum valor dela entra no repositório, nem em teste, `.env.example`, compose ou doc (desenho 0006 do claude-orchestrator: o agente nunca vê o valor).",
+    "sem_literal_em_lugar_nenhum": [
+      "FINTRACK_JWT_PRIVATE_KEY",
+      "FINTRACK_JWT_KEY_ID",
+      "FINTRACK_CRYPTO_KEYS",
+      "FINTRACK_CRYPTO_ACTIVE_KEY_ID",
+      "FINTRACK_WEBHOOK_SECRET_",
+      "FINTRACK_AGGREGATOR_CLIENT_ID",
+      "FINTRACK_AGGREGATOR_CLIENT_SECRET",
+      "SPRING_DATASOURCE_PASSWORD",
+      "SPRING_RABBITMQ_PASSWORD",
+      "SPRING_DATA_REDIS_PASSWORD",
+      "SPRING_MAIL_PASSWORD"
+    ],
+    "_sem_literal_por_que": "Os nomes de ambiente do ADR-0001 seção 2 (M-0001): nenhum valor deles entra no repositório, nem em teste, `.env.example`, compose ou doc (desenho 0006 do claude-orchestrator: o agente nunca vê o valor). `FINTRACK_WEBHOOK_SECRET_` é prefixo: vale para o segredo de cada provedor.",
     "como_corrigir": "Segredo vem de variável de ambiente lida no servidor, nunca de literal no código — num front, literal vaza também no BUNDLE que o browser baixa.\nA sessão vive em cookie httpOnly emitido pela API, nunca em localStorage/sessionStorage/estado global."
   },
   "caminhos_sinteticos": [
     "test/",
     "tests/",
-    ".claude/hooks/tests/"
+    ".claude/hooks/tests/",
+    "backend/src/test/",
+    "frontend/src/tests/",
+    "frontend/e2e/"
   ],
   "sufixos_sinteticos": [
     ".spec.ts",
@@ -29,17 +336,43 @@
     ".e2e-spec.ts",
     ".test.ts",
     ".test.tsx",
-    ".example"
+    ".example",
+    "Test.java",
+    "IT.java",
+    "E2E.java"
   ],
   "docs": {
     "idioma": "pt-BR"
   },
-  "artefatos": [],
-  "_artefatos_por_que": "Nenhum artefato ainda. Quando houver (rota → api.yml, tabela → schema.yml), o sufixo entra aqui.",
+  "artefatos": [
+    {
+      "sufixos": [
+        ".sql"
+      ],
+      "artefato": "docs/artifacts/schema.yml",
+      "motivo": "migration do Flyway em backend/src/main/resources/db/migration/ mudou o esquema"
+    },
+    {
+      "sufixos": [
+        "Controller.java"
+      ],
+      "artefato": "docs/artifacts/api.yml",
+      "motivo": "controller mudou a API; regenere com `task api:export`"
+    }
+  ],
+  "_artefatos_por_que": "M-0001: migration ↔ schema.yml (à mão) e controller ↔ api.yml (gerado por `task api:export`, conferido por `OpenApiSnapshotIT`). O hook avisa, não bloqueia.",
   "comandos_bloqueados": [
     {
       "padrao": "\\b(dropdb|DROP\\s+DATABASE)\\b",
       "motivo": "apagar banco é destruição de dado — é o Arthur no terminal dele"
+    },
+    {
+      "padrao": "\\bflyway(:|\\s)clean\\b",
+      "motivo": "flyway clean apaga o esquema inteiro — é o Arthur no terminal dele (ADR-0002: clean desligado em todos os perfis)"
+    },
+    {
+      "padrao": "docker\\s+compose\\s.*down.*(\\s-v\\b|--volumes)",
+      "motivo": "derrubar o compose apagando volume é perda de dado local — é o Arthur no terminal dele"
     }
   ],
   "inbox": {

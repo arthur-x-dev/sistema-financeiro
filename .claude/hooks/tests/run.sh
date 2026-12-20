@@ -283,38 +283,68 @@ expect block guard-dangerous-commands.py "cat .env le segredo" "$(bash_cmd 'cat 
 expect allow guard-dangerous-commands.py "cat .env.example e o modelo" "$(bash_cmd 'cat .env.example')"
 
 # --- auto-test-runner (PostToolUse): a saida cortada, e o vermelho esperado com ficha em execucao ---
-# Um repositorio de mentira com um `npx` falso: ele despeja uma linha de 180 kB (um `.js` minificado),
-# a linha do FAIL e o resumo, e sai com 1.
+# Um repositorio de mentira com um `task` falso: ele despeja uma linha de 180 kB (um log sem quebra),
+# as linhas do surefire que dizem o que falhou, e sai com 1.
 ATR="$TMP/atr"
-mkdir -p "$ATR/apps/web/src" "$ATR/apps/web/node_modules/vitest" "$ATR/bin" "$ATR/docs/mudancas"
-cat > "$ATR/bin/npx" <<'SH'
+PKG="backend/src/main/java/com/fintrack/x"
+TPKG="backend/src/test/java/com/fintrack/x"
+mkdir -p "$ATR/$PKG" "$ATR/$TPKG" "$ATR/bin" "$ATR/docs/mudancas"
+: > "$ATR/$PKG/Tela.java"; : > "$ATR/$PKG/SemTeste.java"
+: > "$ATR/$TPKG/TelaTest.java"; : > "$ATR/$TPKG/TelaIT.java"
+cat > "$ATR/bin/task" <<'SH'
 #!/usr/bin/env bash
+echo "$*" > "$(dirname "$0")/ultima-chamada"
 python3 -c 'print("m" * 180000)'
-echo " FAIL  src/telas/Tela.test.tsx > a tela > mostra o titulo"
-echo "AssertionError: expected 1 to be 2"
-echo " Test Files  1 failed (1)"
-echo "      Tests  1 failed | 3 passed (4)"
+echo "[ERROR] Failures: "
+echo "[ERROR]   TelaTest.deve_mostrar_o_titulo:12 expected: <1> but was: <2>"
+echo "[ERROR] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0"
+echo "[INFO] BUILD FAILURE"
 exit 1
 SH
-chmod +x "$ATR/bin/npx"
-# uso: expect_atr <descricao> <deve conter> <nao deve conter>
+chmod +x "$ATR/bin/task"
+atr_rodar() {
+  rm -f "$ATR/bin/ultima-chamada"
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]}}))' \
+    "$ATR/$1" | CLAUDE_PROJECT_DIR="$ATR" PATH="$ATR/bin:$PATH" bash "$HOOKS/auto-test-runner.sh" 2>&1
+}
+atr_ok()   { PASS=$((PASS + 1)); printf '  ok    %-28s %s\n' "auto-test-runner.sh" "$1"; }
+atr_falha() {
+  FAIL=$((FAIL + 1)); printf '  FALHA %-28s %s (exit %s, %s caracteres)\n' "auto-test-runner.sh" "$1" "$2" "${#3}"
+  printf '%s\n' "$3" | cut -c1-200 | head -20 | sed 's/^/          /'
+}
+# uso: expect_atr <descricao> <arquivo editado> <deve conter> <nao deve conter>
 expect_atr() {
-  local desc="$1" tem="$2" nao="$3" out status
-  out="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","tool_input":{"file_path":sys.argv[1]}}))' \
-         "$ATR/apps/web/src/Tela.tsx" | CLAUDE_PROJECT_DIR="$ATR" PATH="$ATR/bin:$PATH" bash "$HOOKS/auto-test-runner.sh" 2>&1)"
-  status=$?
-  if [ $status -eq 2 ] && [ ${#out} -lt 4000 ] && printf '%s' "$out" | grep -qF "$tem" \
-     && ! printf '%s' "$out" | grep -qF "$nao"; then
-    PASS=$((PASS + 1)); printf '  ok    %-28s %s\n' "auto-test-runner.sh" "$desc"
+  local desc="$1" arq="$2" tem="$3" nao="$4" out status
+  out="$(atr_rodar "$arq")"; status=$?
+  if [ $status -eq 2 ] && [ ${#out} -lt 4000 ] && printf '%s' "$out" | grep -qF -- "$tem" \
+     && ! printf '%s' "$out" | grep -qF -- "$nao"; then
+    atr_ok "$desc"
   else
-    FAIL=$((FAIL + 1)); printf '  FALHA %-28s %s (exit %s, %s caracteres)\n' "auto-test-runner.sh" "$desc" "$status" "${#out}"
-    printf '%s\n' "$out" | cut -c1-200 | head -20 | sed 's/^/          /'
+    atr_falha "$desc" "$status" "$out"
   fi
 }
-expect_atr "vermelho: so o FAIL e o resumo, sem a linha de 180 kB" "Tests  1 failed" "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
-expect_atr "sem ficha em execucao, nao fala em vermelho esperado" "FAIL  src/telas/Tela.test.tsx" "esperado"
-printf -- '---\nid: M-0099\nstatus: em-execucao\narquivos:\n  - apps/web/**\n---\n' > "$ATR/docs/mudancas/M-0099-teste.md"
-expect_atr "com ficha em execucao, diz que o vermelho do incremento seguinte e esperado" "M-0099" "mmmmmmmmmm"
+MMM="mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+expect_atr "vermelho: so as linhas do surefire, sem a linha de 180 kB" "$PKG/Tela.java" "Tests run: 4, Failures: 1" "$MMM"
+expect_atr "sem ficha em execucao, nao fala em vermelho esperado" "$TPKG/TelaTest.java" "TelaTest.deve_mostrar_o_titulo" "esperado"
+if [ "$(cat "$ATR/bin/ultima-chamada" 2>/dev/null)" = "test:filtro -- TelaTest" ]; then
+  atr_ok "classe de producao roda o XTest pela porta do Taskfile"
+else
+  atr_falha "classe de producao roda o XTest pela porta do Taskfile" "-" "$(cat "$ATR/bin/ultima-chamada" 2>/dev/null)"
+fi
+out="$(atr_rodar "$TPKG/TelaIT.java")"; status=$?
+if [ $status -eq 0 ] && [ ! -e "$ATR/bin/ultima-chamada" ]; then
+  atr_ok "*IT nao dispara (precisa de Docker)"
+else
+  atr_falha "*IT nao dispara (precisa de Docker)" "$status" "$out"
+fi
+out="$(atr_rodar "$PKG/SemTeste.java")"; status=$?
+if [ $status -eq 0 ] && [ ! -e "$ATR/bin/ultima-chamada" ] && printf '%s' "$out" | grep -qF "nenhum teste cobre"; then
+  atr_ok "producao sem XTest avisa e deixa passar"
+else
+  atr_falha "producao sem XTest avisa e deixa passar" "$status" "$out"
+fi
+printf -- '---\nid: M-0099\nstatus: em-execucao\narquivos:\n  - backend/**\n---\n' > "$ATR/docs/mudancas/M-0099-teste.md"
+expect_atr "com ficha em execucao, diz que o vermelho do incremento seguinte e esperado" "$PKG/Tela.java" "M-0099" "$MMM"
 
 # --- check-docs-pt-br (avisa, nao bloqueia) ----------------------------------
 expect_warn check-docs-pt-br.py "prosa sem acento avisa e deixa passar" 'nao' \

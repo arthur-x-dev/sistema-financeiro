@@ -1,0 +1,84 @@
+package com.fintrack.security;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+
+/**
+ * A matriz de autorização (ADR-0002 4.2): uma linha por (método, rota) com o nível exigido. Toda rota do
+ * {@code RequestMappingHandlerMapping} PRECISA ter linha, e toda linha precisa ter rota. Na Fase 0 a matriz só
+ * contém as rotas de infraestrutura que o springdoc registra; cada fase acrescenta as suas, junto com a fixture
+ * do recurso de outro usuário (itens (c), (d) e (e) do ADR entram com o primeiro recurso, na Fase 1).
+ */
+public final class MatrizDeAutorizacao {
+
+    public enum Nivel { PUBLICO, USER, ADMIN }
+
+    public record Linha(String metodo, String caminho, Nivel nivel) {
+    }
+
+    public record Rota(String metodo, String caminho) {
+        @Override
+        public String toString() {
+            return metodo + " " + caminho;
+        }
+    }
+
+    /** Rotas de infraestrutura do springdoc (perfis dev e test). */
+    public static final List<Linha> LINHAS = List.of(
+            new Linha("GET", "/v3/api-docs", Nivel.PUBLICO),
+            new Linha("GET", "/v3/api-docs.yaml", Nivel.PUBLICO),
+            new Linha("GET", "/v3/api-docs/swagger-config", Nivel.PUBLICO),
+            new Linha("GET", "/swagger-ui.html", Nivel.PUBLICO));
+
+    /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
+    static final Set<String> IGNORADAS = Set.of("/error");
+
+    private MatrizDeAutorizacao() {
+    }
+
+    public static List<String> divergencias(Collection<Rota> reais) {
+        return divergencias(LINHAS, reais);
+    }
+
+    static List<String> divergencias(Collection<Linha> linhas, Collection<Rota> reais) {
+        Set<Rota> daMatriz = new LinkedHashSet<>();
+        linhas.forEach(l -> daMatriz.add(new Rota(l.metodo(), l.caminho())));
+        Set<Rota> doMapeamento = new LinkedHashSet<>();
+        reais.stream().filter(r -> !IGNORADAS.contains(r.caminho())).forEach(doMapeamento::add);
+
+        List<String> problemas = new ArrayList<>();
+        for (Rota rota : doMapeamento) {
+            if (!daMatriz.contains(rota)) {
+                problemas.add("rota sem linha na matriz: " + rota);
+            }
+        }
+        for (Rota rota : daMatriz) {
+            if (!doMapeamento.contains(rota)) {
+                problemas.add("linha da matriz sem rota: " + rota);
+            }
+        }
+        return problemas;
+    }
+
+    /** Expande cada mapeamento em (método, caminho); mapeamento sem método (qualquer verbo) vira "ANY". */
+    public static Set<Rota> rotasDe(Collection<RequestMappingInfo> mapeamentos) {
+        Set<Rota> rotas = new LinkedHashSet<>();
+        for (RequestMappingInfo info : mapeamentos) {
+            Set<String> caminhos = info.getPatternValues();
+            Set<RequestMethod> metodos = info.getMethodsCondition().getMethods();
+            for (String caminho : caminhos) {
+                if (metodos.isEmpty()) {
+                    rotas.add(new Rota("ANY", caminho));
+                } else {
+                    metodos.forEach(m -> rotas.add(new Rota(m.name(), caminho)));
+                }
+            }
+        }
+        return rotas;
+    }
+}
