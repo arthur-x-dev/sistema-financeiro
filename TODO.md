@@ -13,8 +13,11 @@
   (`4d280e4`); noturno verde por `workflow_dispatch` (50580326853, 2ª tentativa) e a execução agendada sem commit
   novo (50620237558) pulou os jobs.
 - [x] **Decomposição da Fase 1** (`docs/fases/fase-1.md`): aprovada em 2026-12-20 com D1 a D13 como recomendadas.
-- [ ] **ADR-0003** (D12: como a SPA é servida), do `tech-lead`.
-- [ ] **M-0004** (fundação HTTP do kernel): primeira ficha da Fase 1, por `/expectativa`. Um PR por ficha (D13).
+- [x] **ADR-0003** (D12: como a SPA é servida): aceito pelo Arthur em 2026-12-20 (PR #2).
+- [x] **M-0004** (fundação HTTP do kernel): fechada CONFORME em 2026-12-20 (`8afcf4f` → `a241741`).
+- [ ] **Código de erro para 405, 415 e 406** (causa `M-0004 D`), do `tech-lead`, antes da M-0006.
+- [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
+- [ ] **M-0005** (trilha de auditoria): próxima ficha, por `/expectativa`.
 
 ## Dívidas conhecidas
 
@@ -23,8 +26,11 @@
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
   não publica nada; proposta: liberar por lista (`noturno.yml`) no `config.json`, como `fix(framework):` com teste.
   Até lá, o disparo e o `gh run rerun` são do Arthur.
-- **`task api:export` sem `pipefail`** (observação do confronto da M-0001, causa `I`, baixa): `curl … | awk > api.yml`
-  trunca o arquivo em silêncio se o `curl` falhar. O `OpenApiSnapshotIT` pega depois, mas o alvo devia falhar na hora.
+- **`sort=` vazio vira «sem ordem»** (M-0004, causa `?`): nem a ficha nem os testes decidem se devia ser 400.
+- **Chaves `validation.*` dos bundles nomeadas pelo implementador** (M-0004): a ficha não as fixa; registrar numa
+  ficha seguinte se outra área depender delas.
+- **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
+  e no `PomGatesTest`; ficha de configuração própria.
 - **PIT de `shared.logging` com só 3 mutantes**: o limiar de 70% é frágil até o pacote crescer.
 - **Gate PACKAGE do JaCoCo vazio até a Fase 1**: `auth`, `shared.money`, `transactions.domain` e `budgets.domain`
   ainda não existem; a grafia e o guarda do `PomGatesTest` já estão no lugar.

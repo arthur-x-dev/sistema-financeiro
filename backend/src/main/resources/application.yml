@@ -9,6 +9,17 @@ spring:
     name: fintrack
   main:
     banner-mode: "off"
+  # Textos só por chave de messages*.properties (B20), em UTF-8, sem cair no locale do sistema; pt-BR é o padrão.
+  messages:
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  web:
+    locale: pt-BR
+  # Campo desconhecido no corpo é 400 (ADR-0002 M5), não ignorado em silêncio.
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   jpa:
     open-in-view: false
     hibernate:
@@ -51,3 +62,8 @@ logging:
       console: logstash
     json:
       customizer: com.fintrack.shared.observability.MascaramentoJsonCustomizer
+
+# CORS fechado em todos os perfis, dev inclusive (ADR-0003 regra 6): a lista só se preenche por variável de ambiente.
+fintrack:
+  cors:
+    allowed-origins: ${FINTRACK_CORS_ALLOWED_ORIGINS:}
