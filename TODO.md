@@ -17,12 +17,15 @@
 - [x] **M-0004** (fundação HTTP do kernel): fechada CONFORME em 2026-12-20 (`8afcf4f` → `a241741`).
 - [ ] **Código de erro para 405, 415 e 406** (causa `M-0004 D`), do `tech-lead`, antes da M-0006.
 - [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
+- [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
 - [ ] **M-0005** (trilha de auditoria): próxima ficha, por `/expectativa`.
 
 ## Dívidas conhecidas
 
-- **O Maven Wrapper baixa o Maven em todo job do CI**: o `cache: maven` do `setup-java` guarda `~/.m2/repository`,
-  não `~/.m2/wrapper`. A 1ª tentativa do noturno (50580326853) falhou nesse download. Cachear `~/.m2/wrapper`.
+- **Os jobs `image`, `scan` e `smoke` ainda baixam o Maven** dentro do `docker build` (fora do escopo da M-0023): o
+  `actions/cache` não chega lá. Saída: `--mount=type=cache` do BuildKit no `backend/Dockerfile`, numa ficha própria.
+- **Sem nova tentativa no download do Maven** (M-0023): o `mvnw` não tem opção de retry; se o cache não bastar, um
+  alvo `task wrapper:aquecer` com retry.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
   não publica nada; proposta: liberar por lista (`noturno.yml`) no `config.json`, como `fix(framework):` com teste.
   Até lá, o disparo e o `gh run rerun` são do Arthur.

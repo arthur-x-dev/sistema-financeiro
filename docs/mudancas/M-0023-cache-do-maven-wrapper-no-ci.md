@@ -2,8 +2,9 @@
 id: M-0023
 titulo: Cacheia o Maven baixado pelo wrapper em todo job de CI que roda Maven
 origem: dívida «O Maven Wrapper baixa o Maven em todo job do CI» (TODO.md); falhas do download no noturno 50580326853 (1ª tentativa) e no PR #3, execução 50666544813, job `test`
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 67140b3
+ultimo_commit: 8ffe268
 arquivos:
   - .github/workflows/ci.yml
   - .github/workflows/noturno.yml
@@ -65,4 +66,21 @@ mexe no `Taskfile.yml` e na regra de que o job só chama o alvo do estágio — 
 - [ ] **Verificação manual, só no CI do PR**: na 1ª execução o passo de cache mostra `Cache saved` (ou `Cache not found`); numa 2ª execução (`gh run rerun`, ação do Arthur) o passo de ao menos um job mostra `Cache restored from key: maven-wrapper-Linux-…` e o log do `task` não contém `Downloading https://repo.maven.apache.org/…/apache-maven-3.9.11-bin.zip`. Os testes não provam o cache hit.
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME** (nenhuma divergência; a verificação manual de cache hit segue pendente do CI do PR).
+
+- Mecânico: `task confrontar -- M-0023` CONFORME, 2 arquivos dentro do escopo.
+- Diff lido contra «O quê»: 9 passos `actions/cache@v4` (7 em `ci.yml`, 2 em `noturno.yml`), cada um logo depois do `cache: maven` do `setup-java`, antes de `setup-task` e do `run:`, com `path: ~/.m2/wrapper` e a chave por `hashFiles('.mvn/wrapper/maven-wrapper.properties')`, sem `restore-keys`. Nada além do pedido; `fora_do_escopo` intacto.
+- Testes: `git diff 67140b3 -- backend/src/test tests` vazio. `task test`: 289, 0 falhas (inclui os 6 casos de `WorkflowsCacheDoWrapperTest`, `WorkflowsCiTest`, `ImagensSincronizadasTest`). `task lint` verde (relatado pelo loop principal).
+- Mutantes (um por vez, só em `noturno.yml`, `sha256sum` idêntico após cada restauração: `a611744f…91eb`; `git status --short` igual ao do início):
+  | mutante | resultado |
+  |---|---|
+  | remover o passo no job `propriedades` | morto (4 falhas, 4 dos casos) |
+  | chave fixa `maven-wrapper-fixa` no job `mutation` | morto por `deve_chavear_o_cache_pelo_hash_do_properties…` |
+  | `path: ~/.m2` no job `mutation` | morto (4 falhas) |
+  | passo depois do `run: task mutation` | morto por `deve_restaurar_depois_do_checkout_e_antes_do_primeiro_run…` |
+- Não mutado: `ci.yml` (os mesmos testes varrem os 9 jobs pelo mesmo laço; os mutantes em `noturno.yml` provam que o laço morde).
+- Pendente, declarado: «Pronto quando» item 4 (cache hit na 2ª execução do CI do PR, ação do Arthur com `gh run rerun`). Os testes não o provam.
+
+Fechada em 2026-12-20 com a implementação em `8ffe268` (commit `ci:`), sobre a expectativa `67140b3`. Sem causas a
+confirmar. A verificação manual de cache hit fica para a 2ª execução do CI do PR.
