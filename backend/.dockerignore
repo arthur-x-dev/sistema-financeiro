@@ -1,0 +1,7 @@
+# Vale se o contexto for backend/ (o `task image` usa a raiz, ver ../.dockerignore). Nunca entram testes, build nem segredo.
+target/
+src/test/
+.env
+.env.*
+.git
+.jqwik-database

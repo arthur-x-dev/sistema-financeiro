@@ -224,12 +224,6 @@
           <excludes>
             <exclude>**/*IT.java</exclude>
             <exclude>**/*E2E.java</exclude>
-            <!-- Testes da M-0002 (compose, Dockerfile, CI, imagem): a ficha M-0001 não os exige. A M-0002 remove estas linhas. -->
-            <exclude>**/ComposeEstaticoTest.java</exclude>
-            <exclude>**/DockerfileEstaticoTest.java</exclude>
-            <exclude>**/WorkflowsCiTest.java</exclude>
-            <exclude>**/ScriptsDeComposeTest.java</exclude>
-            <exclude>**/ImagensSincronizadasTest.java</exclude>
           </excludes>
         </configuration>
       </plugin>

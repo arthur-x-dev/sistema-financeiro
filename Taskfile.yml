@@ -158,6 +158,66 @@ tasks:
         git show "$base:docs/artifacts/api.yml" > backend/target/api-main.yml
         docker run --rm -v "$PWD:/repo:ro" tufin/oasdiff:v1.44.0 breaking /repo/backend/target/api-main.yml /repo/docs/artifacts/api.yml --fail-on ERR
 
+  # --- infraestrutura local, imagem e segurança (M-0002) ---------------------------------
+  up:
+    desc: Sobe o compose inteiro e espera ficar saudável; gera o .env com valores aleatórios (sem imprimir) se ele não existir
+    cmds:
+      - |
+        if [ ! -f .env ]; then
+          sorteio() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32; }
+          {
+            echo "POSTGRES_DB=fintrack"
+            echo "POSTGRES_USER=fintrack"
+            echo "POSTGRES_PASSWORD=$(sorteio)"
+            echo "REDIS_PASSWORD=$(sorteio)"
+            echo "RABBITMQ_USER=fintrack"
+            echo "RABBITMQ_PASSWORD=$(sorteio)"
+            echo "GRAFANA_ADMIN_USER=admin"
+            echo "GRAFANA_ADMIN_PASSWORD=$(sorteio)"
+          } > .env
+          chmod 600 .env
+          echo ".env gerado com valores aleatórios (não versionado)"
+        fi
+      - docker compose up -d --wait --build
+
+  down:
+    desc: Derruba o compose preservando os volumes (o dado do Postgres fica)
+    cmds:
+      - docker compose down
+
+  image:
+    desc: Constrói a imagem fintrack-backend:local (multi-stage, distroless, não-root)
+    cmds:
+      - docker build -f backend/Dockerfile -t fintrack-backend:local .
+
+  image:test:
+    desc: Confere a imagem fintrack-backend:local (não-root, HEALTHCHECK exec, sem .env nem classes de teste)
+    cmds:
+      - bash tests/smoke/imagem.sh
+
+  smoke:
+    desc: Sobe o compose, espera ficar saudável e confere que tudo responde (S1 do ADR-0002)
+    cmds:
+      - task: up
+      - bash tests/smoke/smoke.sh
+
+  secrets:
+    desc: gitleaks (v8.30.1) no repositório, com a .gitleaks.toml
+    cmds:
+      - >-
+        docker run --rm --user "$(id -u):$(id -g)" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory
+        -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+        git --no-banner --config /repo/.gitleaks.toml /repo
+
+  scan:
+    desc: Trivy (0.77.0) na imagem fintrack-backend:local; HIGH e CRITICAL quebram; exceções só no .trivyignore
+    deps: [image]
+    cmds:
+      - >-
+        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v fintrack-trivy-cache:/root/.cache
+        -v "$PWD/.trivyignore:/work/.trivyignore:ro" aquasec/trivy:0.77.0 image
+        --ignorefile /work/.trivyignore --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed fintrack-backend:local
+
   # --- o loop de backpropagation ----------------------------------------------
   confrontar:
     desc: 'Metade mecânica do confronto expectativa × diff: task confrontar [-- <id>] [--ate <sha>]'

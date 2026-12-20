@@ -44,4 +44,22 @@ Credenciais e endereços vêm das variáveis de ambiente padrão do Spring (`SPR
 `SPRING_DATA_REDIS_*`, `SPRING_RABBITMQ_*`, `SPRING_MAIL_*`). Nenhum segredo mora no repositório. A aplicação
 escuta na porta 8080 e o Actuator (`health`, `prometheus`, `info`) só na porta de gestão (8081 por padrão).
 
-O compose local, a imagem, o smoke e a CI chegam com a M-0002.
+## Compose, imagem, CI e scans
+
+| Comando | O que faz |
+|---|---|
+| `task up` | Sobe o compose (app, Postgres, Redis, RabbitMQ, Prometheus, Grafana, Mailpit) e espera ficar saudável. Gera o `.env` com valores aleatórios, sem imprimir, se ele não existir; o `.env` não é versionado (`.env.example` lista só os nomes). |
+| `task down` | Derruba o compose preservando os volumes: o dado do Postgres fica. |
+| `task image` | Constrói `fintrack-backend:local` (multi-stage, runtime distroless, usuário não-root, HEALTHCHECK em forma exec). |
+| `task image:test` | Confere a imagem: não-root, HEALTHCHECK exec, sem `.env` nem classes de teste. |
+| `task smoke` | Sobe o compose e confere que tudo responde. |
+| `task secrets` | gitleaks na história do repositório, com a `.gitleaks.toml`. |
+| `task scan` | Trivy na imagem; HIGH e CRITICAL corrigíveis quebram. Exceções só no `.trivyignore`, com justificativa e validade. |
+
+Portas no host (sobrescrevíveis por variável): app 8080, gestão 8081 (`/actuator/health`), Prometheus 9090,
+Grafana 3000, Mailpit 8025. O app sobe com o perfil `prod`.
+
+A CI (`.github/workflows/ci.yml`) roda no PR e na `main` os estágios E0 (`lint`, `secrets`, `db:check`), E1 (`test`),
+E2 (`test:it`, `test:e2e`, `api:check`, `cover`, `mutation:diff`) e E3 (`image`, `image:test`, `scan`, `smoke`);
+todo passo é `task <alvo>`. O esqueleto do noturno (`noturno.yml`, 03h BRT e `workflow_dispatch`) só roda se houve
+commit na `main` desde a última execução bem-sucedida.
