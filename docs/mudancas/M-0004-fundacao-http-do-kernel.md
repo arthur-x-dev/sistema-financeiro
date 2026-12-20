@@ -2,9 +2,10 @@
 id: M-0004
 titulo: Dar a toda rota da Fase 1 o contrato HTTP transversal (erro, validação, cabeçalhos, CORS, i18n e paginação)
 origem: docs/fases/fase-1.md, seção «M-0004» (e a seção 4, D1 a D13, aprovadas como recomendadas em 2026-12-20); ADR-0001 seção 2; ADR-0002 (B12, B20, mudanças M5 e M6); ADR-0003 (regra 6)
-status: expectativa
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 8afcf4f
+ultimo_commit: a241741
 arquivos:                      # globs do que a implementação PODE tocar; o hook recusa o resto
   - backend/src/main/java/com/fintrack/shared/web/**
   - backend/src/main/java/com/fintrack/shared/problem/**
@@ -254,14 +255,96 @@ Aprovadas como recomendadas, junto com a ficha:
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE** — se DIVERGE, a lista do que precisa mudar (no código ou na ficha)
-- **Causa** (uma por item da lista, com a EVIDÊNCIA; sem evidência, `?`):
-  - `E` expectativa — a ficha era ambígua/errada → cite a linha da ficha
-  - `I` implementação — o diff desviou do que a ficha dizia → cite o hunk do diff
-  - `R` regra/hook/skill — o erro era previsível e nada barrou → cite a regra/hook que deveria existir
-  - `D` decisão — dependia de escolha que ninguém tinha feito → cite a pergunta sem ADR
-  - `?` não sei — é resposta válida; forçar categoria é o que produz classificação inventada
-- Commits: `<hash>` …
+- `task confrontar -- M-0004` (mecânico): CONFORME — 17 arquivos dentro do escopo (`Taskfile.yml`; `security/{AcessoNegadoHandler,
+  EscritorDeProblema,NaoAutenticadoEntryPoint,SecurityConfig}`; `shared/UserId`; `shared/paging/{Pagina,PaginacaoInvalidaException,
+  PedidoDePagina}`; `shared/problem/{ConflitoException,FabricaDeProblemas,LimiteExcedidoException,ManipuladorDeProblemas,
+  RecursoNaoEncontradoException}`; `application.yml`, `messages.properties`, `messages_pt_BR.properties`); nenhum fora de `arquivos:`.
+  `shared/web/**` e `shared/i18n/**` não foram tocados (o `spring.messages.*` bastou; não há classe em `shared.i18n`).
+- Suíte (pelo Taskfile, na árvore da implementação):
+  - `task test` → `Tests run: 283, Failures: 0, Errors: 0, Skipped: 0` · BUILD SUCCESS (repetido depois dos mutantes, para provar a restauração)
+  - `task test:it` → `Tests run: 45, Failures: 0` · BUILD SUCCESS (`CabecalhosDeSegurancaIT` 4/4)
+  - `task test:e2e` → `Tests run: 21, Failures: 0` · BUILD SUCCESS (`CorsFechadoE2E` 7, `CorsFechadoEmDevE2E` 7, `MatrizDeAutorizacaoE2E` 3)
+  - `task lint` → BUILD SUCCESS · `task api:check` → `OpenApiSnapshotIT` 2/2, o `api.yml` não mudou
+  - Os 18 arquivos de `testes:` estavam vermelhos/não compilavam em `8afcf4f` e agora estão verdes; nenhum outro ficou vermelho.
+  - `git diff 8afcf4f -- backend/src/test tests backend/pom.xml` → **vazio** (nenhum teste alterado, nenhum pom tocado).
+- Mutantes (um de cada vez; `sha256sum` antes e depois conferidos, 14 arquivos do conjunto original voltaram ao hash inicial; `git status --short`
+  igual ao do início; nada commitado). O hook `auto-test-runner` rodou sozinho em alguns e mostrou o vermelho esperado; não recusou nenhum.
+
+  | # | Arquivo · mutante | Quem matou | Resultado |
+  |---|---|---|---|
+  | 1 | `application.yml` · `fail-on-unknown-properties: false` | `ContratoDeErroWebTest.…campo_desconhecido` (201 em vez de 400) | morto |
+  | 2 | `application.yml` · `fallback-to-system-locale: true` | `FundacaoHttpConfiguracaoTest.deve_nao_cair_no_locale_do_sistema…` (3 casos); `ContratoDeErroWebTest` **não** matou | morto (só pelo teste de config) |
+  | 3 | `application-dev.yml` · `fintrack.cors.allowed-origins: http://localhost:5173` | `FundacaoHttpConfiguracaoTest` (2) + `CorsFechadoEmDevE2E` (3 casos); `CorsFechadoE2E` verde (perfil `test`, esperado) | morto |
+  | 4 | `SecurityConfig` · `h.cacheControl(c -> c.disable())` (sem `no-store`) | `CabecalhosDeApiWebTest` (2) + `ProblemasDeDominioWebTest.…no_store…429` | morto |
+  | 5 | `SecurityConfig` · HSTS sempre ligado (`if (true)`) | `SemHstsForaDeProdWebTest` | morto |
+  | 6 | `SecurityConfig` · HSTS nunca (`if (false)`) | `HstsEmProdWebTest` (2) | morto |
+  | 7 | `SecurityConfig` · `Referrer-Policy: same-origin` | `CabecalhosDeApiWebTest.…referrer_policy…` | morto |
+  | 8 | `SecurityConfig` · CORS `setAllowedOriginPatterns("*")` | `CorsPorAmbienteWebTest` (2: chamada simples e preflight de `evil.example`) | morto |
+  | 9 | `SecurityConfig` · `setAllowCredentials(false)` | `CorsPorAmbienteWebTest.…origem_exata…` | morto |
+  | 10 | `LimiteExcedidoException` · arredondar para baixo | `ProblemasDeDominioWebTest.…arredondar_para_cima…` (esperava 2, veio 1) | morto |
+  | 11 | `LimiteExcedidoException` · `Math.max(0, …)` | `ProblemasDeDominioWebTest.…pelo_menos_1…` | morto |
+  | 12 | `Pagina` · `totalPages` por piso | `PaginaTest` (8) + `PaginacaoWebTest` (1) | morto |
+  | 13 | `PedidoDePagina` · `offset()` em `int` | `PedidoDePaginaTest.…offset_em_long…` | morto |
+  | 14 | `PedidoDePagina` · `size > 101` | `PedidoDePaginaTest.…tamanho_fora_de_1_a_100` | morto |
+  | 15 | `PedidoDePagina` · campo da lista branca por `equalsIgnoreCase`+`strip` | `PedidoDePaginaTest.…sort_nao_e_campo_permitido…` (2) | morto |
+  | 16 | `UserId` · sem `@JsonValue` | `UserIdTest.…string_pura…` | morto |
+  | 17 | `Taskfile.yml` · sem `set -o pipefail` | `ApiExportFalhaCedoTest.…curl_nao_consegue_ler…` | morto |
+  | 18 | `EscritorDeProblema` · `setTitle("Não autenticado")` (literal igual ao do bundle) | só `SemMensagemSoltaTest`; `ContratoDeErroWebTest` **não** matou | morto (só pelo detector) |
+  | 18b | `EscritorDeProblema` · `setTitle("Sem credencial")` (literal diferente, sem acento) | `ContratoDeErroWebTest.…401…` (`$.title`); `SemMensagemSoltaTest` não pegou (limite declarado) | morto |
+  | 19 | `ManipuladorDeProblemas` · 500 com `detail = ex.getMessage()+classe` | `ContratoDeErroWebTest.…500_internal_sem_detalhe_interno…` | morto |
+  | 20 | `ManipuladorDeProblemas` · `AccessDeniedException` de anônimo sem relançar (`if (false)`) | **ninguém** (`ContratoDeErroWebTest`, `CabecalhosDeApiWebTest`, `ProblemasDeDominioWebTest` verdes) | **SOBREVIVEU** |
+  | 21 | `messages_pt_BR.properties` · `Min.message` sem o `{value}` | **ninguém** (`I18nCompletudeTest` e `ContratoDeErroWebTest` verdes) | **SOBREVIVEU** |
+
+  Hashes (início = fim, 16 primeiros dígitos): `application.yml` 83738d07…, `application-dev.yml` 6ee21c2a…, `SecurityConfig` 9ef71c59…,
+  `LimiteExcedidoException` 523a5985…, `Pagina` 878fd383…, `PedidoDePagina` ff9f5fb5…, `UserId` 1d6d5bf2…, `Taskfile.yml` c94f3521…,
+  `EscritorDeProblema` f5f73940…, `ManipuladorDeProblemas` c9f8ce17…, `messages_pt_BR.properties` 7895aa81…. Um deslize meu no mutante 4
+  (o `Edit` inverso comeu a quebra de linha do `SecurityConfig`) foi percebido pelo `sha256sum` (`d1bdacf0…`) e corrigido antes de seguir; hash final igual ao inicial.
+- O diff faz o **O quê**? Sim, ponto a ponto:
+  - Erro `ProblemDetail` do FinTrack com texto só do bundle (`FabricaDeProblemas` + `ManipuladorDeProblemas` + `EscritorDeProblema` para os
+    filtros); `NaoAutenticadoEntryPoint` sem literal; `AcessoNegadoHandler` para o 403 do filtro; M5 em `application.yml`; `no-store` e
+    `nosniff`/`DENY` (default do Spring Security preservado), `Referrer-Policy`, HSTS só em `prod` (63 072 000 s, `includeSubDomains`); CORS por
+    `fintrack.cors.allowed-origins` vazio em todos os perfis (nenhum `localhost:5173` em `src/main`); `UserId`, `PedidoDePagina`, `Pagina`, três exceções;
+    bundles com as mesmas chaves, os 8 códigos + `internal`; `task api:export` com `pipefail`, temporário e `mv`.
+  - **Só isso?** Entrou a mais, e dentro de `arquivos:`: `PaginacaoInvalidaException` (necessária para o `errors[].field` da paginação), `FabricaDeProblemas.comoMapa`
+    (filtros escrevem fora do MVC), `maxAge` de CORS = 3600 s e `trap 'rm -f "$tmp"'` no Taskfile (higiene). `Pagina.content()` repete a cópia defensiva do construtor
+    (redundante, inofensivo). `sort` em branco (`sort=` ou espaços) vira «sem ordem» em vez de 400: o teste não fixa; é leniência pequena, registrada abaixo.
+  - **Faltou?** Nada de «Pronto quando»: os 7 itens se cumprem (a linha «`git diff` em `src/test`, `tests`, `pom.xml` vazio» foi conferida).
+- Decisões do implementador, julgadas:
+  - **405/415/406 e demais 4xx do Spring saem com `type` `…:validation`; 5xx como `…:internal`.** Não é DIVERGE: a ficha (linha 115 e decisão 2 do gate)
+    exige só o prefixo `urn:fintrack:problem:` e o `I18nCompletude` recusa código fora dos 9. Mas o `title`/`detail` de um 405 passam a ser «Requisição inválida / Os dados enviados
+    não são válidos. Corrija os campos indicados», que não descreve método não permitido. Isto é pergunta sem ADR (**D**): o ADR-0001 não tem código para 405/415/406. Fica
+    como dívida declarada para o `tech-lead` decidir (código novo `method-not-allowed`/`unsupported-media-type`, ou aceitar `validation` com texto genérico), antes de a M-0006 expor
+    o primeiro controller de produto. Nenhum teste da ficha o impede de mudar.
+  - **`AccessDeniedException` de anônimo relançada** para o filtro responder 401: coerente com o «Como» (401 sem credencial). **Sem teste** (mutante 20 sobreviveu): hoje o
+    `anyRequest().authenticated()` barra o anônimo antes do método, então o ramo só importaria numa rota `permitAll` com `@PreAuthorize`. Buraco declarado abaixo.
+  - **CORS vazio → nenhum `CorsConfigurationSource` com configuração**: correto (um `CorsFilter` com fonte vazia não responde 403 em `Origin`); provado por `CorsFechadoE2E`/`EmDevE2E` e `CorsPorAmbienteWebTest`.
+    (O bean `cors` existe sempre, só que sem registro quando a lista é vazia.)
+  - **Chaves `validation.*`** (`corpo`, `desconhecido`, `tipo`, `obrigatorio`, `paginacao`): a ficha não as nomeia nem os testes as fixam por nome; existem nos dois bundles com valores
+    iguais e passam no `I18nCompletudeTest`. Aceitável (dentro de `messages*.properties`); seria bom o `tech-lead`/ficha seguinte registrá-las.
+  - **`UserId` com `@JsonValue`/`@JsonCreator` em `shared`**: coberto por `UserIdTest` (mutante 16); anotações `com.fasterxml.jackson.annotation` valem no Jackson 3; `ArchUnit` verde (`task test`). `shared` fica acoplado a anotação do Jackson: dentro do ADR-0001 (Jackson é da stack).
+  - **`LimiteExcedidoException(null)` = zero → `Retry-After: 1`**: defensivo, coerente com «nunca menor que 1»; nenhum teste fixa o `null`. Aceito.
+  - **`shared.i18n` sem classe**: aceito; `spring.messages.*` cumpre o item 6 (mutantes 2 e `FundacaoHttpConfiguracaoTest`).
+- `artefatos: []`: nenhum `*Controller.java` nem `.sql` mudou; `api:check` verde, `api.yml` intacto. `regras: [1, 2]`: o Taskfile continuou a única porta (só `api:export` mudou, em `arquivos:`); docs/bundles em pt-BR com acento.
+- Buracos que o confronto achou (para o `qa-tester`, não para a implementação — são `E`, nenhum é DIVERGE do código):
+  1. **Mutante 20 sobreviveu**: o ramo «anônimo → relança → 401» do advice não tem teste. Falta um caso com rota `permitAll` + `@PreAuthorize` (ou ficha declarar o buraco, o que já cobre o caso hoje: «Buraco declarado» só cita o 403 de URL).
+  2. **Mutante 21 sobreviveu**: `I18nCompletude.PLACEHOLDER` é `\{(\d+)}` (só `{0}`), e `deve_interpolar_o_parametro…` só exige a ausência de `{`/`}`. Logo: placeholder nomeado do Bean Validation (`{value}`, `{min}`, `{max}`) que sumiu do pt-BR passa. A ficha (linha 117, «o `{value}` de `@Min` chega interpolado», e a linha 174, «placeholder diferente») promete mais do que o teste prova.
+  3. A promessa «mata: fallback para o locale do sistema» do `ContratoDeErroWebTest.deve_usar_o_texto_pt_br…` (linha 160) não se cumpre: com `messages.properties` == `_pt_BR`, só o `FundacaoHttpConfiguracaoTest` pega (mutante 2). A ficha já admite a metade disso em «Buraco declarado»; a linha 160 fica imprecisa.
+  4. A promessa «mata: o literal «Não autenticado»» da linha 156 só vale para literal diferente do bundle (mutante 18b); o literal idêntico só cai no `SemMensagemSoltaTest` (mutante 18).
+  5. `sort` em branco aceito sem ordem: nenhum teste decide (`sort=` → 200 ou 400?).
+- **Veredito: CONFORME** — a implementação faz o pedido, só o pedido (extras pequenos e dentro de `arquivos:`), 283 + 45 + 21 + `api:check` + `lint` verdes, nenhum teste alterado, 19 de 21 mutantes mortos (os 2 sobreviventes são buraco de teste, não desvio do código).
+- **Causa** dos itens abertos (propostas; quem confirma é pessoa):
+  - 405/415/406 com código `validation` e texto de campo inválido — **D**: o ADR-0001 seção 2 lista 8 códigos e nenhum serve a método/mídia não suportados; a ficha (linha 115, decisão 2) adiou ao dizer «só o prefixo». Rota: `tech-lead`.
+  - Mutantes 20 e 21 e as promessas das linhas 156, 160 e 117/174 — **E**: a ficha prometeu «mata:» além do que o teste fixa (evidência: linhas 117, 156, 160, 174 contra os mutantes 18, 2, 21). Rota: `qa-tester`, numa ficha de reforço (ou em linha de `TODO.md`); não bloqueia a M-0004.
+  - `sort` em branco — **?**: sem evidência de que a ficha o quisesse 400 (a linha 96 diz «`sort` inválido lança»; vazio não está na lista de hostis).
+- Commits: _(preenchido no `/session-end`)_
+
+## Causas confirmadas (Arthur, 2026-12-20)
+
+- **D** (`tech-lead`): o ADR-0001 não tem código de erro para 405, 415 e 406; hoje saem como `validation`, com texto que
+  não descreve o caso. Decidir antes da M-0006, que expõe o primeiro controller de produto.
+- **E** (`qa-tester`): reforço dos testes. Matar os 2 mutantes sobreviventes (o 401 de anônimo relançado pelo advice;
+  o `{value}` do `@Min`, que o `PLACEHOLDER` de `I18nCompletude` não reconhece) e alinhar as promessas das linhas
+  117, 156, 160 e 174 desta ficha ao que os testes cobrem. Não bloqueia o fechamento.
+- **?**: `sort=` vazio ou em branco vira «sem ordem» em vez de 400; nem a ficha nem os testes decidem.
+
+Fechada com a implementação em `a241741` (commit `feat(kernel):`), sobre a expectativa `8afcf4f`.
