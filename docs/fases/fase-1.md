@@ -111,6 +111,58 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   variável nova entra em `segredos.sem_literal_em_lugar_nenhum` do `hooks/config.json` (loop principal, `causa: M-0005 D`).
 - **Tamanho:** M.
 
+### M-0024 — Catálogo de códigos de erro: 405, 406, 413, 415 e o resto dos 4xx *(aprovada pelo Arthur em 2026-12-20, ADR-0004 aceito)*
+
+> **Proposta do `tech-lead`, ainda não aprovada.** Nasce da causa `M-0004 D` e depende do
+> [ADR-0004](../adr/0004-catalogo-de-codigos-de-erro-do-problemdetail.md) aceito. O id é o próximo livre (M-0005 a
+> M-0022 estão reservados nesta decomposição; a M-0023 foi o cache do Maven). Se o Arthur preferir embutir na M-0006
+> (pergunta P4 do ADR), esta seção sai e o escopo abaixo entra lá.
+
+- **Objetivo:** aplicar o catálogo do ADR-0004 ao advice da M-0004: 405 `method-not-allowed` com `Allow`, 406
+  `not-acceptable` com corpo `problem+json`, 413 `content-too-large`, 415 `unsupported-media-type` com `Accept`, cabeçalho,
+  cookie ou parte de multipart ausentes como 400 `validation` com `errors[].field`, todo outro 4xx como `request-rejected` e
+  todo 5xx como `internal`, sempre com o status original; `validation` nunca sem `errors[]`.
+- **Dono:** `qa-tester` escreve a ficha e os testes vermelhos; `implementador` escreve o código dentro de `arquivos:`;
+  `qa-tester` confronta.
+- **`arquivos:`** `backend/src/main/java/com/fintrack/shared/problem/**`, `backend/src/main/resources/messages*.properties`.
+  Nada em `security/**`, `application*.yml` ou `docs/artifacts/api.yml` (sem rota de produto, o snapshot não muda).
+- **Testes que mudam (do `qa-tester`, no commit da expectativa):**
+  - `backend/src/test/java/com/fintrack/shared/I18nCompletude.java`: `CODIGOS` passa de 9 para os 14 do ADR-0004 §2.
+  - `backend/src/test/java/com/fintrack/shared/I18nCompletudeMordeTest.java`: confere se algum caso depende da contagem
+    de nove; o laço sobre `CODIGOS` acompanha sozinho.
+  - `backend/src/test/java/com/fintrack/shared/web/ContratoDeErroWebTest.java`: os casos de 405 e 415 passam do prefixo
+    `urn:fintrack:problem:` para `problema(405, "method-not-allowed", …)` + `Allow` e `problema(415,
+    "unsupported-media-type", …)` + `Accept`; casos novos para 406 (`Accept: application/xml`), 413, cabeçalho ausente,
+    `request-rejected` (por exemplo, `ResponseStatusException` 410 lançada pelo controller de teste) e 5xx diferente de
+    500 mantendo o status.
+  - `backend/src/test/java/exemplo/fundacaohttp/ControladorDeContrato.java`: rotas de teste para os casos novos
+    (cabeçalho obrigatório, `ResponseStatusException`, `MaxUploadSizeExceededException`).
+  - `backend/src/test/java/com/fintrack/testsupport/ProblemaMatchers.java` (opcional, decisão do `qa-tester`): `validation`
+    exige `errors[]` não vazio (regra C3) em todo uso do matcher.
+- **Regras que o prompt de cada fase desta ficha leva**, além do bloco inteiro de
+  [`docs/references/subagent-checklist.md`](../references/subagent-checklist.md) (em especial os itens 3, 5 e 9):
+  1. Código de erro só do catálogo do ADR-0004 §2; nenhum `[a-z-]+` livre em `ManipuladorDeProblemas`.
+  2. Texto ao usuário só por chave de `messages*.properties`, as mesmas chaves nos dois bundles (regra 8 desta fase).
+  3. Os cabeçalhos que o Spring já põe em `ex.getHeaders()` (`Allow`, `Accept`, `Accept-Patch`) não se perdem.
+  4. Os testes da M-0004 que já passam continuam passando sem alteração, salvo os casos de 405 e 415 que esta ficha
+     endurece de propósito (alteração do `qa-tester`, no commit da expectativa, nunca do `implementador`).
+  5. O `/error` (conector do Tomcat, exceção em filtro) fica fora: a ficha mede o que ele devolve hoje e registra em
+     «Buraco declarado» (pergunta P3 do ADR-0004).
+- **Pronto quando** (cada linha é comando que se roda na raiz):
+  1. `task test` verde, com os casos novos e endurecidos de `ContratoDeErroWebTest` e o `I18nCompletudeTest` com 14
+     códigos, todos vermelhos no commit da expectativa.
+  2. `task api:check` verde, com `docs/artifacts/api.yml` inalterado.
+  3. `task lint` verde.
+  4. `task confrontar -- M-0024` sem arquivo fora de `arquivos:`, e `git diff <expectativa_commit> -- backend/src/test`
+     vazio no diff da implementação.
+- **Depende de:** M-0004 (fechada) e ADR-0004 aceito.
+- **Paralelo:** com a M-0005, no mesmo diretório ou em worktree: os escopos são disjuntos (a M-0005 não toca
+  `shared/problem/**` nem `messages*.properties`). Precisa fechar antes da M-0006, que acrescenta chaves aos mesmos bundles.
+- **Riscos / em aberto:** se o Spring Boot 4.2 não escrever `ProblemDetail` em `problem+json` quando o `Accept` pede só
+  `application/xml`, o caso do 406 fica vermelho por motivo de framework: a ficha para e relata (regra C7 do ADR-0004),
+  em vez de afrouxar o teste.
+- **Tamanho:** P (2 a 3 arquivos de produção, 4 a 5 de teste).
+
 ### M-0006 — Cadastro de usuário com consentimento
 
 - **Objetivo:** `POST /api/v1/auth/register` (público) cria o usuário (V3: `users`, `consents`) com senha Argon2id
@@ -124,7 +176,9 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   `backend/src/main/resources/messages*.properties`, `backend/pom.xml` (BouncyCastle, exigido pelo
   `Argon2PasswordEncoder` que o ADR-0001 já nomeia), `backend/src/main/java/com/fintrack/security/**`,
   `docs/artifacts/{api,schema}.yml`.
-- **Depende de:** M-0004, M-0005. **Decisões D1, D2 e D3 antes da expectativa.**
+- **Depende de:** M-0004, M-0005 e M-0024. **Decisões D1, D2 e D3 antes da expectativa.**
+  O esquema de erro do OpenAPI que nasce aqui segue o ADR-0004 §4 (`type` com `pattern`, sem `enum`; cada operação
+  documenta só os erros da lógica dela).
 - **Paralelo:** não (todas as seguintes dependem dela).
 - **Riscos / em aberto:** `CREATE EXTENSION citext` exige privilégio de dono do banco (confirmar com o papel da D5);
   calibrar o Argon2 para ~250 ms não pode deixar `task test` acima de 90 s (perfil `test` com parâmetros mínimos
@@ -344,6 +398,8 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 flowchart TD
   M04["M-0004 fundação HTTP"] --> M06
   M05["M-0005 audit_log (V2)"] --> M06
+  M04 --> M24["M-0024 catálogo de erros (ADR-0004)"]
+  M24 --> M06
   M06["M-0006 cadastro (V3)"] --> M07["M-0007 login + JWT (V4)"]
   M07 --> M08["M-0008 refresh + reuso"]
   M07 --> M10["M-0010 rate limit"]
@@ -370,6 +426,7 @@ flowchart TD
 | Janela | Abre depois de | Fichas que podem correr juntas | Conflito previsível |
 |---|---|---|---|
 | J1 | — | M-0004 ∥ M-0005 | `Taskfile.yml`, `application*.yml` (recomendo série) |
+| J1b | M-0004 fechada e ADR-0004 aceito | M-0024 ∥ M-0005 | nenhum: escopos disjuntos (`shared/problem/**` e bundles × migration, `shared/audit/**`, compose) |
 | J2 | M-0007 | M-0008 → M-0009 ∥ M-0010 ∥ M-0013 ∥ M-0016 | `api.yml` (regenerar), `MatrizDeAutorizacao`, `messages*.properties`, `pom.xml` (M-0010) |
 | J3 | M-0011 | trilha back (M-0012, M-0014 → M-0015, M-0016, M-0017) ∥ trilha front (M-0018 → M-0019 → M-0020) | `api.yml` + client gerado do front (ver M-0018) |
 
