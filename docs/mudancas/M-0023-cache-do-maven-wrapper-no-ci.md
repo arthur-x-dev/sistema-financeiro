@@ -63,7 +63,7 @@ mexe no `Taskfile.yml` e na regra de que o job só chama o alvo do estágio — 
 - [ ] `WorkflowsCacheDoWrapperTest` passa (4 dos 6 casos estavam vermelhos em `expectativa_commit`; os outros 2 são guardas já verdes)
 - [ ] `WorkflowsCiTest` e `ImagensSincronizadasTest` seguem verdes (não comparam o texto dos steps de `setup-java`)
 - [ ] `task test` e `task lint` verdes
-- [ ] **Verificação manual, só no CI do PR**: na 1ª execução o passo de cache mostra `Cache saved` (ou `Cache not found`); numa 2ª execução (`gh run rerun`, ação do Arthur) o passo de ao menos um job mostra `Cache restored from key: maven-wrapper-Linux-…` e o log do `task` não contém `Downloading https://repo.maven.apache.org/…/apache-maven-3.9.11-bin.zip`. Os testes não provam o cache hit.
+- [x] **Verificação manual, só no CI do PR**: na 1ª execução o passo de cache mostra `Cache saved` (ou `Cache not found`); numa 2ª execução (`gh run rerun`, ação do Arthur) o passo de ao menos um job mostra `Cache restored from key: maven-wrapper-Linux-…` e o log do `task` não contém `Downloading https://repo.maven.apache.org/…/apache-maven-3.9.11-bin.zip`. Os testes não provam o cache hit.
 
 ## Confronto
 
@@ -84,3 +84,10 @@ mexe no `Taskfile.yml` e na regra de que o job só chama o alvo do estágio — 
 
 Fechada em 2026-12-20 com a implementação em `8ffe268` (commit `ci:`), sobre a expectativa `67140b3`. Sem causas a
 confirmar. A verificação manual de cache hit fica para a 2ª execução do CI do PR.
+
+**Verificação manual cumprida (2026-12-20)**, na 1ª execução do CI do PR #4 (50673902461), sem `rerun`: o `lint`
+(estágio E0) mostrou `Cache not found for input keys: maven-wrapper-Linux-a8c2…` e `Cache saved with key:
+maven-wrapper-Linux-a8c2…`; o `test` e o `test-it`, que rodam depois dele, mostraram `Cache hit for:
+maven-wrapper-Linux-a8c2…` e `Cache restored from key: maven-wrapper-Linux-a8c2…` (~9 MB). O log não traz a URL do
+`apache-maven-3.9.11-bin.zip` em nenhum job (o `mvnw` não a imprime quando o download dá certo), então a prova é o cache
+hit, não a ausência da linha.
