@@ -2,9 +2,10 @@
 id: M-0024
 titulo: Aplicar o catálogo de 14 códigos de erro do ADR-0004 ao advice (405, 406, 413, 415, request-rejected, internal)
 origem: ADR-0004 (aceito em 2026-12-20, P1 a P4 como recomendadas); docs/fases/fase-1.md, seção «M-0024»; causa M-0004 D
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: ede2c7c
+ultimo_commit: b465271
 arquivos:                      # globs do que a implementação PODE tocar; o hook recusa o resto
   - backend/src/main/java/com/fintrack/shared/problem/**
   - backend/src/main/resources/messages*.properties
@@ -223,3 +224,24 @@ Outros buracos desta ficha:
   falham por `expected …request-rejected but was …not-found/conflict`; `status:` volta a `em-execucao` para o implementador
   separar 404/409 por exceção.
 - Commits: (nenhum; implementação não commitada)
+
+### Segundo confronto
+
+- `task confrontar -- M-0024` (desde `ede2c7c`): CONFORME, 3 arquivos dentro de `arquivos:`. `git diff 770ebe2 -- backend/src/test tests` vazio.
+- Suíte: `task test` 322/0, `task test:it` 47/0, `task test:e2e` 21/0, `task lint`, `task api:check` («No changes detected») e `task check` verdes.
+- Diff relido contra a seção 3 do ADR-0004: `codigoDe` devolve `not-found` só para `NoHandlerFoundException` e
+  `NoResourceFoundException` (o `RecursoNaoEncontradoException` e o `conflict` de `ConflitoException`/lock otimista têm
+  `@ExceptionHandler` próprio), e todo outro 4xx, inclusive `ResponseStatusException` e `ErrorResponseException` 404/409, vai a
+  `request-rejected` com o status original. O desvio do primeiro confronto sumiu.
+- Mutantes (um de cada vez, `sha256sum` igual ao inicial após cada restauração; `git status --short` igual ao do início):
+  - 404 de volta pelo status: morto por `…response_status_exception_404_ou_409` e `…error_response_exception_404_ou_409` (os dois que antes faltavam; sobrevivia no primeiro confronto)
+  - 409 `conflict` pelo status: morto pelos mesmos dois testes
+  - `NoResourceFoundException` fora do ramo do `not-found`: morto por `deve_responder_404_not_found_quando_a_rota_nao_existe` e 2 testes de idioma
+- **Veredito: CONFORME** — o item 1 do primeiro confronto está resolvido (causas `I` e `E` confirmadas pelo Arthur); nada a mais no diff e nenhum buraco novo. Seguem os buracos declarados (`/error`, 405/406/415 só em `MockMvc`, PIT fora do gate).
+
+## Causas confirmadas (Arthur, 2026-12-20)
+
+- **I**: o primeiro `codigoDe` mapeava 404 e 409 pelo status, contra a seção 3 do ADR-0004. Corrigido na implementação.
+- **E**: a ficha não tinha os casos `ResponseStatusException`/`ErrorResponseException` com 404 e 409; reforçada em `770ebe2`.
+
+Fechada com a implementação em `b465271` (commit `feat(kernel):`), sobre a expectativa `ede2c7c` e o reforço `770ebe2`.

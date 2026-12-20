@@ -15,9 +15,13 @@
 - [x] **Decomposição da Fase 1** (`docs/fases/fase-1.md`): aprovada em 2026-12-20 com D1 a D13 como recomendadas.
 - [x] **ADR-0003** (D12: como a SPA é servida): aceito pelo Arthur em 2026-12-20 (PR #2).
 - [x] **M-0004** (fundação HTTP do kernel): fechada CONFORME em 2026-12-20 (`8afcf4f` → `a241741`).
-- [ ] **Código de erro para 405, 415 e 406** (causa `M-0004 D`), do `tech-lead`, antes da M-0006.
+- [x] **Código de erro para 405, 415 e 406** (causa `M-0004 D`): ADR-0004 aceito em 2026-12-20 (PR #5), executado na M-0024.
 - [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
 - [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
+- [x] **M-0024** (catálogo de códigos de erro, ADR-0004): fechada CONFORME no 2º confronto em 2026-12-20; causas I e E.
+- [ ] **`/error` fora do catálogo** (medição da M-0024, P3 do ADR-0004): erro do conector do Tomcat sai em HTML e o
+  firewall do Spring Security em JSON do `BasicErrorController`, sem `ProblemDetail` nem `X-Correlation-Id`. Ficha
+  própria antes da M-0017.
 - [ ] **M-0005** (trilha de auditoria): próxima ficha, por `/expectativa`.
 
 ## Dívidas conhecidas
