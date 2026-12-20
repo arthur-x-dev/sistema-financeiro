@@ -140,8 +140,12 @@ tasks:
       - defer: '{{.MVN}} -q spring-boot:stop'
       - '{{.MVN}} -q compile spring-boot:start -Dspring-boot.run.profiles=openapi "-Dspring-boot.run.arguments=--server.port=18080"'
       - |
+        set -o pipefail
+        tmp="$(mktemp)"
+        trap 'rm -f "$tmp"' EXIT
         curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:18080/v3/api-docs.yaml \
-          | awk '/^servers:/ {pula=1; next} pula && /^[ -]/ {next} {pula=0; print}' > docs/artifacts/api.yml
+          | awk '/^servers:/ {pula=1; next} pula && /^[ -]/ {next} {pula=0; print}' > "$tmp"
+        mv "$tmp" docs/artifacts/api.yml
         echo "docs/artifacts/api.yml atualizado"
 
   api:check:
