@@ -6,6 +6,9 @@
 - [x] **M-0001** (Fase 0, frentes A, B e E): fechada em 2026-12-14, CONFORME no segundo confronto.
 - [x] **M-0002** (Fase 0, frentes C e D): fechada em 2026-12-20, CONFORME no primeiro confronto. Compose com 7
   serviços, imagem distroless `java21-debian13` não-root, CI E0–E3, esqueleto do noturno, `task secrets` e `task scan`.
+- [x] **M-0003** (scripts do Taskfile sem cor no CI): fechada em 2026-12-20, CONFORME. Corrige o E1 do PR #1, que
+  quebrou porque `CI=true` colore a saída do `task --dry` (causa `E` na M-0001, confirmada). A varredura local de
+  E2 e E3 com `CI=true` passou inteira.
 - [ ] **Verificações manuais 5 e 6 da M-0002**, que exigem push: CI verde no PR da Fase 0 (E0 a E3), o noturno verde
   por `workflow_dispatch` e, na primeira execução agendada sem commit novo na `main`, terminando sem rodar os jobs.
 - [ ] **Fase 1**: pedir ao `tech-lead` a decomposição em fichas, marcando quais são independentes (o Arthur decidiu

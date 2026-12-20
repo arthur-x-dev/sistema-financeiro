@@ -2,8 +2,9 @@
 id: M-0003
 titulo: Os scripts de Taskfile leem `task --dry` sem cor, também no CI
 origem: PR #1 (execução 50577170375 do GitHub Actions, job `test`/E1) e verificação manual 5 do confronto da M-0002 (docs/mudancas/M-0002-fase-0-infra-local-ci-e-scans.md)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: ee23bf6
+ultimo_commit: 0eb2dce
 arquivos:                      # a «implementação» é em tests/**, que só o qa-tester edita (ver «Particularidade»)
   - tests/taskfile/alvos.sh
   - tests/taskfile/alvos-infra.sh
@@ -76,4 +77,43 @@ Limite declarado: o teste de texto é frágil a reformatação (exige `NO_COLOR=
 - [ ] `git diff` fora de `tests/taskfile/*.sh`, do teste novo e desta ficha: vazio
 
 ## Confronto
-_Preenchido pelo `qa-tester` (outro, não o autor da correção) depois do diff. Causa proposta: `E` na M-0001 (a expectativa dependia de saída sem cor)._
+Feito por outro `qa-tester`, independente do que escreveu o vermelho e a correção.
+
+**Relatório mecânico** (`task confrontar -- M-0003`, janela desde ee23bf6): tests/taskfile/alvos-infra.sh e
+tests/taskfile/alvos.sh dentro do escopo, 0 fora → CONFORME (mecânico). A ficha aparece modificada só por `expectativa_commit` e `status:`.
+
+**Suíte**
+- `task test:filtro -- ScriptsNoAmbienteDeCiTest`: 6 casos, 0 falhas (em ee23bf6: 4 de 6 vermelhos, pelo motivo certo, conforme a ficha).
+- `task test`: 149 testes, 0 falhas, BUILD SUCCESS. `task check`: exit 0.
+- `bash tests/taskfile/alvos.sh` e `alvos-infra.sh` com `CI=true`, `FORCE_COLOR=1` e as duas juntas (NO_COLOR removido): os seis → exit 0.
+- `git diff ee23bf6 -- backend/src/test`: vazio. O `ScriptsNoAmbienteDeCiTest` não foi alterado depois da expectativa. `Taskfile.yml`: diff vazio.
+- Não verificado aqui: o item «job `test` (E1) do PR #1 passa no Actions» de «Pronto quando». Só se prova depois do push (o confronto não faz push).
+
+**Mutantes** (um por vez, `Edit`, restauração pelo `Edit` inverso)
+
+| # | Mutante | Quem matou | sha256 antes → depois |
+|---|---------|------------|-----------------------|
+| 1 | sem `NO_COLOR=1` no `seco()` de `alvos.sh` | 3 casos: os 2 comportamentais (`CI=true`, `FORCE_COLOR=1`) e o de texto | alvos.sh `23a399a7…0eff7` → idêntico |
+| 2 | sem `NO_COLOR=1` no `seco()` de `alvos-infra.sh` | só o de texto (o comportamental não pega, como a ficha declarou) | alvos-infra.sh `2aa5a31a…c59c` → idêntico |
+| 3 | sem `NO_COLOR=1` no `task --dry` direto de `alvos-infra.sh` (linha do `for alvo in up down smoke`) | só o de texto | idêntico |
+| 4 | sem `NO_COLOR=1` no `task --dry test:filtro` direto de `alvos.sh` | só o de texto (o `grep -- -Dtest=` não ancora, a cor não o derruba) | idêntico |
+
+Nenhum mutante sobreviveu. Hash conferido após cada restauração; o `git status --short` final é igual ao inicial. Nenhum hook recusou.
+
+**Análise**
+- O pedido: `seco()` e cada `task --dry` direto ganham `NO_COLOR=1` (alvos.sh: 1 `seco` + 3 diretos; alvos-infra.sh: 1 `seco` + 1 direto), mais uma linha de cabeçalho em cada script. Nada além disso, e é o que «Como» prescreve. O diff fora de `tests/taskfile/*.sh` e da ficha é vazio.
+- O defeito era do script, não do `Taskfile.yml`: `CI=true task --dry check | cat -v` lista `[hooks:test]`, `[lint]`, `[test]` e `[db:check]`, com códigos de cor (`^[[32m`) no início das linhas. A análise automática que sugeriu mexer no `check` estava errada.
+- Ponto fraco declarado (o teste de texto exige `NO_COLOR=1` na mesma linha do `task --dry`): aceitável. Falha para o lado seguro, porque uma reformatação quebra o teste e não o esconde. Os mutantes 2, 3 e 4 só caem por ele, então ele é necessário. Fica sem cobertura um `task` chamado por outro caminho (variável, `bash -c`, `command task`); o raio da ficha não mostra nenhum hoje.
+- Cobertura do caminho comportamental: só o `alvos.sh` fica vermelho de verdade quando a cor volta. O `alvos-infra.sh` não, porque seus `grep` não ancoram o início da linha. Está declarado na ficha, e o teste de texto o guarda.
+
+**Veredito: CONFORME.** Causa proposta da origem: `E` na M-0001. Evidência: o `alvos.sh` nasceu na M-0001 com `grep -q "^task: \[$alvo\]"` e o `seco()` sem `NO_COLOR`. A expectativa assumiu saída sem cor e não previu `CI=true`. A M-0002 repetiu o padrão no `alvos-infra.sh`, de forma latente. O defeito só apareceu no CI (job `test` do PR #1, execução 50577170375), e o confronto da M-0002 já o tinha anotado na verificação manual 5. Não é `I`: o código de produção e o `Taskfile.yml` estão corretos. A confirmação da causa é do Arthur.
+
+### Causa confirmada pelo Arthur (2026-12-20)
+
+- **`E` na M-0001:** confirmada. O `alvos.sh` nasceu lendo a saída do `task --dry` sem prever `CI=true`; a M-0002 repetiu o padrão no `alvos-infra.sh`.
+
+## Commits
+
+- `ee23bf6` test(taskfile): a expectativa dos scripts sem cor no CI, vermelha
+- `0eb2dce` fix(taskfile): os scripts leem o task --dry sem cor, também no CI
+- Fechada em 2026-12-20, CONFORME. Varredura local de E2 e E3 com `CI=true` verde; o E1 no Actions se confere no PR #1 depois do push.
