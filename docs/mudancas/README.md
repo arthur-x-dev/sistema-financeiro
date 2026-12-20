@@ -24,7 +24,9 @@ Sempre liberados, mesmo com ficha em execução: `docs/mudancas/**`, `TODO.md` e
 ## O confronto
 
 `task confrontar -- <id>` é a metade mecânica: arquivo fora de `arquivos:` (causa `I`), teste declarado
-que não existe (`E`), artefato que não acompanhou (`R`). A metade semântica é do `qa-tester`, nunca de
+que não existe (`E`), artefato que não acompanhou (`R`). A janela vai de `expectativa_commit` ao `HEAD`,
+mais o não commitado; `--desde <sha>`/`inicio_commit:` abre a janela depois e `--ate <sha>`/`ultimo_commit:`
+fecha antes, quando os commits de outra ficha caem no meio. A metade semântica é do `qa-tester`, nunca de
 quem implementou: o diff faz o **O quê**, só ele, e os testes de `testes:` viraram verdes **sem terem
 sido alterados para passar**. Teste ajustado ao diff é exatamente o que o confronto existe para
 impedir, e o relatório mecânico não o pega (os arquivos de `testes:` ficam fora da checagem de escopo):

@@ -11,7 +11,10 @@ com o que a expectativa declarou:
 O que mudou = arquivos não commitados (working tree + índice) ∪ commits desde `expectativa_commit:`,
 quando o frontmatter o registra. Com `--ate <sha>` (ou `ultimo_commit:` no frontmatter), o que mudou é
 só `expectativa_commit..<sha>`, sem o não commitado: com duas fichas em sequência, a primeira deixa de
-acusar os arquivos da segunda (o achado do confronto da M-0045). Sai com 1 em DIVERGE. A metade SEMÂNTICA — "fez o que foi pedido, e
+acusar os arquivos da segunda (o achado do confronto da M-0045). Com `--desde <sha>` (ou `inicio_commit:`
+no frontmatter), a janela abre em `<sha>` em vez de `expectativa_commit`: quando a expectativa foi commitada antes
+dos commits de outra ficha, estes deixam de ser acusados (o achado do confronto da M-0002 do sistema-financeiro).
+Sai com 1 em DIVERGE. A metade SEMÂNTICA — "fez o que foi pedido, e
 só isso?" — é do `qa-tester`, que lê este relatório, roda a suíte e escreve o veredito na mudança.
 
 O limite, escrito (achado na ADR-0025): do artefato, ele confere QUE mudou, nunca ONDE. Uma linha
@@ -56,11 +59,14 @@ def mudados(root: str, desde: str, ate: str = "") -> set:
 def main() -> int:
     root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     args = sys.argv[1:]
-    ate_da_linha = ""
-    if "--ate" in args:
-        i = args.index("--ate")
-        ate_da_linha = args[i + 1] if i + 1 < len(args) else ""
-        args = args[:i] + args[i + 2 :]
+    opcoes = {}
+    for nome_opcao in ("--ate", "--desde"):
+        if nome_opcao in args:
+            i = args.index(nome_opcao)
+            opcoes[nome_opcao] = args[i + 1] if i + 1 < len(args) else ""
+            args = args[:i] + args[i + 2 :]
+    ate_da_linha = opcoes.get("--ate", "")
+    desde_da_linha = opcoes.get("--desde", "")
     alvo = args[0] if args else ""
     pasta = os.path.join(root, "docs", "mudancas")
     if not os.path.isdir(pasta):
@@ -78,7 +84,7 @@ def main() -> int:
             continue
         achou = True
         globs = lista(fm, "arquivos"); testes = lista(fm, "testes"); artefatos = lista(fm, "artefatos")
-        desde = campo(fm, "expectativa_commit")
+        desde = desde_da_linha or campo(fm, "inicio_commit") or campo(fm, "expectativa_commit")
         ate = ate_da_linha or campo(fm, "ultimo_commit")
         tocados = mudados(root, desde, ate)
         regexes = [glob_para_regex(g) for g in globs]

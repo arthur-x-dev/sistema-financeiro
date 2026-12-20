@@ -10,6 +10,9 @@ argument-hint: <id da mudança, ex.: M-0003>
    Se outra ficha já commitou depois desta, feche a janela no último commit dela:
    `task confrontar -- <id> --ate <sha>`, ou `ultimo_commit: <sha>` no frontmatter. Sem isso, o
    relatório mede até o `HEAD` e acusa os arquivos da ficha seguinte.
+   Se outra ficha commitou **entre** a expectativa desta e a implementação dela, abra a janela depois
+   desses commits: `task confrontar -- <id> --desde <sha>`, ou `inicio_commit: <sha>` no frontmatter.
+   Sem isso, o relatório mede desde `expectativa_commit` e acusa os arquivos da outra ficha.
 
 2. **Delegue ao `qa-tester`** — nunca a quem implementou — o confronto semântico, com o relatório
    colado, o bloco de `docs/references/subagent-checklist.md` e estas instruções. Ele roda a suíte:
