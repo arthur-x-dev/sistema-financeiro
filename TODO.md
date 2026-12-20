@@ -9,13 +9,20 @@
 - [x] **M-0003** (scripts do Taskfile sem cor no CI): fechada em 2026-12-20, CONFORME. Corrige o E1 do PR #1, que
   quebrou porque `CI=true` colore a saída do `task --dry` (causa `E` na M-0001, confirmada). A varredura local de
   E2 e E3 com `CI=true` passou inteira.
-- [ ] **Verificações manuais 5 e 6 da M-0002**, que exigem push: CI verde no PR da Fase 0 (E0 a E3), o noturno verde
-  por `workflow_dispatch` e, na primeira execução agendada sem commit novo na `main`, terminando sem rodar os jobs.
-- [ ] **Fase 1**: pedir ao `tech-lead` a decomposição em fichas, marcando quais são independentes (o Arthur decidiu
-  seguir em série na Fase 0 e reavaliar o paralelismo ali).
+- [x] **Verificações manuais 5 e 6 da M-0002**: PR #1 com CI verde (E0 a E3, execução 50578700178) e mergeado
+  (`4d280e4`); noturno verde por `workflow_dispatch` (50580326853, 2ª tentativa) e a execução agendada sem commit
+  novo (50620237558) pulou os jobs.
+- [x] **Decomposição da Fase 1** (`docs/fases/fase-1.md`): aprovada em 2026-12-20 com D1 a D13 como recomendadas.
+- [ ] **ADR-0003** (D12: como a SPA é servida), do `tech-lead`.
+- [ ] **M-0004** (fundação HTTP do kernel): primeira ficha da Fase 1, por `/expectativa`. Um PR por ficha (D13).
 
 ## Dívidas conhecidas
 
+- **O Maven Wrapper baixa o Maven em todo job do CI**: o `cache: maven` do `setup-java` guarda `~/.m2/repository`,
+  não `~/.m2/wrapper`. A 1ª tentativa do noturno (50580326853) falhou nesse download. Cachear `~/.m2/wrapper`.
+- **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
+  não publica nada; proposta: liberar por lista (`noturno.yml`) no `config.json`, como `fix(framework):` com teste.
+  Até lá, o disparo e o `gh run rerun` são do Arthur.
 - **`task api:export` sem `pipefail`** (observação do confronto da M-0001, causa `I`, baixa): `curl … | awk > api.yml`
   trunca o arquivo em silêncio se o `curl` falhar. O `OpenApiSnapshotIT` pega depois, mas o alvo devia falhar na hora.
 - **PIT de `shared.logging` com só 3 mutantes**: o limiar de 70% é frágil até o pacote crescer.
