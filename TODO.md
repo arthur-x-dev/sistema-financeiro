@@ -13,7 +13,7 @@
   (`4d280e4`); noturno verde por `workflow_dispatch` (50580326853, 2ª tentativa) e a execução agendada sem commit
   novo (50620237558) pulou os jobs.
 - [x] **Decomposição da Fase 1** (`docs/fases/fase-1.md`): aprovada em 2026-12-20 com D1 a D13 como recomendadas.
-- [ ] **ADR-0003** (D12: como a SPA é servida), do `tech-lead`.
+- [x] **ADR-0003** (D12: como a SPA é servida): aceito pelo Arthur em 2026-12-20 (PR #2).
 - [ ] **M-0004** (fundação HTTP do kernel): primeira ficha da Fase 1, por `/expectativa`. Um PR por ficha (D13).
 
 ## Dívidas conhecidas
