@@ -30,6 +30,13 @@
   de tentativa que falha (login recusado) exigir `REQUIRES_NEW`.
 - [x] **M-0006** (cadastro de usuário com consentimento): fechada CONFORME no 2º confronto em 2026-12-21; ajuste
   pós-confronto 502 → 503 do `provider-unavailable` no customizer do OpenAPI (causa `I`, decisão do Arthur).
+- [x] **M-0025** (gitleaks verde no PR #8): fechada CONFORME em 2026-12-21. A senha de exemplo do OpenAPI do
+  cadastro ganhou o prefixo `exemplo-`, e o `.gitleaksignore` cala só os dois achados do `eb2e7e0` (causa `M-0006 I`).
+  A ficha da expectativa citava o valor antigo e também disparou o gitleaks (causa `E`, corrigida por amend local).
+  O PR #8 entra por **merge commit** (decisão do gate), senão o `.gitleaksignore` perde o hash.
+- [ ] **M-0026** (causa `M-0025 R`, `fix(framework):`): o hook `check-secrets.py` libera linha com `password`/`senha`
+  pela palavra da chave, não pelo prefixo do valor; o `task check` não roda o `task secrets`; o `tests/secrets/gitleaks.sh`
+  não roda em lugar nenhum. Antes da M-0007.
 - [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. **Decisão D7 (TTLs)
   antes da expectativa.** Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
   P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes

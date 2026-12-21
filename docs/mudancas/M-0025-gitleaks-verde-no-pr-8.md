@@ -2,8 +2,9 @@
 id: M-0025
 titulo: Deixar o task secrets verde no PR #8, com exemplo de senha de prefixo liberado e .gitleaksignore dos dois achados do eb2e7e0
 origem: CI do PR #8 (execução 50805344855, job secrets, «leaks found: 2»); decisão do Arthur pela opção 1, nesta branch e no mesmo PR; causa M-0006 I e R
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 40b6681
+ultimo_commit: bea106e
 arquivos:
   - backend/src/main/java/com/fintrack/auth/api/CadastroController.java
   - docs/artifacts/api.yml
@@ -100,4 +101,45 @@ Ficha aprovada e as cinco perguntas decididas como recomendadas:
 - **O teste não executa o gitleaks**, então não prova que o `task secrets` fica verde; quem prova é o Pronto quando.
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Relatório mecânico** (`task confrontar -- M-0025`, desde `40b6681`): 3 arquivos no escopo, todos ✓ (`.gitleaksignore`,
+`CadastroController.java`, `docs/artifacts/api.yml`); resultado «CONFORME (mecânico)». `git diff 40b6681 -- backend/src/test tests`
+está vazio: nenhum teste foi tocado depois da expectativa.
+
+**Suíte** (rodada por quem confronta, na árvore sem mutante):
+- `task secrets`: «42 commits scanned», «no leaks found».
+- `task test`: 422 testes, 0 falhas (`SegredosDeExemploTest` 5/0).
+- `task lint`: verde (SpotBugs 0).
+- `task api:check`: «No breaking changes to report».
+- `task test:e2e`: 45 testes, 0 falhas (`CadastroE2E` 23/0), com o exemplo novo no contrato que o validador lê.
+
+**Mutantes** (um de cada vez; sha256 antes e depois conferido; `git status --short` final igual ao inicial):
+
+| # | Mutante | Quem matou |
+|---|---|---|
+| 1 | tirar a linha do `api.yml:23` do `.gitleaksignore` | `task secrets` («leaks found: 1») e `SegredosDeExemploTest.deve_guardar_so_as_duas_impressoes_digitais_do_eb2e7e0_quando_o_gitleaksignore_e_lido` |
+| 2 | terceira linha qualquer no `.gitleaksignore` | o mesmo teste das duas impressões digitais |
+| 3 | `EXEMPLO_PEDIDO` de volta a `uma-senha-longa-123` | `SegredosDeExemploTest.deve_ter_prefixo_liberado_em_todo_password_de_exemplo_quando_o_codigo_de_producao_e_lido` |
+| 4 | afrouxar a allowlist da `.gitleaks.toml` | **não aplicado**: o hook de escopo recusou (`.gitleaks.toml` fora de `arquivos:`). Recusa registrada, não contornada. |
+
+Nenhum mutante sobreviveu; o 4 ficou sem prova nesta rodada. Os três hashes voltaram ao original.
+
+**Análise.** O diff faz o pedido e só o pedido: uma troca de literal no controller, uma linha no `api.yml` gerado (nenhuma outra
+muda) e o `.gitleaksignore` com comentário e exatamente as duas impressões digitais do `eb2e7e0`. `.gitleaks.toml`, `Taskfile.yml`,
+`.claude/**` e testes sem diff, como em `fora_do_escopo`. As decisões do gate estão cumpridas (valor `exemplo-senha-longa-123`; só
+`password` coberto; M-0026 para o ajuste `R` e o `gitleaks.sh`). O «Buraco declarado» continua valendo: o `.gitleaksignore` depende do
+hash `eb2e7e0` (merge commit mantém; squash/rebase o tornam letra morta ou exigem refazer), e o teste não executa o gitleaks.
+Sobre o mutante 4: o teste lê a allowlist da `.gitleaks.toml` e a compara com o valor combinado (linhas 34-38 do teste), mas esta
+rodada não o exerceu; fica como dívida de prova, baixa, porque o arquivo está sem diff.
+
+**Incidente da expectativa (causa proposta `E`).** Depois da implementação, `task secrets` ainda dava «leaks found: 2»: os achados
+estavam no próprio commit da expectativa (`836fb2c`), nas linhas 37 e 49 desta ficha, que citavam o valor antigo no formato
+`"password": "..."`. A ficha criou o problema que descreve. Com autorização do Arthur, as duas linhas foram reescritas sem o literal e
+o commit local (nunca enviado) foi emendado; o hash virou `40b6681` e `expectativa_commit:` foi atualizado. `git diff 836fb2c 40b6681`
+mostra só essas duas linhas; testes e o resto da ficha não mudaram. Depois, `task secrets`: «no leaks found». Lição para a M-0026: o
+`task secrets` (ou o hook) deve rodar também sobre a ficha antes do commit da expectativa. Causa `E` é proposta; confirma o Arthur.
+
+**Veredito: CONFORME.** Causa do incidente: `E`, confirmada pelo Arthur em 2026-12-21. Evidência: `task secrets` limpo, `task test` 422/0, `task test:e2e` 45/0,
+`task lint` e `task api:check` verdes, mutantes 1 a 3 mortos com restauração verificada, `git diff 40b6681 -- backend/src/test tests` vazio.
+
+- Commits: `40b6681` (test(build), expectativa, emendada antes do envio) e `bea106e` (fix(users), implementação, `causa: M-0006 I`). `task check` verde (422/0) e `task secrets` limpo no fechamento. Fechada em 2026-12-21.
