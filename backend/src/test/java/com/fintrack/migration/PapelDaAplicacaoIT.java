@@ -188,21 +188,91 @@ class PapelDaAplicacaoIT {
 
     @Test
     void deve_rodar_o_script_de_novo_sem_erro_e_sem_perder_a_restricao_quando_o_volume_ja_existe() throws Exception {
-        // o initdb só roda em volume vazio: num volume antigo o script tem de poder ser aplicado à mão (e de novo) sem quebrar
+        // o initdb só roda em volume vazio: num volume antigo o script tem de poder ser aplicado à mão (e de novo) sem quebrar.
+        // Postgres PRÓPRIO: o script termina com um revoke em audit_log, e reaplicá-lo no singleton de DoisPapeis faria a
+        // restrição passar a vir do script, escondendo a V2 dos demais testes (a ordem dos métodos é aleatória).
+        java.nio.file.Path pasta = com.fintrack.testsupport.Repo.doRepositorio("docker/postgres");
         List<String> scripts;
-        try (var arquivos = java.nio.file.Files.list(com.fintrack.testsupport.Repo.doRepositorio("docker/postgres"))) {
+        try (var arquivos = java.nio.file.Files.list(pasta)) {
             scripts = arquivos.filter(java.nio.file.Files::isRegularFile).map(p -> p.getFileName().toString())
                     .filter(n -> n.endsWith(".sh")).sorted().toList();
         }
         assertThat(scripts).as("script .sh em docker/postgres").isNotEmpty();
-        for (String nome : scripts) {
-            var resultado = DoisPapeis.postgres().execInContainer("sh", "/docker-entrypoint-initdb.d/" + nome);
-            assertThat(resultado.getExitCode()).as("%s: %s%s", nome, resultado.getStdout(), resultado.getStderr()).isZero();
-        }
 
-        // então: o papel continua entrando com a mesma senha, com INSERT e sem UPDATE/DELETE
-        inserirComoAplicacao();
-        recusado("update audit_log set action = 'ADULTERADA'");
-        recusado("delete from audit_log");
+        try (var proprio = new org.testcontainers.postgresql.PostgreSQLContainer(com.fintrack.testsupport.Imagens.postgres())
+                .withEnv("POSTGRES_APP_PASSWORD", DoisPapeis.SENHA_DA_APLICACAO)
+                .withFileSystemBind(pasta.toAbsolutePath().toString(), "/docker-entrypoint-initdb.d",
+                        org.testcontainers.containers.BindMode.READ_ONLY)) {
+            proprio.start();
+            var dono = fonte(proprio, proprio.getUsername(), proprio.getPassword());
+            var app = fonte(proprio, DoisPapeis.PAPEL_DA_APLICACAO, DoisPapeis.SENHA_DA_APLICACAO);
+            org.flywaydb.core.Flyway.configure().dataSource(dono).locations("classpath:db/migration").cleanDisabled(true)
+                    .load().migrate();
+
+            for (String nome : scripts) {
+                var resultado = proprio.execInContainer("sh", "/docker-entrypoint-initdb.d/" + nome);
+                assertThat(resultado.getExitCode()).as("%s: %s%s", nome, resultado.getStdout(), resultado.getStderr())
+                        .isZero();
+            }
+
+            // então: o papel continua entrando com a mesma senha, com INSERT e sem UPDATE/DELETE
+            try (Connection c = app.getConnection(); Statement s = c.createStatement()) {
+                s.execute("insert into audit_log (action, entity_type, entity_id, occurred_at, details) "
+                        + "values ('TESTE_ACAO', 'teste', '" + UUID.randomUUID() + "', now(), '{}'::jsonb)");
+                for (String sql : List.of("update audit_log set action = 'ADULTERADA'", "delete from audit_log")) {
+                    assertThatThrownBy(() -> s.execute(sql)).as(sql).isInstanceOfSatisfying(SQLException.class,
+                            e -> assertThat(e.getSQLState()).as("SQLSTATE de: %s", sql).isEqualTo(PERMISSAO_NEGADA));
+                }
+            }
+        }
+    }
+
+    @Test
+    void deve_revogar_update_delete_e_truncate_pela_propria_v2_quando_o_papel_ja_os_recebeu_por_privilegio_padrao()
+            throws Exception {
+        // Postgres PRÓPRIO e SEM reaplicar o script: o revoke final do script esconderia a V2. O script só concede DML
+        // (sem TRUNCATE), então para provar o revoke da V2 o papel precisa ter recebido tudo ANTES de a tabela nascer.
+        java.nio.file.Path pasta = com.fintrack.testsupport.Repo.doRepositorio("docker/postgres");
+        try (var proprio = new org.testcontainers.postgresql.PostgreSQLContainer(com.fintrack.testsupport.Imagens.postgres())
+                .withEnv("POSTGRES_APP_PASSWORD", DoisPapeis.SENHA_DA_APLICACAO)
+                .withFileSystemBind(pasta.toAbsolutePath().toString(), "/docker-entrypoint-initdb.d",
+                        org.testcontainers.containers.BindMode.READ_ONLY)) {
+            proprio.start();
+            var dono = fonte(proprio, proprio.getUsername(), proprio.getPassword());
+            var app = fonte(proprio, DoisPapeis.PAPEL_DA_APLICACAO, DoisPapeis.SENHA_DA_APLICACAO);
+            try (Connection c = dono.getConnection(); Statement s = c.createStatement()) {
+                s.execute("alter default privileges in schema public grant all on tables to fintrack_app");
+            }
+            org.flywaydb.core.Flyway.configure().dataSource(dono).locations("classpath:db/migration").cleanDisabled(true)
+                    .load().migrate();
+
+            try (Connection c = dono.getConnection(); Statement s = c.createStatement()) {
+                for (String privilegio : List.of("UPDATE", "DELETE", "TRUNCATE")) {
+                    try (ResultSet rs = s.executeQuery("select has_table_privilege('fintrack_app', 'audit_log', '"
+                            + privilegio + "')")) {
+                        rs.next();
+                        assertThat(rs.getString(1)).as("%s em audit_log depois da V2", privilegio).isEqualTo("f");
+                    }
+                }
+            }
+            try (Connection c = app.getConnection(); Statement s = c.createStatement()) {
+                s.execute("insert into audit_log (action, entity_type, entity_id, occurred_at, details) "
+                        + "values ('TESTE_ACAO', 'teste', '" + UUID.randomUUID() + "', now(), '{}'::jsonb)");
+                for (String sql : List.of("update audit_log set action = 'ADULTERADA'", "delete from audit_log",
+                        "truncate table audit_log")) {
+                    assertThatThrownBy(() -> s.execute(sql)).as(sql).isInstanceOfSatisfying(SQLException.class,
+                            e -> assertThat(e.getSQLState()).as("SQLSTATE de: %s", sql).isEqualTo(PERMISSAO_NEGADA));
+                }
+            }
+        }
+    }
+
+    private static org.postgresql.ds.PGSimpleDataSource fonte(org.testcontainers.postgresql.PostgreSQLContainer pg,
+            String usuario, String senha) {
+        var f = new org.postgresql.ds.PGSimpleDataSource();
+        f.setUrl(pg.getJdbcUrl());
+        f.setUser(usuario);
+        f.setPassword(senha);
+        return f;
     }
 }
