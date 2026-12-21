@@ -1,0 +1,279 @@
+package com.fintrack.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.security.MatrizDeAutorizacao;
+import com.fintrack.security.MatrizDeAutorizacao.Linha;
+import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.testsupport.IntegrationTest;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.yaml.snakeyaml.Yaml;
+
+/**
+ * ADR-0002 B7 e ADR-0004 seção 4: o contrato é COMPLETO, não só igual ao snapshot ({@code OpenApiSnapshotIT} cobre isso).
+ * Toda operação tem exemplo de pedido, de sucesso e de cada erro; documenta os erros que a lógica dela produz (400 se tem
+ * corpo ou parâmetro, 401 se não é {@code PUBLICO} na matriz, 403 se é {@code ADMIN}, 404 se tem id na rota); e todo erro
+ * usa UM esquema só, em {@code application/problem+json}, com {@code type} por {@code pattern} e sem {@code enum} (código
+ * novo pela regra C5 não pode virar quebra no oasdiff). O teste varre o documento inteiro: rota nova da Fase 1 em
+ * diante é cobrada sem editar este arquivo. Lê o documento que a aplicação gera, o mesmo do snapshot.
+ */
+@IntegrationTest
+@Tag("contrato")
+class OpenApiCompletudeIT {
+
+    private static final String PADRAO_DO_TYPE = "^urn:fintrack:problem:[a-z]+(-[a-z]+)*$";
+    private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
+    private static final String CADASTRO = "/api/v1/auth/register";
+
+    @Value("${local.server.port}")
+    int porta;
+
+    private Map<String, Object> documento() throws IOException, InterruptedException {
+        HttpResponse<String> r = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + porta + "/v3/api-docs")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(r.statusCode()).isEqualTo(200);
+        return mapa(new Yaml().load(r.body()));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapa(Object o) {
+        assertThat(o).isInstanceOf(Map.class);
+        return (Map<String, Object>) o;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> lista(Object o) {
+        assertThat(o).isInstanceOf(List.class);
+        return (List<Object>) o;
+    }
+
+    /** Segue {@code $ref} para {@code components.schemas}. */
+    private static Map<String, Object> resolver(Map<String, Object> doc, Object no) {
+        Map<String, Object> m = mapa(no);
+        Object ref = m.get("$ref");
+        if (ref == null) {
+            return m;
+        }
+        String texto = String.valueOf(ref);
+        assertThat(texto).startsWith("#/components/schemas/");
+        return mapa(mapa(mapa(doc.get("components")).get("schemas")).get(texto.substring("#/components/schemas/".length())));
+    }
+
+    private record Operacao(String metodo, String caminho, Map<String, Object> corpo) {
+        Map<String, Object> respostas() {
+            return mapa(corpo.get("responses"));
+        }
+
+        @Override
+        public String toString() {
+            return metodo.toUpperCase(Locale.ROOT) + " " + caminho;
+        }
+    }
+
+    private static List<Operacao> operacoes(Map<String, Object> doc) {
+        List<Operacao> todas = new ArrayList<>();
+        Map<String, Object> paths = mapa(doc.get("paths"));
+        paths.forEach((caminho, item) -> mapa(item).forEach((metodo, op) -> {
+            if (METODOS.contains(metodo)) {
+                todas.add(new Operacao(metodo, caminho, mapa(op)));
+            }
+        }));
+        return todas;
+    }
+
+    private static List<Operacao> deProduto(Map<String, Object> doc) {
+        return operacoes(doc).stream().filter(o -> o.caminho().startsWith("/api/")).toList();
+    }
+
+    /** Os exemplos de uma mídia: {@code example} e/ou {@code examples.*.value}. */
+    private static List<Object> exemplos(Map<String, Object> midia) {
+        List<Object> achados = new ArrayList<>();
+        if (midia.containsKey("example")) {
+            achados.add(midia.get("example"));
+        }
+        if (midia.get("examples") instanceof Map<?, ?> nomeados) {
+            nomeados.values().forEach(e -> achados.add(mapa(e).get("value")));
+        }
+        return achados;
+    }
+
+    @Test
+    void deve_documentar_o_cadastro_como_post_com_as_respostas_da_logica_dele_e_so_elas() throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+
+        // então: 201 + 400 (corpo), 403 (cadastro fechado), 409 (e-mail repetido); 401 não (é PUBLICO); 404 não (sem id);
+        // 405, 406, 413, 415 e 5xx são do protocolo e não se repetem por operação (ADR-0004 seção 4)
+        Operacao cadastro = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals(CADASTRO) && o.metodo().equals("post")).findFirst()
+                .orElseThrow(() -> new AssertionError("POST " + CADASTRO + " não está no contrato"));
+        assertThat(cadastro.respostas().keySet()).contains("201", "400", "403", "409")
+                .doesNotContain("401", "404", "405", "406", "413", "415", "500", "default");
+        assertThat(mapa(mapa(doc.get("paths")).get(CADASTRO)).keySet()).containsExactly("post");
+    }
+
+    @Test
+    void deve_usar_um_unico_esquema_de_erro_em_problem_json_em_toda_resposta_de_erro_de_toda_operacao() throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+        Set<String> esquemas = new TreeSet<>();
+
+        // quando
+        List<Operacao> operacoes = deProduto(doc);
+        assertThat(operacoes).as("rotas de produto no contrato").isNotEmpty();
+        for (Operacao op : operacoes) {
+            op.respostas().forEach((status, resposta) -> {
+                if (status.matches("[45]\\d\\d")) {
+                    Map<String, Object> conteudo = mapa(mapa(resposta).get("content"));
+                    assertThat(conteudo.keySet()).as("%s %s", op, status).containsExactly("application/problem+json");
+                    Object ref = mapa(mapa(conteudo.get("application/problem+json")).get("schema")).get("$ref");
+                    assertThat(ref).as("%s %s usa o esquema do erro por referência", op, status).isNotNull();
+                    esquemas.add(String.valueOf(ref));
+                }
+            });
+        }
+
+        // então
+        assertThat(esquemas).as("o mesmo esquema de erro em todas as respostas ≥ 400").hasSize(1);
+    }
+
+    @Test
+    void deve_descrever_o_type_por_pattern_sem_enum_e_o_corpo_do_problem_detail_quando_o_esquema_de_erro_e_lido()
+            throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+        Operacao cadastro = deProduto(doc).stream().filter(o -> o.caminho().equals(CADASTRO)).findFirst().orElseThrow();
+        Object ref = mapa(mapa(mapa(mapa(cadastro.respostas().get("409")).get("content"))
+                .get("application/problem+json")).get("schema")).get("$ref");
+
+        // quando
+        Map<String, Object> esquema = resolver(doc, Map.of("$ref", ref));
+        Map<String, Object> propriedades = mapa(esquema.get("properties"));
+
+        // então: ADR-0004 seção 4 (pattern, nunca enum) e ADR-0001 seção 2 (os campos do ProblemDetail)
+        assertThat(propriedades.keySet()).contains("type", "title", "status", "detail", "instance", "correlationId",
+                "errors");
+        Map<String, Object> type = mapa(propriedades.get("type"));
+        assertThat(type.get("type")).isEqualTo("string");
+        assertThat(type.get("pattern")).isEqualTo(PADRAO_DO_TYPE);
+        assertThat(type).as("código novo pela regra C5 não pode virar quebra: nada de enum").doesNotContainKey("enum");
+        Map<String, Object> errors = mapa(propriedades.get("errors"));
+        assertThat(errors.get("type")).isEqualTo("array");
+        assertThat(mapa(mapa(resolver(doc, errors.get("items")).get("properties"))).keySet())
+                .containsExactlyInAnyOrder("field", "message");
+        assertThat(Pattern.compile(PADRAO_DO_TYPE).matcher("urn:fintrack:problem:request-rejected").matches()).isTrue();
+    }
+
+    @Test
+    void deve_trazer_exemplo_de_pedido_de_sucesso_e_de_cada_erro_em_toda_operacao_de_produto() throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+        assertThat(deProduto(doc)).as("rotas de produto no contrato (sem elas o laço abaixo passaria vazio)").isNotEmpty();
+
+        for (Operacao op : deProduto(doc)) {
+            // pedido
+            if (op.corpo().containsKey("requestBody")) {
+                Map<String, Object> corpo = mapa(op.corpo().get("requestBody"));
+                mapa(corpo.get("content")).forEach((tipo, midia) ->
+                        assertThat(exemplos(mapa(midia))).as("exemplo do pedido de %s (%s)", op, tipo).isNotEmpty());
+            }
+            // sucesso e erros
+            op.respostas().forEach((status, resposta) -> {
+                Map<String, Object> r = mapa(resposta);
+                if (!r.containsKey("content")) {
+                    return;
+                }
+                mapa(r.get("content")).forEach((tipo, midia) -> {
+                    List<Object> achados = exemplos(mapa(midia));
+                    assertThat(achados).as("exemplo da resposta %s de %s (%s)", status, op, tipo).isNotEmpty();
+                    if (status.matches("[45]\\d\\d")) {
+                        for (Object exemplo : achados) {
+                            Map<String, Object> problema = mapa(exemplo);
+                            assertThat(String.valueOf(problema.get("type"))).as("type do exemplo %s de %s", status, op)
+                                    .matches(PADRAO_DO_TYPE);
+                            assertThat(String.valueOf(problema.get("status"))).isEqualTo(status);
+                            if (String.valueOf(problema.get("type")).endsWith(":validation")) {
+                                assertThat(lista(problema.get("errors"))).as("exemplo de validation traz errors[]").isNotEmpty();
+                            }
+                        }
+                    }
+                });
+            });
+        }
+    }
+
+    @Test
+    void deve_documentar_so_os_erros_que_a_logica_de_cada_operacao_produz_quando_cruza_a_matriz() throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+        assertThat(deProduto(doc)).as("rotas de produto no contrato (sem elas o laço abaixo passaria vazio)").isNotEmpty();
+
+        for (Operacao op : deProduto(doc)) {
+            Linha linha = MatrizDeAutorizacao.LINHAS.stream()
+                    .filter(l -> l.metodo().equalsIgnoreCase(op.metodo()) && l.caminho().equals(op.caminho()))
+                    .findFirst().orElseThrow(() -> new AssertionError(op + " não tem linha na matriz de autorização"));
+            Set<String> status = op.respostas().keySet();
+            boolean temEntrada = op.corpo().containsKey("requestBody")
+                    || (op.corpo().get("parameters") instanceof List<?> p && !p.isEmpty());
+            if (temEntrada) {
+                assertThat(status).as("%s tem corpo ou parâmetro: 400 validation", op).contains("400");
+            }
+            if (linha.nivel() == Nivel.PUBLICO) {
+                assertThat(status).as("%s é pública: sem 401", op).doesNotContain("401");
+            } else {
+                assertThat(status).as("%s é protegida: 401", op).contains("401");
+            }
+            if (linha.nivel() == Nivel.ADMIN) {
+                assertThat(status).as("%s exige ADMIN: 403", op).contains("403");
+            }
+            if (op.caminho().contains("{")) {
+                assertThat(status).as("%s tem id na rota: 404", op).contains("404");
+            }
+            assertThat(status).as("%s: erro de protocolo não se repete por operação", op)
+                    .doesNotContain("405", "406", "415", "default");
+        }
+    }
+
+    @Test
+    void deve_descrever_o_pedido_e_a_resposta_do_cadastro_sem_segredo_e_com_os_limites_da_validacao() throws Exception {
+        // dado
+        Map<String, Object> doc = documento();
+        Operacao cadastro = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals(CADASTRO) && o.metodo().equals("post")).findFirst().orElseThrow();
+
+        // quando
+        Map<String, Object> pedido = resolver(doc, mapa(mapa(mapa(cadastro.corpo().get("requestBody")).get("content"))
+                .get("application/json")).get("schema"));
+        Map<String, Object> sucesso = resolver(doc, mapa(mapa(mapa(cadastro.respostas().get("201")).get("content"))
+                .get("application/json")).get("schema"));
+        Map<String, Object> pp = mapa(pedido.get("properties"));
+
+        // então: o pedido (limites iguais aos da validação em runtime)
+        assertThat(pp.keySet()).containsExactlyInAnyOrder("email", "password", "displayName", "consents");
+        assertThat(lista(pedido.get("required"))).containsExactlyInAnyOrder("email", "password", "displayName", "consents");
+        assertThat(mapa(pp.get("password"))).containsEntry("minLength", 12).containsEntry("maxLength", 128);
+        assertThat(mapa(pp.get("email"))).containsEntry("maxLength", 254).containsEntry("format", "email");
+        assertThat(mapa(pp.get("displayName"))).containsEntry("maxLength", 100);
+        assertThat(mapa(pp.get("consents")).get("type")).isEqualTo("array");
+
+        // e a resposta: id, e-mail, nome e papéis; nenhum campo de senha, hash ou token
+        assertThat(mapa(sucesso.get("properties")).keySet()).containsExactlyInAnyOrder("id", "email", "displayName",
+                "roles");
+        assertThat(cadastro.respostas().get("201")).isNotNull();
+    }
+}

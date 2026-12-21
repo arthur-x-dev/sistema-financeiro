@@ -75,13 +75,17 @@ class MatrizDeAutorizacaoTest {
     }
 
     @Test
-    void deve_conter_so_rotas_de_infraestrutura_e_sem_duplicata_quando_e_a_fase_0() {
-        // então
+    void deve_ter_linhas_sem_duplicata_e_so_o_cadastro_como_rota_de_produto_publica_quando_e_a_m_0006() {
+        // M-0006 (causa: o teste antigo, "só rotas de infraestrutura e nenhuma de /api/", era a regra da Fase 0 e passa a
+        // ser falsa por decisão: a matriz ganha a primeira rota de produto). Continua provando que não há linha repetida
+        // e que a única rota de /api/ que é pública é o cadastro; cada ficha seguinte acrescenta as suas linhas.
         List<String> chaves = MatrizDeAutorizacao.LINHAS.stream().map(l -> l.metodo() + " " + l.caminho()).toList();
         assertThat(new HashSet<>(chaves)).hasSameSizeAs(chaves);
-        assertThat(MatrizDeAutorizacao.LINHAS).allSatisfy(l -> {
-            assertThat(l.caminho()).doesNotStartWith("/api/");
-            assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO);
-        });
+        List<String> publicasDeProduto = MatrizDeAutorizacao.LINHAS.stream()
+                .filter(l -> l.caminho().startsWith("/api/") && l.nivel() == Nivel.PUBLICO)
+                .map(l -> l.metodo() + " " + l.caminho()).toList();
+        assertThat(publicasDeProduto).containsExactly("POST /api/v1/auth/register");
+        assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
+                .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }
 }

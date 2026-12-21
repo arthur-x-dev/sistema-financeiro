@@ -11,8 +11,9 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 /**
  * A matriz de autorização (ADR-0002 4.2): uma linha por (método, rota) com o nível exigido. Toda rota do
  * {@code RequestMappingHandlerMapping} PRECISA ter linha, e toda linha precisa ter rota. Na Fase 0 a matriz só
- * contém as rotas de infraestrutura que o springdoc registra; cada fase acrescenta as suas, junto com a fixture
- * do recurso de outro usuário (itens (c), (d) e (e) do ADR entram com o primeiro recurso, na Fase 1).
+ * contém as rotas de infraestrutura que o springdoc registra; cada ficha acrescenta as suas, junto com a fixture
+ * do recurso de outro usuário (itens (c), (d) e (e) do ADR entram com o primeiro recurso protegido, a partir da M-0007).
+ * A M-0006 trouxe a primeira rota de produto, o cadastro, que é PUBLICO.
  */
 public final class MatrizDeAutorizacao {
 
@@ -33,7 +34,9 @@ public final class MatrizDeAutorizacao {
             new Linha("GET", "/v3/api-docs", Nivel.PUBLICO),
             new Linha("GET", "/v3/api-docs.yaml", Nivel.PUBLICO),
             new Linha("GET", "/v3/api-docs/swagger-config", Nivel.PUBLICO),
-            new Linha("GET", "/swagger-ui.html", Nivel.PUBLICO));
+            new Linha("GET", "/swagger-ui.html", Nivel.PUBLICO),
+            // M-0006: a primeira rota de produto e a primeira PUBLICO de /api/v1 (cadastro, ADR-0001 seção 4)
+            new Linha("POST", "/api/v1/auth/register", Nivel.PUBLICO));
 
     /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

@@ -1,6 +1,7 @@
 package com.fintrack.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fintrack.testsupport.BancoDescartavel;
 import java.sql.Connection;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -143,5 +145,142 @@ class IndicesERestricoesIT {
         // a trilha sobrevive à exclusão do usuário (B16): nada em audit_log referencia users, nem o contrário
         assertThat(consulta("select conname from pg_constraint where contype = 'f' "
                 + "and 'public.audit_log'::regclass in (conrelid, confrelid)")).isEmpty();
+    }
+
+    // ---- M-0006: users e consents (V3) -------------------------------------------------------------------------
+
+    private static void executar(String sql) throws SQLException {
+        try (Connection c = banco.getConnection(); Statement st = c.createStatement()) {
+            st.execute(sql);
+        }
+    }
+
+    private static void recusado(String sql, String sqlState) {
+        assertThatThrownBy(() -> executar(sql)).as(sql).isInstanceOfSatisfying(SQLException.class,
+                e -> assertThat(e.getSQLState()).as("SQLSTATE de: %s", sql).isEqualTo(sqlState));
+    }
+
+    private static String usuario(UUID id, String email, String deletedAt) {
+        // todas as colunas obrigatórias explícitas: o teste não depende de DEFAULT que a migration escolheu
+        return "insert into users (id, email, password_hash, display_name, roles, status, locale, timezone, created_at, "
+                + "updated_at, version, deleted_at) values ('" + id + "', '" + email + "', 'test-hash', 'Teste', "
+                + "array['USER'], 'ACTIVE', 'pt-BR', 'America/Sao_Paulo', now(), now(), 0, " + deletedAt + ")";
+    }
+
+    private static String consentimento(UUID usuario, String finalidade) {
+        return "insert into consents (id, user_id, purpose, policy_version, granted_at, created_at, updated_at, version) "
+                + "values ('" + UUID.randomUUID() + "', '" + usuario + "', '" + finalidade + "', 'test-v1', now(), now(), "
+                + "now(), 0)";
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_users_e_criada() throws SQLException {
+        // ADR-0001 seção 3: o diagrama (sem totp_secret_enc, que é da v1.1) e as colunas comuns de «aud»+«sd»
+        assertThat(colunas("users", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("email", "USER-DEFINED NOT NULL"),
+                Map.entry("password_hash", "text NOT NULL"),
+                Map.entry("display_name", "text NOT NULL"),
+                Map.entry("roles", "ARRAY NOT NULL"),
+                Map.entry("status", "text NOT NULL"),
+                Map.entry("locale", "text NOT NULL"),
+                Map.entry("timezone", "text NOT NULL"),
+                Map.entry("email_verified_at", "timestamp with time zone NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("users")).containsExactly("id");
+        assertThat(consulta("select udt_name from information_schema.columns where table_schema = 'public' "
+                + "and table_name = 'users' and column_name in ('email', 'roles') order by column_name"))
+                .extracting(l -> l.get("udt_name")).containsExactly("citext", "_text");
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_consents_e_criada() throws SQLException {
+        // «aud» sem «sd»: tem created_at, updated_at, created_by e version, e não tem deleted_at
+        assertThat(colunas("consents", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("purpose", "text NOT NULL"),
+                Map.entry("policy_version", "text NOT NULL"),
+                Map.entry("granted_at", "timestamp with time zone NOT NULL"),
+                Map.entry("revoked_at", "timestamp with time zone NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL")));
+        assertThat(colunasDaChavePrimaria("consents")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_o_indice_unico_parcial_do_email_quando_users_e_criada() throws SQLException {
+        // ADR-0001 seção 3: UNIQUE (email) WHERE deleted_at IS NULL
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'users'"))
+                .extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).containsPattern("(?i)CREATE UNIQUE INDEX .* \\(email\\)")
+                        .containsPattern("(?i)WHERE \\(*deleted_at IS NULL\\)*"));
+    }
+
+    @Test
+    void deve_recusar_o_email_repetido_sem_olhar_a_caixa_e_aceitar_de_novo_depois_do_soft_delete() throws SQLException {
+        // dado
+        String email = "test-" + UUID.randomUUID() + "@exemplo.com";
+        UUID primeiro = UUID.randomUUID();
+        executar(usuario(primeiro, email, "null"));
+
+        // então: citext + índice único: outra caixa é o mesmo e-mail (23505)
+        recusado(usuario(UUID.randomUUID(), email.toUpperCase(java.util.Locale.ROOT), "null"), "23505");
+
+        // quando o dono do e-mail é apagado de forma logica, o e-mail volta a ser cadastrável, mais de uma vez
+        executar("update users set deleted_at = now() where id = '" + primeiro + "'");
+        executar(usuario(UUID.randomUUID(), email, "null"));
+        executar(usuario(UUID.randomUUID(), email, "now()"));
+        assertThat(consulta("select count(*) as n from users where email::text = '" + email + "'").get(0).get("n"))
+                .isEqualTo("3");
+    }
+
+    @Test
+    void deve_recusar_status_e_papeis_fora_do_adr_quando_users_recebe_a_linha() throws SQLException {
+        // ADR-0001 seção 3: status ACTIVE|LOCKED|PENDING_DELETION; roles só USER e ADMIN e pelo menos um
+        String base = usuario(UUID.randomUUID(), "test-" + UUID.randomUUID() + "@exemplo.com", "null");
+        recusado(base.replace("'ACTIVE'", "'ATIVO'"), "23514");
+        recusado(base.replace("array['USER']", "array['ROOT']"), "23514");
+        recusado(base.replace("array['USER']", "array['USER','ROOT']"), "23514");
+        recusado(base.replace("array['USER']", "'{}'::text[]"), "23514");
+        for (String status : List.of("ACTIVE", "LOCKED", "PENDING_DELETION")) {
+            executar(usuario(UUID.randomUUID(), "test-" + UUID.randomUUID() + "@exemplo.com", "null")
+                    .replace("'ACTIVE'", "'" + status + "'"));
+        }
+        executar(usuario(UUID.randomUUID(), "test-" + UUID.randomUUID() + "@exemplo.com", "null")
+                .replace("array['USER']", "array['USER','ADMIN']"));
+    }
+
+    @Test
+    void deve_recusar_finalidade_fora_do_adr_e_dono_inexistente_quando_consents_recebe_a_linha() throws SQLException {
+        // dado
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
+
+        // então: purpose TERMS|DATA_PROCESSING|BANK_SHARING (23514); user_id existente (23503)
+        recusado(consentimento(dono, "MARKETING"), "23514");
+        recusado(consentimento(UUID.randomUUID(), "TERMS"), "23503");
+        for (String finalidade : List.of("TERMS", "DATA_PROCESSING", "BANK_SHARING")) {
+            executar(consentimento(dono, finalidade));
+        }
+    }
+
+    @Test
+    void deve_ter_on_delete_restrict_e_nao_apagar_o_usuario_que_tem_consentimento_quando_consents_e_criada()
+            throws SQLException {
+        // ADR-0001 seção 3: todas as FKs são ON DELETE RESTRICT (a exclusão é soft delete)
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.consents'::regclass and confrelid = 'public.users'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r");
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
+        executar(consentimento(dono, "TERMS"));
+        recusado("delete from users where id = '" + dono + "'", "23503");
     }
 }

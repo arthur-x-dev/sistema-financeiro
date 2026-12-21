@@ -16,7 +16,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-/** ADR-0002 4.2: a matriz de autorização contra a aplicação de verdade (Fase 0: só infraestrutura). */
+/** ADR-0002 4.2: a matriz de autorização contra a aplicação de verdade (infraestrutura e, desde a M-0006, o cadastro). */
 @E2ETest
 @Tag("seguranca")
 class MatrizDeAutorizacaoE2E {
@@ -44,9 +44,37 @@ class MatrizDeAutorizacaoE2E {
         ApiClient semContrato = ApiClient.semContrato(api.porta());
         for (Linha linha : MatrizDeAutorizacao.LINHAS) {
             if (linha.nivel() == Nivel.PUBLICO) {
-                int status = semContrato.requisicao().request(linha.metodo(), linha.caminho()).statusCode();
-                assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isBetween(200, 399);
+                boolean deProduto = linha.caminho().startsWith("/api/");
+                var requisicao = semContrato.requisicao();
+                if (deProduto) {
+                    requisicao = requisicao.contentType("application/json").body("{}");
+                }
+                int status = requisicao.request(linha.metodo(), linha.caminho()).statusCode();
+                if (deProduto) {
+                    // M-0006: rota pública de produto com corpo vazio de propósito: chega à validação (400), nunca ao
+                    // 401/403 da segurança. O sucesso dela é provado em CadastroE2E.
+                    assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isEqualTo(400);
+                } else {
+                    assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isBetween(200, 399);
+                }
             }
+        }
+    }
+
+    @Test
+    void deve_negar_por_padrao_o_que_nao_esta_na_matriz_mesmo_dentro_de_auth_quando_nao_ha_token(ApiClient api) {
+        // quando: o público é por (método, rota) (ADR-0002 4.2 (a)), não por prefixo
+        ApiClient semContrato = ApiClient.semContrato(api.porta());
+        Response outroMetodo = semContrato.requisicao().get("/api/v1/auth/register");
+        Response outraRota = semContrato.requisicao().contentType("application/json").body("{}")
+                .post("/api/v1/auth/rota-que-nao-existe");
+        Response subRota = semContrato.requisicao().contentType("application/json").body("{}")
+                .post("/api/v1/auth/register/outra");
+
+        // então
+        for (Response r : List.of(outroMetodo, outraRota, subRota)) {
+            assertThat(r.statusCode()).isEqualTo(401);
+            assertThat(r.jsonPath().getString("type")).isEqualTo("urn:fintrack:problem:unauthenticated");
         }
     }
 

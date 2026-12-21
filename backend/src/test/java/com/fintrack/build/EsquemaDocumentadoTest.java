@@ -66,4 +66,42 @@ class EsquemaDocumentadoTest {
         // a restrição de privilégio é parte do contrato da tabela: quem lê o artefato precisa vê-la
         assertThat(String.valueOf(audit.get("descricao"))).contains("UPDATE").contains("DELETE");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_users_e_consents_com_colunas_indice_unico_parcial_e_referencia_quando_a_v3_existe() {
+        // M-0006: o artefato mostra o que o ADR-0001 seção 3 exige de users e consents
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKeys("users", "consents");
+
+        Map<String, Object> users = (Map<String, Object>) tabelas.get("users");
+        Map<String, Map<String, Object>> uc = (Map<String, Map<String, Object>>) users.get("colunas");
+        assertThat(uc.keySet()).containsExactlyInAnyOrder("id", "email", "password_hash", "display_name", "roles", "status",
+                "locale", "timezone", "email_verified_at", "created_at", "updated_at", "created_by", "version",
+                "deleted_at");
+        assertThat(uc.get("id")).containsEntry("tipo", "uuid").containsEntry("nulo", false);
+        assertThat(uc.get("email")).containsEntry("tipo", "citext").containsEntry("nulo", false);
+        assertThat(uc.get("password_hash")).containsEntry("tipo", "text").containsEntry("nulo", false);
+        assertThat(uc.get("roles")).containsEntry("tipo", "text[]").containsEntry("nulo", false);
+        assertThat(uc.get("email_verified_at")).containsEntry("nulo", true);
+        assertThat(uc.get("deleted_at")).containsEntry("nulo", true);
+        assertThat((List<String>) users.get("chave_primaria")).containsExactly("id");
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) users.get("indices");
+        assertThat(indices).anySatisfy(i -> {
+            assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[email]");
+            assertThat(i).containsEntry("unico", true);
+            assertThat(String.valueOf(i.get("parcial"))).isEqualToIgnoringCase("deleted_at IS NULL");
+        });
+
+        Map<String, Object> consents = (Map<String, Object>) tabelas.get("consents");
+        Map<String, Map<String, Object>> cc = (Map<String, Map<String, Object>>) consents.get("colunas");
+        assertThat(cc.keySet()).containsExactlyInAnyOrder("id", "user_id", "purpose", "policy_version", "granted_at",
+                "revoked_at", "created_at", "updated_at", "created_by", "version");
+        assertThat(cc.get("user_id")).containsEntry("tipo", "uuid").containsEntry("nulo", false)
+                .containsEntry("referencia", "users.id");
+        assertThat(cc.get("purpose")).containsEntry("tipo", "text").containsEntry("nulo", false);
+        assertThat(cc.get("policy_version")).containsEntry("nulo", false);
+        assertThat(cc.get("revoked_at")).containsEntry("nulo", true);
+        assertThat((List<String>) consents.get("chave_primaria")).containsExactly("id");
+    }
 }
