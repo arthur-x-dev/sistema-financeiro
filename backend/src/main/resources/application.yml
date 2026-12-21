@@ -46,6 +46,11 @@ spring:
     username: ${SPRING_MAIL_USERNAME:}
     password: ${SPRING_MAIL_PASSWORD:}
 
+# Descrições do OpenAPI vêm de chaves de messages*.properties (B20), também as dos esquemas.
+springdoc:
+  api-docs:
+    resolve-schema-properties: true
+
 # Actuator só na porta de gestão (a aplicação responde 404 para /actuator/**) e só o que foi decidido.
 management:
   server:
@@ -70,3 +75,10 @@ fintrack:
   # Trilha de auditoria (M-0005): chave do HMAC do IP, mínimo 32 caracteres, sem padrão (ausente ou curta derruba a partida).
   audit:
     ip-hmac-key: ${FINTRACK_AUDIT_IP_HMAC_KEY:}
+  # Cadastro (M-0006): OPEN deixa aberto; FIRST_USER_ONLY (padrão de prod) fecha depois do primeiro usuário, que vira ADMIN.
+  # Só os dois valores exatos: qualquer outro derruba a partida (um erro de digitação não pode abrir o cadastro).
+  signup:
+    mode: ${FINTRACK_SIGNUP_MODE:OPEN}
+  # Versão da política de termos e de tratamento de dados que cada consentimento grava; não pode ficar em branco.
+  consent:
+    policy-version: ${FINTRACK_CONSENT_POLICY_VERSION:v1}

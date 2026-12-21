@@ -12,8 +12,9 @@ acompanha a sua fonte **no mesmo commit**: mudou a rota, muda o `api.yml`; mudou
 | `api.yml` | controllers (OpenAPI gerado pelo springdoc, sem o campo `servers`) | `task api:export` | `OpenApiSnapshotIT` (`task test:it`, `task api:check`) |
 | `schema.yml` | `backend/src/main/resources/db/migration/V*.sql` | à mão, no mesmo commit da migration | `artifact-reminder.py` (avisa, não bloqueia) |
 
-Na Fase 0 o `api.yml` só tem o cabeçalho (`info`, sem rotas de produto) e o `schema.yml` só descreve a V1
-(`shedlock` e `outbox_events`).
+Desde a M-0006 o `api.yml` tem a primeira rota de produto (`POST /api/v1/auth/register`) e o esquema único de erro
+(`Problema`, em `application/problem+json`), e o `schema.yml` descreve até a V3 (`shedlock`, `outbox_events`,
+`audit_log`, `users` e `consents`).
 
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.

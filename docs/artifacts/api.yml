@@ -2,5 +2,201 @@ openapi: 3.1.0
 info:
   title: FinTrack API
   version: v1
-paths: {}
-components: {}
+paths:
+  /api/v1/auth/register:
+    post:
+      tags:
+      - cadastro-controller
+      summary: Cadastra um usuário com o consentimento de termos e de tratamento de
+        dados
+      operationId: cadastrar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CadastroRequest"
+            examples:
+              cadastro:
+                description: cadastro
+                value:
+                  email: ana@exemplo.com
+                  password: exemplo-senha-longa-123
+                  displayName: Ana
+                  consents:
+                  - TERMS
+                  - DATA_PROCESSING
+        required: true
+      responses:
+        "201":
+          description: Usuário cadastrado. Não cria sessão nem devolve token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CadastroResponse"
+              examples:
+                cadastrado:
+                  description: cadastrado
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    email: ana@exemplo.com
+                    displayName: Ana
+                    roles:
+                    - USER
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/auth/register
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "403":
+          description: Cadastro fechado (modo FIRST_USER_ONLY com usuário já criado).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                forbidden:
+                  value:
+                    type: urn:fintrack:problem:forbidden
+                    title: Acesso negado
+                    status: 403
+                    detail: Você não tem permissão para acessar este recurso.
+                    instance: /api/v1/auth/register
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: E-mail já cadastrado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/auth/register
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+components:
+  schemas:
+    CadastroRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: E-mail; guardado em minúsculas.
+          example: ana@exemplo.com
+          maxLength: 254
+          minLength: 1
+        password:
+          type: string
+          format: password
+          description: "Senha de 12 a 128 caracteres, sem regra de composição."
+          maxLength: 128
+          minLength: 12
+        displayName:
+          type: string
+          description: Nome de exibição.
+          example: Ana
+          maxLength: 100
+          minLength: 1
+        consents:
+          type: array
+          description: Consentimentos dados; precisa conter TERMS e DATA_PROCESSING.
+          items:
+            type: string
+            enum:
+            - TERMS
+            - DATA_PROCESSING
+          uniqueItems: true
+      required:
+      - consents
+      - displayName
+      - email
+      - password
+    CadastroResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          example: ana@exemplo.com
+        displayName:
+          type: string
+          example: Ana
+        roles:
+          type: array
+          description: "USER, e também ADMIN para o primeiro usuário quando o cadastro\
+            \ é FIRST_USER_ONLY."
+          items:
+            type: string
+      required:
+      - displayName
+      - email
+      - id
+      - roles
+    ErroDeCampo:
+      type: object
+      properties:
+        field:
+          type: string
+          description: Nome do campo do corpo.
+        message:
+          type: string
+          description: O que está errado com o campo.
+      required:
+      - field
+      - message
+    Problema:
+      type: object
+      description: Erro no formato Problem Details (RFC 9457) do FinTrack.
+      properties:
+        type:
+          type: string
+          description: "Código do erro, no formato urn:fintrack:problem:<codigo>."
+          pattern: "^urn:fintrack:problem:[a-z]+(-[a-z]+)*$"
+        title:
+          type: string
+          description: Resumo curto do erro.
+        status:
+          type: integer
+          format: int32
+          description: Status HTTP.
+        detail:
+          type: string
+          description: "Explicação do erro, em texto para pessoas."
+        instance:
+          type: string
+          description: Caminho da requisição que falhou.
+        correlationId:
+          type: string
+          description: "Código de correlação, o mesmo do cabeçalho X-Correlation-Id."
+        errors:
+          type: array
+          description: Erros por campo; só no código validation.
+          items:
+            $ref: "#/components/schemas/ErroDeCampo"
+      required:
+      - detail
+      - instance
+      - status
+      - title
+      - type

@@ -61,6 +61,16 @@ class ProblemasDeDominioWebTest {
     }
 
     @Test
+    void deve_responder_403_forbidden_quando_a_regra_de_negocio_proibe_e_nunca_revelar_o_motivo() throws Exception {
+        // M-0006: o cadastro fechado (D1) é uma proibição de regra, não de papel nem de credencial. O kernel a traduz em
+        // 403 mesmo para chamador anônimo (a exceção do Spring Security viraria 401); aqui, com usuário, o corpo é o
+        // do catálogo e nada além dele. O caso anônimo é provado em CadastroWebTest e em PrimeiroUsuarioAdminIT.
+        MvcResult r = mvc.perform(get(BASE + "/proibido"))
+                .andExpect(problema(403, "forbidden", BASE + "/proibido")).andReturn();
+        assertThat(r.getResponse().getHeader("Retry-After")).isNull();
+    }
+
+    @Test
     void deve_responder_429_rate_limited_com_retry_after_em_segundos_quando_o_limite_estoura() throws Exception {
         mvc.perform(get(BASE + "/limite/30"))
                 .andExpect(problema(429, "rate-limited", BASE + "/limite/30"))

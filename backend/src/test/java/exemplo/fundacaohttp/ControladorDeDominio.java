@@ -1,5 +1,6 @@
 package exemplo.fundacaohttp;
 
+import com.fintrack.shared.problem.AcessoProibidoException;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
@@ -22,6 +23,11 @@ public class ControladorDeDominio {
     @GetMapping("/itens/{id}")
     void naoEncontrado(@PathVariable UUID id) {
         throw new RecursoNaoEncontradoException();
+    }
+
+    @GetMapping("/proibido")
+    void proibido() {
+        throw new AcessoProibidoException();
     }
 
     @PostMapping("/conflito")

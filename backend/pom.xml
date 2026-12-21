@@ -123,6 +123,12 @@
       <artifactId>uuid-creator</artifactId>
       <version>${uuid-creator.version}</version>
     </dependency>
+    <!-- Argon2PasswordEncoder do Spring Security exige o BouncyCastle (ADR-0001 seção 1; M-0006) -->
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcprov-jdk18on</artifactId>
+      <version>1.84</version>
+    </dependency>
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
