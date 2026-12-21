@@ -2,6 +2,7 @@ package com.fintrack.shared;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fintrack.testsupport.ChavesDeTeste;
 import com.fintrack.testsupport.Containers;
 import com.fintrack.testsupport.TestClock;
 import java.time.Clock;
@@ -18,7 +19,8 @@ import org.springframework.test.context.ActiveProfiles;
  * único lugar que lê o relógio do sistema), em UTC. O fuso do runner é Asia/Kathmandu, então um
  * {@code Clock.systemDefaultZone()} aparece aqui.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"management.server.port=0"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"management.server.port=0",
+        ChavesDeTeste.PROPRIEDADE_AUDITORIA_IP_HMAC})
 @ActiveProfiles("dev")
 @Import(Containers.class)
 class ClockDeProducaoIT {

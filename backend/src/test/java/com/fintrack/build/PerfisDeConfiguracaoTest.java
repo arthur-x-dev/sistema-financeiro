@@ -135,4 +135,20 @@ class PerfisDeConfiguracaoTest {
         });
         assertThat(literais).as("chaves sensíveis com valor literal em %s", perfil).isEmpty();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "test", "prod"})
+    void deve_ler_a_chave_do_hmac_do_ip_so_da_variavel_de_ambiente_quando_o_perfil_configura_a_auditoria(String perfil)
+            throws IOException {
+        // M-0005: sem valor padrão (chave vazia derruba a partida) e nunca em literal
+        assertThat(efetiva(perfil)).containsEntry("fintrack.audit.ip-hmac-key", "${FINTRACK_AUDIT_IP_HMAC_KEY:}");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "test", "prod"})
+    void deve_deixar_o_flyway_sem_url_fixa_quando_o_perfil_usa_o_datasource_da_aplicacao(String perfil) throws IOException {
+        // D5: o dono do Flyway vem de SPRING_FLYWAY_URL/USER/PASSWORD no ambiente. Uma URL padrão no yml sobrescreveria a
+        // conexão que o Testcontainers injeta (@ServiceConnection) e mandaria todo *IT para localhost:5432.
+        assertThat(efetiva(perfil)).doesNotContainKey("spring.flyway.url");
+    }
 }

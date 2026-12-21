@@ -18,7 +18,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * ADR-0001 seção 3 e ADR-0002 4.5 item 2: uma asserção por linha da tabela de índices e restrições. Na Fase 0 as
- * únicas tabelas são {@code shedlock} e {@code outbox_events}; cada fase acrescenta as suas linhas aqui.
+ * únicas tabelas eram {@code shedlock} e {@code outbox_events}; cada ficha da Fase 1 acrescenta as suas linhas aqui
+ * (a M-0005 trouxe {@code audit_log}).
  */
 @Tag("migracao")
 class IndicesERestricoesIT {
@@ -97,5 +98,50 @@ class IndicesERestricoesIT {
         assertThat(colunas.keySet()).containsExactly("name", "lock_until", "locked_at", "locked_by");
         assertThat(colunas.values()).allSatisfy(tipo -> assertThat(tipo).endsWith("NOT NULL"));
         assertThat(colunasDaChavePrimaria("shedlock")).containsExactly("name");
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_audit_log_e_criada() throws SQLException {
+        // ADR-0001 seção 3: id bigint PK; actor_user_id uuid "sem FK: sobrevive à exclusão"; ip_hash bytea; details jsonb
+        // "mascarado". Anuláveis: ator (ação do sistema ou anônima), entidade (ex.: login que falha), correlação
+        // (job sem requisição) e ip_hash (job); o resto é obrigatório.
+        assertThat(colunas("audit_log", "")).containsExactly(
+                Map.entry("id", "bigint NOT NULL"),
+                Map.entry("actor_user_id", "uuid NULL"),
+                Map.entry("action", "text NOT NULL"),
+                Map.entry("entity_type", "text NOT NULL"),
+                Map.entry("entity_id", "uuid NULL"),
+                Map.entry("occurred_at", "timestamp with time zone NOT NULL"),
+                Map.entry("correlation_id", "text NULL"),
+                Map.entry("ip_hash", "bytea NULL"),
+                Map.entry("details", "jsonb NOT NULL"));
+        assertThat(colunasDaChavePrimaria("audit_log")).containsExactly("id");
+    }
+
+    @Test
+    void deve_gerar_o_id_sozinho_quando_a_linha_do_audit_log_nao_informa_o_id() throws SQLException {
+        try (Connection c = banco.getConnection(); Statement s = c.createStatement()) {
+            s.execute("insert into audit_log (action, entity_type, occurred_at, details) "
+                    + "values ('TESTE_A', 'teste', now(), '{}'::jsonb), ('TESTE_B', 'teste', now(), '{}'::jsonb)");
+        }
+        assertThat(consulta("select count(distinct id) as n from audit_log where entity_type = 'teste'").get(0).get("n"))
+                .isEqualTo("2");
+    }
+
+    @Test
+    void deve_ter_os_dois_indices_do_adr_quando_audit_log_e_criada() throws SQLException {
+        // ADR-0001 seção 3: (entity_type, entity_id) e (actor_user_id, occurred_at)
+        List<Map<String, String>> indices = consulta("select indexdef from pg_indexes "
+                + "where schemaname = 'public' and tablename = 'audit_log'");
+        assertThat(indices).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(entity_type, entity_id)"))
+                .anySatisfy(def -> assertThat(def).contains("(actor_user_id, occurred_at)"));
+    }
+
+    @Test
+    void deve_ficar_sem_chave_estrangeira_quando_audit_log_e_criada() throws SQLException {
+        // a trilha sobrevive à exclusão do usuário (B16): nada em audit_log referencia users, nem o contrário
+        assertThat(consulta("select conname from pg_constraint where contype = 'f' "
+                + "and 'public.audit_log'::regclass in (conrelid, confrelid)")).isEmpty();
     }
 }

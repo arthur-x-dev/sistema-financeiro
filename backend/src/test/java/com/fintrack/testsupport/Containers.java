@@ -1,5 +1,6 @@
 package com.fintrack.testsupport;
 
+import java.util.Map;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -34,6 +35,24 @@ public class Containers {
 
     public static RabbitMQContainer rabbitmq() {
         return RABBITMQ;
+    }
+
+    /**
+     * As conexões dos três contêineres como propriedades, para quem sobe uma aplicação FORA do cache do Spring Test
+     * sem registrar os contêineres como beans: fechar um contexto que os tem como bean os PARA, e eles são singletons da
+     * JVM (um teste que sobe e fecha a aplicação derrubaria o Postgres dos demais).
+     */
+    public static Map<String, Object> propriedadesDeConexao() {
+        return Map.ofEntries(
+                Map.entry("spring.datasource.url", POSTGRES.getJdbcUrl()),
+                Map.entry("spring.datasource.username", POSTGRES.getUsername()),
+                Map.entry("spring.datasource.password", POSTGRES.getPassword()),
+                Map.entry("spring.data.redis.host", REDIS.getHost()),
+                Map.entry("spring.data.redis.port", REDIS.getMappedPort(6379)),
+                Map.entry("spring.rabbitmq.host", RABBITMQ.getHost()),
+                Map.entry("spring.rabbitmq.port", RABBITMQ.getAmqpPort()),
+                Map.entry("spring.rabbitmq.username", RABBITMQ.getAdminUsername()),
+                Map.entry("spring.rabbitmq.password", RABBITMQ.getAdminPassword()));
     }
 
     @Bean
