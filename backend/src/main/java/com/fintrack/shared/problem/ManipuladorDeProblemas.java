@@ -83,6 +83,11 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         return resposta(HttpStatus.CONFLICT, "conflict", req);
     }
 
+    @ExceptionHandler(AcessoProibidoException.class)
+    ResponseEntity<Object> proibido(AcessoProibidoException ex, HttpServletRequest req) {
+        return resposta(HttpStatus.FORBIDDEN, "forbidden", req);
+    }
+
     @ExceptionHandler(LimiteExcedidoException.class)
     ResponseEntity<Object> limite(LimiteExcedidoException ex, HttpServletRequest req) {
         ProblemDetail problema = fabrica.criar(HttpStatus.TOO_MANY_REQUESTS, "rate-limited", req.getRequestURI(),

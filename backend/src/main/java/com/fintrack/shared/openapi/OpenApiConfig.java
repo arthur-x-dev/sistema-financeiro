@@ -1,16 +1,68 @@
 package com.fintrack.shared.openapi;
 
+import com.fintrack.shared.problem.FabricaDeProblemas;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.MediaType;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 
-/** Cabeçalho do contrato OpenAPI gerado pelo springdoc (snapshot em {@code docs/artifacts/api.yml}). */
+/**
+ * Cabeçalho do contrato OpenAPI gerado pelo springdoc (snapshot em {@code docs/artifacts/api.yml}) e os exemplos de
+ * erro: toda resposta {@code application/problem+json} ganha, se a rota não trouxe o seu, um exemplo montado pela
+ * mesma fábrica que monta o erro de verdade (os textos vêm do bundle, não de literais duplicados nos controllers).
+ */
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
+
+    static final String PROBLEMA = "application/problem+json";
+    private static final Locale LOCALE = Locale.forLanguageTag("pt-BR");
+    private static final Map<Integer, String> CODIGO_POR_STATUS = Map.of(
+            400, "validation", 401, "unauthenticated", 403, "forbidden", 404, "not-found", 409, "conflict",
+            429, "rate-limited", 503, "provider-unavailable");
 
     @Bean
     OpenAPI fintrackOpenApi() {
         return new OpenAPI().info(new Info().title("FinTrack API").version("v1"));
+    }
+
+    @Bean
+    OpenApiCustomizer exemplosDeErro(FabricaDeProblemas fabrica) {
+        return openApi -> {
+            if (openApi.getPaths() == null) {
+                return;
+            }
+            openApi.getPaths().forEach((caminho, item) -> item.readOperations().forEach(operacao -> {
+                if (operacao.getResponses() == null) {
+                    return;
+                }
+                operacao.getResponses().forEach((status, resposta) -> {
+                    MediaType midia = resposta.getContent() == null ? null : resposta.getContent().get(PROBLEMA);
+                    String codigo = status.matches("\\d{3}") ? CODIGO_POR_STATUS.get(Integer.valueOf(status)) : null;
+                    if (midia != null && codigo != null && midia.getExample() == null
+                            && (midia.getExamples() == null || midia.getExamples().isEmpty())) {
+                        midia.addExamples(codigo, new Example().value(exemplo(fabrica, status, codigo, caminho)));
+                    }
+                });
+            }));
+        };
+    }
+
+    private static Map<String, Object> exemplo(FabricaDeProblemas fabrica, String status, String codigo, String caminho) {
+        HttpStatus http = HttpStatus.valueOf(Integer.parseInt(status));
+        var problema = fabrica.criar(http, codigo, caminho, LOCALE);
+        problema.setProperty("correlationId", "7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b");
+        Map<String, Object> mapa = fabrica.comoMapa(problema);
+        if (codigo.equals("validation")) {
+            mapa.put("errors", List.of(Map.of("field", "email",
+                    "message", fabrica.texto("jakarta.validation.constraints.Email.message", LOCALE))));
+        }
+        return mapa;
     }
 }

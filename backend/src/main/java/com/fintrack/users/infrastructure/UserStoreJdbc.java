@@ -1,0 +1,72 @@
+package com.fintrack.users.infrastructure;
+
+import com.fintrack.shared.problem.ConflitoException;
+import com.fintrack.users.application.port.in.ConsentPurpose;
+import com.fintrack.users.application.port.out.NovoUsuario;
+import com.fintrack.users.application.port.out.UserStore;
+import com.github.f4b6a3.uuid.UuidCreator;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Persistência de {@code users} e {@code consents} por JDBC, na transação de quem chama. */
+class UserStoreJdbc implements UserStore {
+
+    /** Chave da trava de sessão do cadastro (um número fixo da aplicação). */
+    private static final long TRAVA_DO_CADASTRO = 7_006_001L;
+
+    private static final String INSERT_USUARIO = "insert into users (id, email, password_hash, display_name, roles, "
+            + "status, locale, timezone, email_verified_at, created_at, updated_at, created_by, version, deleted_at) "
+            + "values (?, ?, ?, ?, ?, 'ACTIVE', 'pt-BR', 'America/Sao_Paulo', null, ?, ?, null, 0, null)";
+
+    private static final String INSERT_CONSENTIMENTO = "insert into consents (id, user_id, purpose, policy_version, "
+            + "granted_at, revoked_at, created_at, updated_at, created_by, version) "
+            + "values (?, ?, ?, ?, ?, null, ?, ?, null, 0)";
+
+    private final JdbcTemplate jdbc;
+
+    UserStoreJdbc(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public void travarCadastro() {
+        jdbc.query("select pg_advisory_xact_lock(?)", ps -> ps.setLong(1, TRAVA_DO_CADASTRO), rs -> {
+            // só o efeito da trava interessa
+        });
+    }
+
+    @Override
+    public boolean existeAlgumUsuario() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists (select 1 from users)", Boolean.class));
+    }
+
+    @Override
+    public void inserir(NovoUsuario usuario) {
+        Timestamp criadoEm = Timestamp.from(usuario.criadoEm());
+        try {
+            jdbc.update(INSERT_USUARIO, ps -> {
+                ps.setObject(1, usuario.id());
+                ps.setString(2, usuario.email());
+                ps.setString(3, usuario.passwordHash());
+                ps.setString(4, usuario.displayName());
+                ps.setArray(5, ps.getConnection().createArrayOf("text", usuario.roles().toArray(String[]::new)));
+                ps.setTimestamp(6, criadoEm);
+                ps.setTimestamp(7, criadoEm);
+            });
+        } catch (DuplicateKeyException e) {
+            // a unicidade do e-mail é do índice; a causa fica fora do corpo da resposta
+            throw new ConflitoException();
+        }
+    }
+
+    @Override
+    public void inserirConsentimento(UUID usuario, ConsentPurpose finalidade, String versaoDaPolitica,
+            Instant concedidoEm) {
+        Timestamp quando = Timestamp.from(concedidoEm);
+        jdbc.update(INSERT_CONSENTIMENTO, UuidCreator.getTimeOrderedEpoch(concedidoEm), usuario, finalidade.name(),
+                versaoDaPolitica, quando, quando, quando);
+    }
+}

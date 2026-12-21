@@ -1,12 +1,14 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V2 (M-0005, 2026-12-20): V1 de infraestrutura e a trilha de auditoria; nenhuma tabela de domínio ainda.
-versao_do_esquema: 2
+# Estado: V3 (M-0006, 2026-12-20): V1 de infraestrutura, a trilha de auditoria (V2) e usuários e consentimentos (V3).
+versao_do_esquema: 3
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
   - versao: 2
     arquivo: V2__trilha_de_auditoria.sql
+  - versao: 3
+    arquivo: V3__usuarios_e_consentimentos.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -53,3 +55,51 @@ tabelas:
         colunas: [entity_type, entity_id]
       - nome: ix_audit_log_ator_quando
         colunas: [actor_user_id, occurred_at]
+  users:
+    descricao: >-
+      Usuários (ADR-0001 seção 3), com as colunas comuns de auditoria e de exclusão lógica. email é citext (extensão
+      citext, criada pela V3): único sem olhar a caixa, e só entre os não apagados, então quem foi apagado de forma
+      lógica libera o endereço. roles tem pelo menos um valor entre USER e ADMIN; status é ACTIVE, LOCKED ou
+      PENDING_DELETION. created_by nulo significa sistema ou integração. A aplicação (fintrack_app) tem SELECT, INSERT,
+      UPDATE e DELETE (privilégio padrão do esquema, sem GRANT na migration); TRUNCATE, ninguém.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      email: {tipo: citext, nulo: false}
+      password_hash: {tipo: text, nulo: false}
+      display_name: {tipo: text, nulo: false}
+      roles: {tipo: 'text[]', nulo: false}
+      status: {tipo: text, nulo: false}
+      locale: {tipo: text, nulo: false}
+      timezone: {tipo: text, nulo: false}
+      email_verified_at: {tipo: timestamptz, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_users_email_ativo
+        colunas: [email]
+        unico: true
+        parcial: deleted_at IS NULL
+  consents:
+    descricao: >-
+      Consentimentos de um usuário por finalidade (TERMS, DATA_PROCESSING, BANK_SHARING) e versão da política. A chave
+      estrangeira para users é ON DELETE RESTRICT (a exclusão é lógica). Sem exclusão lógica: revogar é preencher
+      revoked_at.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      purpose: {tipo: text, nulo: false}
+      policy_version: {tipo: text, nulo: false}
+      granted_at: {tipo: timestamptz, nulo: false}
+      revoked_at: {tipo: timestamptz, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_consents_user
+        colunas: [user_id]

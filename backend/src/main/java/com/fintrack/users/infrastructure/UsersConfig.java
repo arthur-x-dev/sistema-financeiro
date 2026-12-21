@@ -1,0 +1,80 @@
+package com.fintrack.users.infrastructure;
+
+import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.users.application.RegisterUserService;
+import com.fintrack.users.application.SignupMode;
+import com.fintrack.users.application.port.in.RegisterUser;
+import com.fintrack.users.application.port.out.PasswordHasher;
+import com.fintrack.users.application.port.out.UserStore;
+import java.time.Clock;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Fiação do módulo {@code users}. O modo do cadastro e a versão da política são lidos aqui e a partida FALHA se estiverem
+ * errados: um erro de digitação que caísse em «aberto» escancararia o cadastro em produção, e consentimento sem versão de
+ * política não prova nada. As mensagens citam a variável de ambiente (e são ASCII).
+ */
+@Configuration(proxyBeanMethods = false)
+class UsersConfig {
+
+    @Bean
+    PasswordHasher passwordHasher() {
+        return new Argon2PasswordHasher();
+    }
+
+    /** Fora do perfil {@code openapi} (sem banco): lá nada do que precisa de {@code JdbcTemplate}. */
+    @Configuration(proxyBeanMethods = false)
+    @Profile("!openapi")
+    static class ComBanco {
+
+        @Bean
+        UserStore userStore(JdbcTemplate jdbc) {
+            return new UserStoreJdbc(jdbc);
+        }
+
+        @Bean
+        RegisterUser registerUser(UserStore usuarios, PasswordHasher hasher, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager transacoes, ApplicationEventPublisher eventos,
+                @Value("${fintrack.signup.mode:}") String modo,
+                @Value("${fintrack.consent.policy-version:}") String versaoDaPolitica) {
+            return new RegisterUserService(usuarios, hasher, trilha, clock, new TransactionTemplate(transacoes), eventos,
+                    modoDoCadastro(modo), versaoDaPolitica(versaoDaPolitica));
+        }
+    }
+
+    /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
+    @Configuration(proxyBeanMethods = false)
+    @Profile("openapi")
+    static class SemBanco {
+
+        @Bean
+        RegisterUser registerUser() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+    }
+
+    static SignupMode modoDoCadastro(String valor) {
+        try {
+            return SignupMode.valueOf(valor);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                    "FINTRACK_SIGNUP_MODE invalido: use exatamente OPEN ou FIRST_USER_ONLY", e);
+        }
+    }
+
+    static String versaoDaPolitica(String valor) {
+        if (valor == null || valor.isBlank()) {
+            throw new IllegalStateException("FINTRACK_CONSENT_POLICY_VERSION nao pode ficar em branco");
+        }
+        return valor;
+    }
+}

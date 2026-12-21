@@ -4,3 +4,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+# O que vai ao ar fecha o cadastro sozinho depois do primeiro usuário (decisão D1 da M-0006).
+fintrack:
+  signup:
+    mode: ${FINTRACK_SIGNUP_MODE:FIRST_USER_ONLY}
