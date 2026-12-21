@@ -1,10 +1,12 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V1 (Fase 0), só infraestrutura; nenhuma tabela de domínio ainda.
-versao_do_esquema: 1
+# Estado: V2 (M-0005, 2026-12-20): V1 de infraestrutura e a trilha de auditoria; nenhuma tabela de domínio ainda.
+versao_do_esquema: 2
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
+  - versao: 2
+    arquivo: V2__trilha_de_auditoria.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -30,3 +32,24 @@ tabelas:
       - nome: ix_outbox_events_nao_publicados
         colunas: [occurred_at]
         parcial: published_at IS NULL
+  audit_log:
+    descricao: >-
+      Trilha de auditoria imutável (ADR-0001 seção 3). A aplicação conecta com o papel fintrack_app, que só tem INSERT e
+      SELECT aqui: sem UPDATE, DELETE nem TRUNCATE (decisão D5; o dono, que roda o Flyway, é quem altera o esquema).
+      Sem chave estrangeira: a trilha sobrevive à exclusão do usuário. ip_hash é HMAC-SHA256 do IP; details é mascarado.
+    colunas:
+      id: {tipo: bigint, nulo: false}
+      actor_user_id: {tipo: uuid, nulo: true}
+      action: {tipo: text, nulo: false}
+      entity_type: {tipo: text, nulo: false}
+      entity_id: {tipo: uuid, nulo: true}
+      occurred_at: {tipo: timestamptz, nulo: false}
+      correlation_id: {tipo: text, nulo: true}
+      ip_hash: {tipo: bytea, nulo: true}
+      details: {tipo: jsonb, nulo: false}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_audit_log_entidade
+        colunas: [entity_type, entity_id]
+      - nome: ix_audit_log_ator_quando
+        colunas: [actor_user_id, occurred_at]

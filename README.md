@@ -44,6 +44,13 @@ Credenciais e endereços vêm das variáveis de ambiente padrão do Spring (`SPR
 `SPRING_DATA_REDIS_*`, `SPRING_RABBITMQ_*`, `SPRING_MAIL_*`). Nenhum segredo mora no repositório. A aplicação
 escuta na porta 8080 e o Actuator (`health`, `prometheus`, `info`) só na porta de gestão (8081 por padrão).
 
+Dois papéis no Postgres (decisão D5): o dono (`POSTGRES_USER`/`POSTGRES_PASSWORD`) roda o Flyway
+(`SPRING_FLYWAY_URL`, `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD`, que o compose preenche e que o `task db:migrate`
+também lê) e a aplicação conecta como `fintrack_app` (`POSTGRES_APP_PASSWORD`), sem `UPDATE`, `DELETE` nem `TRUNCATE`
+em `audit_log`. O script de `docker/postgres/` cria o papel; o `task up` o aplica sozinho num volume antigo e gera as
+senhas que faltarem no `.env`. `FINTRACK_AUDIT_IP_HMAC_KEY` (mínimo 32 caracteres, sem valor padrão) é a chave do HMAC
+do IP da trilha: sem ela a aplicação não sobe.
+
 ## Compose, imagem, CI e scans
 
 | Comando | O que faz |

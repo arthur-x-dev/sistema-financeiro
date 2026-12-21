@@ -67,3 +67,6 @@ logging:
 fintrack:
   cors:
     allowed-origins: ${FINTRACK_CORS_ALLOWED_ORIGINS:}
+  # Trilha de auditoria (M-0005): chave do HMAC do IP, mínimo 32 caracteres, sem padrão (ausente ou curta derruba a partida).
+  audit:
+    ip-hmac-key: ${FINTRACK_AUDIT_IP_HMAC_KEY:}

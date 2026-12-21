@@ -164,11 +164,11 @@ tasks:
 
   # --- infraestrutura local, imagem e segurança (M-0002) ---------------------------------
   up:
-    desc: Sobe o compose inteiro e espera ficar saudável; gera o .env com valores aleatórios (sem imprimir) se ele não existir
+    desc: Sobe o compose inteiro e espera ficar saudável; gera/completa o .env com valores aleatórios (sem imprimir) e cria o papel da aplicação em volume antigo
     cmds:
       - |
+        sorteio() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32; }
         if [ ! -f .env ]; then
-          sorteio() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32; }
           {
             echo "POSTGRES_DB=fintrack"
             echo "POSTGRES_USER=fintrack"
@@ -181,6 +181,25 @@ tasks:
           } > .env
           chmod 600 .env
           echo ".env gerado com valores aleatórios (não versionado)"
+        fi
+        # acrescenta só o que falta (um .env antigo não tem as variáveis da M-0005); nunca regrava o que já existe
+        for nome in POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY; do
+          if ! grep -Eq "^${nome}=.+" .env; then
+            sed -i "/^${nome}=/d" .env
+            [ -z "$(tail -c1 .env)" ] || echo >> .env
+            echo "${nome}=$(sorteio)" >> .env
+            echo "${nome} acrescentada ao .env"
+          fi
+        done
+        chmod 600 .env
+      # o initdb.d só roda em volume vazio: sobe o postgres sozinho e, se o papel da aplicação não existe (volume antigo),
+      # aplica o script por exec. Só então sobe o resto (o app conecta com o papel). Nunca apaga volume.
+      - docker compose up -d --wait postgres
+      - |
+        existe="$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select 1 from pg_roles where rolname = '"'"'fintrack_app'"'"'"' | tr -d '[:space:]')"
+        if [ "$existe" != "1" ]; then
+          echo "papel fintrack_app ausente (volume antigo): aplicando docker/postgres"
+          docker compose exec -T postgres sh -c 'for f in /docker-entrypoint-initdb.d/*.sh; do sh "$f" || exit 1; done'
         fi
       - docker compose up -d --wait --build
 
