@@ -2,8 +2,9 @@
 id: M-0006
 titulo: Cadastrar usuário com consentimento de termos e de tratamento de dados (POST /api/v1/auth/register, V3 users e consents)
 origem: docs/fases/fase-1.md, seção «M-0006»; decisões D1, D2 e D3 aprovadas pelo Arthur em 2026-12-20; ADR-0001 (seções 1 a 4); ADR-0002 (4.2, 4.3, B7, B9); ADR-0004 seção 4
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: cc49e38
+ultimo_commit: eb2e7e0
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -40,6 +41,7 @@ testes:
   - backend/src/test/java/com/fintrack/shared/problem/ProblemasDeDominioWebTest.java
   - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacaoTest.java
   - backend/src/test/java/com/fintrack/testsupport/ProblemaHttpTest.java
+  - backend/src/test/java/com/fintrack/shared/openapi/ExemplosDeErroTest.java   # ajuste pós-confronto (502 → 503), decisão do Arthur em 2026-12-21
   - backend/src/test/java/com/fintrack/users/CadastroE2E.java
   - backend/src/test/java/com/fintrack/users/CadastroConcorrenteIT.java
   - backend/src/test/java/com/fintrack/users/PrimeiroUsuarioAdminIT.java
@@ -565,19 +567,134 @@ Ficha aprovada e as dez perguntas decididas como recomendadas:
   da implementação
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+_Preenchido pelo `qa-tester` (2026-12-21), depois do diff, com a implementação ainda não commitada na árvore de trabalho._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE** — se DIVERGE, a lista do que precisa mudar (no código ou na ficha)
-- **Causa** (uma por item da lista, com a EVIDÊNCIA; sem evidência, `?`):
-  - `E` expectativa — a ficha era ambígua/errada → cite a linha da ficha
-  - `I` implementação — o diff desviou do que a ficha dizia → cite o hunk do diff
-  - `R` regra/hook/skill — o erro era previsível e nada barrou → cite a regra/hook que deveria existir
-  - `D` decisão — dependia de escolha que ninguém tinha feito → cite a pergunta sem ADR
-  - `?` não sei — é resposta válida; forçar categoria é o que produz classificação inventada
-  _A causa é PROPOSTA pelo qa-tester e CONFIRMADA por pessoa na sessão de manutenção; o que é
-  mecânico já vem classificado pelo `task confrontar` (fora do escopo → I; teste declarado ausente → E;
-  artefato parado → R)._
-- Commits: `<hash>` …
+- `task confrontar -- M-0006`: **CONFORME (mecânico)**. Relatório colado do loop principal: `dentro do escopo: 32 arquivo(s)`, todos ✓
+  (`pom.xml`, `auth/api/*` (5), `SecurityConfig`, `shared/openapi/{OpenApiConfig,Problema}`,
+  `shared/problem/{AcessoProibidoException,ManipuladorDeProblemas}`, `users/**` (13), `application{,-prod}.yml`,
+  `V3__usuarios_e_consentimentos.sql`, `messages*.properties`, `docs/artifacts/{README.md,api.yml,schema.yml}`). Conferi por conta
+  própria: `git diff cc49e38 -- backend/src/test tests` vazio (0 linhas); `git diff cc49e38 -- .claude Taskfile.yml docker-compose.yml
+  .env.example` vazio.
+
+- **Suíte** (rodada por mim, na árvore de trabalho, antes dos mutantes):
+
+  | Alvo | Resultado |
+  |---|---|
+  | `task test` | **415 testes, 0 falhas**, 52 s (limite 90 s). Uma segunda rodada, no fim, logo depois de uma recompilação total causada pelos mutantes: 415/0 em **1 min 25 s** (ver «Margem do tempo» abaixo). |
+  | `task test:it` | **114 testes, 0 falhas**, 1 min 51 s |
+  | `task test:e2e` | **45 testes, 0 falhas**, 52 s |
+  | `task lint` | verde (Checkstyle 0 violações, SpotBugs 0 bugs) |
+  | `task api:check` | verde (`OpenApiSnapshotIT` 2/2; `oasdiff`: «No breaking changes to report») |
+  | `task db:check` | verde (só migrations novas em relação a `origin/main`) |
+  | `task cover` | verde, «All coverage checks have been met» (159 testes de unidade+IT+E2E mesclados; 45 classes) |
+  | `task mutation` | verde: **10 mutantes, 9 mortos (90%)**, limiar 70%; `com.fintrack.auth.api`. O sobrevivente: `ConsentimentosObrigatoriosValidator.isValid`, o `return true` do ramo `consentimentos == null` trocado por `false` (o `@NotNull` do campo já devolve o 400 no mesmo campo, então o ramo é redundante por desenho; não é buraco de regra) |
+
+  Os testes de `testes:` que estavam vermelhos (não compilavam) em `cc49e38` estão **todos verdes**: `CadastroWebTest` (44),
+  `Argon2PasswordHasherTest` (7), `ContratoDoCadastroTest`, `CadastroConfiguracaoTest`, `EsquemaDocumentadoTest`,
+  `ProblemasDeDominioWebTest`, `MatrizDeAutorizacaoTest`, os 8 `*IT` novos (`ConfiguracaoDeCadastroInvalidaIT` 8/8, `CadastroConcorrenteIT`
+  2/2, `PrimeiroUsuarioAdminIT` 4/4...) e `CadastroE2E` (23) e `MatrizDeAutorizacaoE2E`. Nenhum outro teste ficou vermelho (as `*IT` antigas
+  seguem verdes sem edição). **Nenhum teste foi alterado** desde `cc49e38`.
+
+- **Mutantes na implementação real** (licença «No confronto» do `qa-tester.md`; um de cada vez, só em arquivo de `arquivos:`; o teste
+  que devia matar rodou por `task test:filtro -- <Classe>`, que também roda `*IT`/`*E2E` por `-Dtest`; `sha256sum` conferido por
+  `sha256sum -c` contra a linha de base tirada antes do primeiro mutante: **igual depois de cada restauração**, com o incidente
+  declarado abaixo). Os de concorrência morreram em **2 rodadas**.
+
+  | # | Arquivo | Mutante | Resultado · quem matou |
+  |---|---|---|---|
+  | M5 | `RegisterUserService` | sem `travarCadastro()` (trava da corrida do primeiro `ADMIN`) | **morto** em 2 de 2 rodadas · `PrimeiroUsuarioAdminIT.deve_gerar_um_unico_admin...` («rodada 1: exatamente um 201») |
+  | M6 | `UserStoreJdbc` | `existeAlgumUsuario` só conta `deleted_at is null` | morto · `PrimeiroUsuarioAdminIT.deve_continuar_fechado_quando_o_unico_usuario_foi_apagado...` |
+  | M8 | `UserStoreJdbc` | `DuplicateKeyException` relançada (não vira 409) | **morto** em 2 de 2 rodadas · `CadastroConcorrenteIT.deve_aceitar_um_so_cadastro...` (19 vezes 500) |
+  | M14 | `RegisterUserService` | primeiro usuário só `ADMIN` | morto · `PrimeiroUsuarioAdminIT.deve_tornar_o_primeiro_cadastro_admin...` |
+  | M15 | `RegisterUserService` | primeiro vira `ADMIN` também em `OPEN` | morto · `CadastroAbertoEmBancoVazioIT` |
+  | M21 | `RegisterUserService` | `AccessDeniedException` do Spring no lugar da exceção do kernel | morto · `PrimeiroUsuarioAdminIT` (4 de 4, dá 401) |
+  | M3 | `RegisterUserService` | evento publicado dentro da transação (antes do commit) | morto · `CadastroE2E.deve_publicar_user_registered_uma_vez_e_so_depois_do_commit...` |
+  | M2 | `RegisterUserService` | `toLowerCase()` sem `Locale.ROOT` | morto · `CadastroE2E.deve_gravar_o_email_em_minusculas_sem_depender_do_locale...` |
+  | M4 | `RegisterUserService` | versão da política literal `"v1"` | morto · `CadastroE2E.deve_gravar_os_dois_consentimentos_com_a_versao_da_configuracao...` |
+  | M12 | `RegisterUserService` | nome no `details` da auditoria | morto · `CadastroE2E.deve_auditar_o_cadastro...` |
+  | M20 | `RegisterUserService` | `UUID.randomUUID()` no lugar do v7 | morto · `CadastroE2E.deve_responder_201...` («UUID v7») |
+  | extra A | `RegisterUserService` | só o primeiro consentimento é gravado | morto · `CadastroE2E.deve_gravar_os_dois_consentimentos...` |
+  | extra B | `RegisterUserService` | sem a linha da trilha de auditoria | morto · `CadastroE2E.deve_auditar_o_cadastro...` |
+  | M1 | `Argon2PasswordHasher` | iterações 2 → 1 | morto · `Argon2PasswordHasherTest.deve_gerar_argon2id_com_os_parametros_do_adr...` (PHC) |
+  | M7 | `CadastroController` | IP vindo de `X-Forwarded-For` | morto · `CadastroWebTest.deve_passar_ao_caso_de_uso_exatamente...` |
+  | M16 | `CadastroController` | 200 no lugar de 201 | morto · `CadastroWebTest` (12 falhas) |
+  | M31 | `CadastroController` | `ip` nulo | morto · `CadastroWebTest` (1) e `CadastroE2E.deve_auditar_o_cadastro...` (1) |
+  | M10 | `SecurityConfig` | `permitAll` em `/api/v1/auth/**` (qualquer método) | morto · `CadastroWebTest.deve_responder_401_unauthenticated_quando_um_get...` (veio 405) |
+  | M11 | `ConsentimentosObrigatoriosValidator` | `containsAll` → `!isEmpty()` | morto · `CadastroWebTest` (2 casos) |
+  | M17 | `CadastroRequest` | senha com mínimo 11 | morto · `CadastroWebTest` (limite 11/12) |
+  | cfg | `UsersConfig` | modo inválido cai em `OPEN` (não derruba a partida) | morto · `ConfiguracaoDeCadastroInvalidaIT` (4 de 8) |
+  | M9 | `V3` | índice único sem `WHERE deleted_at is null` | morto · `IndicesERestricoesIT` (2 casos) |
+  | M24 | `V3` | `ON DELETE CASCADE` | morto · `IndicesERestricoesIT.deve_ter_on_delete_restrict...` |
+  | M26 | `V3` | `email` como `text` | morto · `IndicesERestricoesIT` (2 casos) |
+  | M25 | `V3` | sem o `CHECK` de `status` | morto · `IndicesERestricoesIT.deve_recusar_status_e_papeis...` |
+  | grant | `V3` | `grant all on users to fintrack_app` (TRUNCATE) | morto · `CadastroComPapelRestritoIT` (2 casos: «sem grant na migration» e «TRUNCATE em users») |
+  | openapi | `OpenApiConfig` | customizer de exemplos de erro desligado | morto · `OpenApiCompletudeIT.deve_trazer_exemplo_de_pedido_de_sucesso_e_de_cada_erro...` e `OpenApiSnapshotIT` |
+  | 403 | `ManipuladorDeProblemas` | `AcessoProibidoException` mapeada para 401 | morto · `ProblemasDeDominioWebTest.deve_responder_403_forbidden...` |
+  | **M13** | `RegisterUserCommand` | `toString()` com a senha | **NÃO APLICADO: o hook `check-secrets.py` recusou o `Edit`** («segredo literal: return "RegisterUserCommand[password=" ...»). Registrei a recusa e não contornei. O caso fica sem prova de mordida nesta rodada; o teste que o cobre é `ContratoDoCadastroTest` (a ficha o registra como morto na cópia descartável). |
+
+  28 mutantes aplicados, **28 mortos**, 0 sobreviventes, 1 recusado por hook (M13). Não apliquei os demais da tabela da ficha
+  (M5b, que não existe nesta implementação porque há uma só conferência depois da trava; M12/M20 acima cobrem a auditoria e o UUID).
+
+  **Restauração.** `sha256sum` de 12 arquivos de produção tirado antes (10 em `users`/`auth`/`security`/`V3` e 2 em `shared`) e
+  conferido depois de cada restauração: todos iguais no fim. **Incidente declarado:** no mutante `grant`, o `Edit` inverso devolveu o
+  `V3` **sem o `\n` final** e o `sha256sum` não bateu. Parei os mutantes, repus o `\n` com outro `Edit` (o mesmo arquivo, o mesmo
+  texto), e o `sha256sum` voltou ao de antes; só então segui. Os quatro `Edit` do `V3` anteriores tinham restaurado exatos.
+  `git status --short` no fim é **idêntico** ao do início (diff vazio); nenhum mutante entrou em commit.
+
+- **O diff faz o O quê? Só isso?** Faz. Lido contra «O quê», «Como», «Contrato das classes», «Decisões do gate» (P1 a P10) e «Pronto quando»:
+  - Rota, corpo, regras de campo e ordem 400 → 403 → 409: conforme (`CadastroRequest`, `ConsentimentosObrigatoriosValidator`, `RegisterUserService.gravar`: trava e `exists` antes do Argon2, então o 403 vem antes do hash e antes do 409).
+  - Trava do primeiro `ADMIN`: `pg_advisory_xact_lock` só em `FIRST_USER_ONLY`; `USER`+`ADMIN`; toda linha de `users` conta (P1, P2, P3).
+  - 409 pela UK: `DuplicateKeyException` do `INSERT` vira `ConflitoException`, sem `SELECT` prévio, sem e-mail nem id no corpo (P9).
+  - `UserRegistered` publicado depois do `TransactionTemplate`; `Clock` lido uma vez por cadastro; `UUID` v7 do instante; `toLowerCase(Locale.ROOT)`.
+  - Auditoria na transação, `ip` = `getRemoteAddr()`, `details` só com `roles`; evento só com `userId` e `occurredAt`.
+  - `UsersConfig` derruba a partida com modo inválido ou versão em branco (mensagens ASCII que citam a variável); no perfil `openapi` o `RegisterUser` lança `UnsupportedOperationException`.
+  - Camadas: `users` não importa `auth` (grep vazio); o controller só fala com a porta `RegisterUser`.
+  - **Trechos restritos:** `pom.xml` só ganha `bcprov-jdk18on` 1.84 (6 linhas); `SecurityConfig` só ganha o import de `HttpMethod` e o `permitAll(POST, /api/v1/auth/register)`; `docs/artifacts/README.md` só no parágrafo «Estado» (5 linhas); a **V3 não tem `GRANT` nem `REVOKE`** (as duas linhas que o `grep` acha são a coluna `granted_at`); nenhum literal de segredo em `users`/`auth` (grep); `.claude/**`, `Taskfile.yml`, `docker-compose.yml` e `.env.example` não mudaram.
+  - **`resolve-schema-properties` e o customizer:** o `springdoc.api-docs.resolve-schema-properties: true` é o que faz as chaves `openapi.*` dos `@Schema(description=...)` virarem texto (B20); no `api.yml` só mudaram as descrições do que a ficha pediu. O customizer de `OpenApiConfig` só acrescenta exemplo a resposta `application/problem+json` que não trouxe o seu, montado pela `FabricaDeProblemas`; o desligar quebra `OpenApiCompletudeIT` e `OpenApiSnapshotIT` (mutante `openapi`). Efeito global em rotas futuras: toda resposta de erro documentada com o `Problema` ganha o exemplo sozinha (é o que o ADR-0004 §4 pede), e toda `description` com chave de bundle passa a ser resolvida.
+  - `artefatos:` (`api.yml`, `schema.yml`): ambos mudaram no mesmo diff (`versao_do_esquema: 3`, `users`, `consents`, a rota e o esquema `Problema` único com `pattern` e sem `enum`); `task api:check` e `EsquemaDocumentadoTest` verdes. `regras: [2, 5, 7]`: o `Taskfile` foi a única porta de comando (usei `task test:filtro` para a seleção, sem comando improvisado); nenhum teste alterado; sem segredo literal e sem sessão em storage.
+
+- **O que entrou a mais ou ficou de fora (não bloqueia):**
+  1. **Defeito latente em `OpenApiConfig.CODIGO_POR_STATUS`:** mapeia `502 → provider-unavailable`, e o catálogo (ADR-0001 §2, ADR-0004 linha 69) fixa `provider-unavailable` em **503**. Hoje nenhuma operação documenta esse erro, então nada acusa; no dia em que uma rota o documentar, o exemplo sai com `status: 502`. Nenhum teste o cobre (`OpenApiCompletudeIT` só varre as operações que existem).
+  2. **`RegisterUserService.register`:** se um ouvinte de `UserRegistered` lançar depois do commit, o cliente recebe 500 com o usuário já gravado. É consequência de P6 (evento em memória, sem outbox); não há consumidor hoje.
+  3. **Argon2 dentro da transação:** a conexão do pool e, em `FIRST_USER_ONLY`, a trava consultiva ficam presas durante o hash (~80 a 100 ms). Em `OPEN` com pool de 10 e rajada acima disso o cadastro enfileira; sem rate limit até a M-0010 (P8, já aceito).
+  4. **Estilo do `pom.xml`:** o BouncyCastle usa versão inline (`1.84`) enquanto as demais bibliotecas usam `<x.version>` em `<properties>`. Está dentro do que a ficha permite («SÓ a dependência»); só inconsistência de convenção.
+  5. **Margem do tempo de `task test`:** 52 s na rodada limpa, mas **1 min 25 s** quando a compilação é toda refeita logo antes (host com Docker e Maven carregando): o limite é 90 s (`Pronto quando`). A folga é de 5 s no pior caso medido. Não é culpa da implementação (o Argon2 de 19 MiB/t=2 é o da P5), mas o limite está mais perto do que o «45 a 55 s» da ficha sugeria.
+  6. **O que continua sem prova:** o buraco declarado da ficha segue valendo (smoke do cadastro na M-0007; rate limit na M-0010; `docs/security.md` na M-0017; `UserRegistered` em rollback; IDN e senha em bytes). M13 sem mutante aplicado (hook).
+
+- **Veredito atual: CONFORME** (rodada 2, ver «Reconfronto»; sem pendência). **Veredito da rodada 1: CONFORME** (com seis observações acima, nenhuma exige mudança para fechar a M-0006). Para o Arthur decidir, sem bloquear: (a) corrigir
+  `502 → 503` em `OpenApiConfig` na primeira ficha que tocar `shared/openapi/**` e pedir ao `qa-tester` um caso que a guarde; (b) olhar a folga de 90 s
+  do `task test`.
+- **Causa** (propostas; só as observações com consequência):
+  - Observação 1 (`502` no lugar de `503`): `I`, de baixo risco. Evidência: `OpenApiConfig.java`, `Map.of(..., 502, "provider-unavailable")` contra ADR-0004 linha 69 (`provider-unavailable | 503`). Parte `R`/`E`: nenhum teste da ficha a cobria porque nenhuma operação documenta o erro; a ficha não pediu o customizer, que foi escolha da implementação.
+  - Observação 5 (margem de tempo): `?`. Não sei se o 1 min 25 s é ruído do host; vale medir de novo antes de mexer em limite.
+  - M13 recusado: `R` esperado (o hook `check-secrets.py` barra a palavra `password=` entre aspas, até em mutante); não é defeito, só limita o que o confronto prova por mutação nesse caso.
+- Commits: `cc49e38` (test(users), expectativa), `41b6690` (test(openapi), ajuste pós-confronto 502 → 503, causa `I`) e `eb2e7e0` (feat(users), implementação). `task check` verde (417/0) no fechamento. Fechada em 2026-12-21.
+
+### Ajuste pós-confronto: 502 → 503 (decisão do Arthur, 2026-12-21)
+
+- **Casos novos** (`backend/src/test/java/com/fintrack/shared/openapi/ExemplosDeErroTest.java`, 2 testes de unidade, sem Docker; rodam o `OpenApiCustomizer` de `OpenApiConfig` sobre uma operação com resposta `application/problem+json` em todo status de 400 a 599 e um `FabricaDeProblemas` com o bundle real):
+  - `deve_dar_a_cada_status_do_adr_o_exemplo_com_o_codigo_e_o_status_do_catalogo...` · prova: os status 400, 401, 403, 404, 409, 429 e 503 ganham exemplo, com `type` e `status` do catálogo do ADR-0004 §2 · mata: status do ADR sem exemplo; status ligado ao código errado (o `502` no lugar do `503`).
+  - `deve_gerar_so_exemplo_cujo_codigo_e_status_batem_com_o_catalogo...` · prova: todo exemplo gerado, de qualquer status 4xx/5xx, traz um código que existe no catálogo e cujo status no catálogo é o do próprio exemplo · mata: **qualquer** entrada de `CODIGO_POR_STATUS` que divirja do ADR (status trocado, código inexistente), não só o 503.
+- **Vermelho medido** (`task test:filtro -- ExemplosDeErroTest`, antes da correção em produção): 2 testes, **2 falhas**, motivo certo:
+
+  ```
+  [status 4xx/5xx que ganharam exemplo]
+  Expecting KeySet:   [400, 401, 403, 404, 409, 429, 502]
+  to contain:         [400, 401, 429, 403, 404, 503, 409]
+  but could not find the following element(s): [503]
+
+  [status do código provider-unavailable no catálogo]
+  expected: 502   but was: 503
+  ```
+- **Causa proposta: `I`**, com parte `E`/`R`. `I`: `OpenApiConfig.java`, `Map.of(..., 502, "provider-unavailable")`, contra o ADR-0004 §2 (linha 69: `provider-unavailable | 503`) e o ADR-0001 §2. `E`: a ficha não pediu o customizer (escolha da implementação) e o `OpenApiCompletudeIT` só varre operações que existem, nenhuma documentava esse erro; por isso nenhum teste da expectativa o cobria. `R`: nada confrontava a tabela status → código do customizer com o catálogo; este teste passa a ser esse guarda.
+- Fica para o loop principal trocar `502` por `503` em `OpenApiConfig`; depois disso os dois casos devem ficar verdes.
+
+### Reconfronto (rodada 2, 2026-12-21)
+
+- **Mudança de produção desde a rodada 1:** só `OpenApiConfig.java:28`, `502` → `503` em `provider-unavailable`, conforme o ADR-0004 §2 (linha 69). `CODIGO_POR_STATUS` agora é `400 validation, 401 unauthenticated, 403 forbidden, 404 not-found, 409 conflict, 429 rate-limited, 503 provider-unavailable`: cada par bate com o catálogo. Único arquivo novo desde a rodada 1: `ExemplosDeErroTest.java` (teste). O `git status --short` só difere do da rodada 1 por esse diretório de teste.
+- **Suíte:** `task test` **417/0** (1 min 14 s); `task test:it` **114/0**; `task test:e2e` **45/0**. Lint e `api:check` foram medidos no loop principal (exit 0) e não repeti.
+- **Mutantes** (`sha256sum` de `OpenApiConfig.java` antes `b3af1ef562ae7cea…`, igual depois de cada restauração):
+  - `503` → `502`: **morto** · `ExemplosDeErroTest` 2 de 2 (`could not find [503]`, `expected: 502`).
+  - `409, "conflict"` → `409, "not-found"`: **morto** · `ExemplosDeErroTest` 2 de 2 (`expected: urn:fintrack:problem:conflict but was ...not-found`; `status do código not-found no catálogo expected: 409`).
+  - `git status --short` ao fim idêntico ao do início desta rodada; nenhum outro arquivo mudou; nenhum mutante em commit.
+- **Veredito: CONFORME** — a observação 1 está corrigida e guardada por teste que morde; as observações 2 a 6 da rodada 1 seguem como registradas (sem causa nova; a margem de tempo do `task test` ficou em 1 min 14 s nesta rodada).

@@ -28,8 +28,13 @@
 - [ ] **`task smoke` com os dois papéis** (item 4b da M-0005): só roda no CI; conferir no PR da `m-0005`.
 - [ ] **P3 da M-0005 na M-0007**: `registrar` participa da transação do chamador (REQUIRED); revisitar se a auditoria
   de tentativa que falha (login recusado) exigir `REQUIRES_NEW`.
-- [ ] **M-0006**: próxima ficha da Fase 1, por `/expectativa`. Ficha que mexer em privilégio do Postgres lê antes
-  `docs/references/privilegios-do-postgres-em-teste.md`.
+- [x] **M-0006** (cadastro de usuário com consentimento): fechada CONFORME no 2º confronto em 2026-12-21; ajuste
+  pós-confronto 502 → 503 do `provider-unavailable` no customizer do OpenAPI (causa `I`, decisão do Arthur).
+- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. **Decisão D7 (TTLs)
+  antes da expectativa.** Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
+  P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
+  `docs/references/privilegios-do-postgres-em-teste.md`; rota nova, exceção de domínio ou OpenAPI lê
+  `docs/references/armadilhas-de-rota-e-contrato.md`.
 
 ## Dívidas conhecidas
 
@@ -49,10 +54,19 @@
   ficha seguinte se outra área depender delas.
 - **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
   e no `PomGatesTest`; ficha de configuração própria.
-- **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração que o item acima.
+- **Cadastro sem rate limit no modo `OPEN`** (P8 da M-0006, risco aceito): até a M-0010. Em `prod` vale `FIRST_USER_ONLY`.
+- **`UserRegistered` em memória** (P6 da M-0006): ouvinte que falhe depois do commit devolve 500 com o usuário gravado;
+  sem outbox até alguém precisar.
+- **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
+- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Medir de novo na M-0007.
+- **BouncyCastle com versão inline no `pom.xml`** (M-0006), fora da convenção `<x.version>`.
+- **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
+- **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
   `SPRING_FLYWAY_*`: estão documentadas só no `README.md` e no `.env.example` (decisão da ficha, ver
   `docs/artifacts/README.md`).
+  A M-0006 somou `FINTRACK_SIGNUP_MODE` e `FINTRACK_CONSENT_POLICY_VERSION` (com padrão, não são segredo), hoje só
+  no `application*.yml`; o `README.md` não existe na seção dela (M-0017).
 - **PIT de `shared.logging` com só 3 mutantes**: o limiar de 70% é frágil até o pacote crescer.
 - **Gate PACKAGE do JaCoCo vazio até a Fase 1**: `auth`, `shared.money`, `transactions.domain` e `budgets.domain`
   ainda não existem; a grafia e o guarda do `PomGatesTest` já estão no lugar.
