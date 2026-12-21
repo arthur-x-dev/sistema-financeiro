@@ -20,7 +20,7 @@ paths:
                 description: cadastro
                 value:
                   email: ana@exemplo.com
-                  password: uma-senha-longa-123
+                  password: exemplo-senha-longa-123
                   displayName: Ana
                   consents:
                   - TERMS

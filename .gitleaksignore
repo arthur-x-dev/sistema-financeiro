@@ -1,0 +1,5 @@
+# Exemplo de documentação, não segredo: a senha fictícia do exemplo de pedido do OpenAPI do cadastro
+# (CadastroController.EXEMPLO_PEDIDO e o api.yml gerado dele) entrou sem prefixo liberado no commit eb2e7e0
+# da M-0006. O valor atual já usa o prefixo `exemplo-`; estas linhas só calam os achados do histórico (M-0025).
+eb2e7e0a1d5daea075fceab133776d8dfc3675f2:backend/src/main/java/com/fintrack/auth/api/CadastroController.java:generic-api-key:65
+eb2e7e0a1d5daea075fceab133776d8dfc3675f2:docs/artifacts/api.yml:generic-api-key:23

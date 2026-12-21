@@ -62,7 +62,7 @@ public class CadastroController {
     }
 
     private static final String EXEMPLO_PEDIDO = """
-            {"email": "ana@exemplo.com", "password": "uma-senha-longa-123", "displayName": "Ana",
+            {"email": "ana@exemplo.com", "password": "exemplo-senha-longa-123", "displayName": "Ana",
              "consents": ["TERMS", "DATA_PROCESSING"]}""";
 
     private static final String EXEMPLO_SUCESSO = """
