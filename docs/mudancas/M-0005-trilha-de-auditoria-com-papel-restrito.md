@@ -2,9 +2,11 @@
 id: M-0005
 titulo: Criar a trilha de auditoria (audit_log, V2) e a porta shared.audit, com a aplicação num papel do Postgres sem UPDATE/DELETE nela
 origem: ADR-0001 seção 3 (índices e restrições de audit_log) e seção 8 (risco LGPD); docs/fases/fase-1.md, seção «M-0005»; decisão D5 aprovada pelo Arthur (dois papéis, não trigger); ADR-0002 B15 e B16
-status: expectativa
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 3c2bf39
+inicio_commit: 9207758
+ultimo_commit: 02295ac
 arquivos:                      # globs do que a implementação PODE tocar; o hook recusa o resto
   - backend/src/main/resources/db/migration/V2__*.sql
   - backend/src/main/java/com/fintrack/shared/audit/**
@@ -295,11 +297,120 @@ Ficha aprovada e as seis perguntas decididas como recomendadas:
 - [ ] `.claude/hooks/config.json` com os três nomes da tabela de segredos (loop principal, `causa: M-0005 D`), com `task hooks:test`
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE**
-- **Causa:**
-- Commits:
+**`task confrontar -- M-0005`** (mecânico, 2026-12-20):
+
+```
+== M-0005-trilha-de-auditoria-com-papel-restrito.md (em-execucao) desde 9207758 ==
+  dentro do escopo: 15 arquivo(s)  (.env.example, README.md, Taskfile.yml, backend/pom.xml, 6 classes em shared/audit,
+  application.yml, V2__trilha_de_auditoria.sql, docker-compose.yml, docker/postgres/10-papel-da-aplicacao.sh, schema.yml)
+  → CONFORME (mecânico) — falta o veredito do qa-tester
+```
+
+**Suíte** (rodada pelo qa-tester, árvore de trabalho não commitada):
+
+| Alvo | Resultado |
+|---|---|
+| `task test` | 348 testes, 0 falhas (inclui `IpHmacTest`, `DoisPapeisNoComposeTest`, `EsquemaDocumentadoTest`, `PerfisDeConfiguracaoTest`, `ScriptsDeComposeTest`, `ScriptsNoAmbienteDeCiTest`) |
+| `task test:it` | 80 testes, 0 falhas (`PapelDaAplicacaoIT` 11, `TrilhaDeAuditoriaIT`, `DoisPapeisNoContextoIT` 4, `ChaveDoHmacAusenteIT`, 4 casos novos de `IndicesERestricoesIT`) |
+| `task test:e2e` | 21 testes, 0 falhas |
+| `task lint`, `task api:check`, `task db:check` | exit 0 |
+| `task smoke` | não rodado (compose completo; fica para o CI, como declarado em «Buraco declarado») |
+
+- `git diff 3c2bf39 -- backend/src/test tests` vazio: nenhum teste foi alterado nem apagado para passar.
+- Os testes de `testes:` estavam vermelhos (não compilavam) em `3c2bf39` e agora estão verdes; nenhum outro ficou vermelho.
+
+**Mutantes** (um de cada vez, `Edit` com caminho absoluto, `task test:it` completo; a ordem dos métodos é aleatória, semente = timestamp):
+
+| # | Arquivo | Mutante | Resultado | sha256 antes / depois da restauração |
+|---|---|---|---|---|
+| 1 | `V2__trilha_de_auditoria.sql` | `revoke ...` vira `null;` (sem REVOKE) | **morto**, só por `PapelDaAplicacaoIT.deve_recusar_update_...` (1 falha em 80); DELETE, TRUNCATE e catálogo passaram | `763dcd56...b734fe0` / igual |
+| 2 | `V2__trilha_de_auditoria.sql` | `revoke update, delete` (sem `truncate`) | **SOBREVIVEU**, 2 de 2 rodadas (sementes 261221002312 e outra), `exit 0`, 80/0 | `763dcd56...b734fe0` / igual |
+| 3 | `V2__trilha_de_auditoria.sql` | bloco `do $$ ... revoke ... $$` inteiro retirado | **morto**, só por `DoisPapeisNoContextoIT.deve_recusar_update_e_delete_...` (semente 261221002148); `PapelDaAplicacaoIT` passou inteiro | `763dcd56...b734fe0` / igual |
+| 4 | `docker/postgres/10-papel-da-aplicacao.sh` | `revoke` final vira `null;` (o stub visto no loop principal) | **morto** por `PapelDaAplicacaoIT.deve_rodar_o_script_de_novo_...`, `...deve_recusar_delete_...` e `DoisPapeisNoContextoIT.deve_recusar_update_e_delete_...` (3 falhas) | `c7648467...63d617` / igual |
+
+No fim, `git status --short` é igual ao do início e nenhum mutante entrou em commit. (Nos mutantes 1 a 3 a restauração foi por `cp` de cópia exata da V2 ou por `sed` inverso, e o sha256 foi conferido igual.)
+
+**Análise do achado dos mutantes 1 a 3.** O `deve_rodar_o_script_de_novo_sem_erro_...` reaplica o script no **mesmo** Postgres singleton (`DoisPapeis`), compartilhado por `PapelDaAplicacaoIT` e `DoisPapeisNoContextoIT`, e o script agora termina com `revoke update, delete, truncate on public.audit_log`. Depois que esse teste roda, o banco tem a restrição **vinda do script, não da V2**, e todo teste que roda depois dele não enxerga mais a V2. Como a ordem é aleatória (`MethodOrderer$Random`), a V2 só é provada pelos testes que caem antes da reaplicação: «sem REVOKE» e «REVOKE retirado» morreram porque algum teste caiu antes; «REVOKE sem TRUNCATE» sobreviveu porque só o teste de TRUNCATE e o de catálogo o veem, e nas duas rodadas vieram depois. A ficha prometia matar esse mutante («`REVOKE` sem `TRUNCATE`... mortos por `PapelDaAplicacaoIT` e `DoisPapeisNoContextoIT`»), medido numa implementação descartável sem o `revoke` final no script. Em produção a V2 é a única que revoga na ordem real (o `initdb.d` roda antes de a tabela existir), então uma regressão da V2 com TRUNCATE não seria pega de forma confiável.
+
+**O diff contra O quê / Como / Pronto quando:**
+- Faz o pedido: V2 com as colunas, os dois índices, sem FK e `revoke update, delete, truncate` guardado por `pg_roles`; script do papel idempotente (`create role` guardado, senha por `\getenv`, sem poder extra, `ALTER DEFAULT PRIVILEGES`); compose com a pasta montada, app em `fintrack_app`, Flyway no dono, tudo por `${...}`; `task up` completa o `.env` sem regravar, sobe o postgres sozinho, consulta `pg_roles`, aplica por `exec` só se ausente e nunca usa `down`/`-v`/`volume`; porta `TrilhaDeAuditoria` com só `registrar`, `EventoDeAuditoria`, `IpHmac` (HmacSHA256, chave UTF-8, mínimo 32).
+- `registrar`: `occurred_at` do `Clock` injetado, `correlation_id` do MDC, `ip_hash` só do HMAC (o IP em claro não vai a coluna, a `details` nem a log; nenhuma chamada de log no pacote), `@Transactional` REQUIRED, `IllegalArgumentException` antes de gravar. O bean `IpHmac` troca a falha por `IllegalStateException` citando `FINTRACK_AUDIT_IP_HMAC_KEY`; a config é `@Profile("!openapi")`.
+- Escopo: `pom.xml` só no bloco do `flyway-maven-plugin` (3 propriedades e o comentário); README só na seção «Configuração»; `application.yml` só ganha `fintrack.audit.ip-hmac-key: ${FINTRACK_AUDIT_IP_HMAC_KEY:}`; `spring.flyway.url` ausente; segredos só por `${...}`; `shared.audit` importa só `shared.web` (nenhum módulo de negócio).
+- `schema.yml` com a V2, `audit_log` completo e `versao_do_esquema: 2` (artefato presente). `regras: [2, 7]` atendidas (Taskfile único; segredo só por variável).
+- Mudança fora de `arquivos:` no diff: `.claude/hooks/config.json` (os três nomes da lista de segredos), prevista na ficha para o loop principal (`causa: M-0005 D`); conferir `task hooks:test` e o commit `fix(framework):`.
+- Fica de fora, como declarado: `task smoke` (item 4b), PIT em `shared.audit`, chamadores, concorrência.
+
+**Correção do stub feito no loop principal (registro).** Na primeira rodada de `task test:it`, `PapelDaAplicacaoIT` teve 2 falhas porque o bloco final do script `docker/postgres/10-papel-da-aplicacao.sh` era `null;` e reaplicar o script devolvia `UPDATE`/`DELETE` em `audit_log` (o `ALTER DEFAULT PRIVILEGES`/`GRANT ... ON ALL TABLES` do script regrava DML). O loop principal trocou por `revoke update, delete, truncate on public.audit_log from fintrack_app;`. **Causa proposta: `I`** (implementação incompleta, não erro da expectativa: o teste `deve_rodar_o_script_de_novo_...` já pedia exatamente isso). Evidência: o mutante 4 restaura o stub e é morto por 3 testes; com o `revoke` o `task test:it` fecha em 80/0. A correção está dentro de `arquivos:` (`docker/postgres/**`) e não toca teste.
+
+- **Veredito (rodada 1, 2026-12-20): DIVERGE** (superado pelo reconfronto da rodada 2, abaixo)
+
+**O que precisa mudar:**
+1. **Mutante «V2 com `REVOKE` sem `TRUNCATE`» sobrevive** (2 de 2 rodadas, 80/0). A suíte não prova a V2 sozinha: o teste de reaplicação do script contamina o Postgres singleton com a restrição do script, e a ordem aleatória decide se algum teste ainda enxerga a V2. Correção do lado do `qa-tester` (teste, fora do escopo da implementação): dar ao caso de reaplicação um Postgres próprio (ou recriar o estado) para não contaminar o singleton, e/ou provar a V2 em um teste que recria o banco com o script **sem** o `revoke` final (ou que reconcede DML antes) e roda a V2. Não exige mudar a implementação, que está correta.
+   - **Causa proposta: `E`** (erro da expectativa: lacuna de isolamento do teste; a ficha media o kill numa implementação descartável sem o `revoke` final no script, e a regra do script idempotente ensinou o contrário depois). Evidência: mutante 2 sobreviveu em duas sementes; mutantes 1 e 3 só morreram por teste que caiu antes do `deve_rodar_o_script_de_novo_...`.
+2. Sem divergência de implementação: `git diff 3c2bf39 -- backend/src/test tests` vazio, tudo dentro de `arquivos:`, nenhuma exigência de «Pronto quando» vermelha além do `task smoke` (CI) e do `task hooks:test`, ainda por conferir no loop principal.
+
+- **Causa (rodada 1):** `E` (item 1); o stub do script foi `I`, já corrigido.
+- Commits: nenhum (a implementação segue não commitada na branch `m-0005`).
+
+### Ajuste da expectativa (causa E, confirmada pelo Arthur em 2026-12-20)
+
+**O que mudou no teste** (só `backend/src/test/java/com/fintrack/migration/PapelDaAplicacaoIT.java`; nada em produção, nada em `DoisPapeis`):
+
+1. `deve_rodar_o_script_de_novo_sem_erro_...` passou a usar um **Postgres próprio** (Testcontainers, com a pasta `docker/postgres/` montada como o compose faz), em vez do singleton de `DoisPapeis`. Ele migra com o dono, reaplica o script e prova o mesmo de antes: exit 0, a mesma senha entra, INSERT sim, UPDATE e DELETE recusados com 42501. Motivo: o script termina com um `revoke` em `audit_log`; reaplicá-lo no singleton trocava a origem da restrição e escondia a V2 dos testes seguintes (ordem aleatória). Escolhi o contêiner próprio por ser a opção mais simples: não depende de ordem, não exige reconceder DML no singleton e não toca o apoio compartilhado.
+2. **Teste novo** `deve_revogar_update_delete_e_truncate_pela_propria_v2_quando_o_papel_ja_os_recebeu_por_privilegio_padrao`, também em Postgres próprio e **sem reaplicar o script**. Achado ao medir: o script só concede `select, insert, update, delete`, nunca `TRUNCATE`; logo, no singleton o `TRUNCATE` já nasce negado e o mutante «V2 sem `truncate`» é invisível a qualquer teste que parta do script (a rodada «sobreviveu» de antes não era só de ordem: nem na melhor ordem ele morreria). O teste faz o dono conceder `all` por privilégio padrão **antes** da V2 (o cenário que o `revoke` da V2 existe para cobrir: papel com mais do que DML), migra, e exige `has_table_privilege` falso para UPDATE, DELETE e TRUNCATE e 42501 para os três comandos, com INSERT ainda funcionando. A V2 passa a ser provada sozinha, independente da ordem e do `revoke` do script.
+
+**Mutantes** (um de cada vez, `Edit` com caminho absoluto, `task test:it` completo em 2 rodadas, sementes de timestamp; sha256 conferido após cada restauração):
+
+| # | Arquivo | Mutante | Resultado (2 de 2 rodadas) | sha256 depois |
+|---|---|---|---|---|
+| 1 | `V2__trilha_de_auditoria.sql` | `revoke ...` vira `null;` | **morto** (sementes 261221003303 e 261221003342), 4 falhas: `PapelDaAplicacaoIT.deve_recusar_update_...`, `...deve_recusar_delete_...`, `...deve_negar_update_delete_e_truncate_...` (catálogo) e `DoisPapeisNoContextoIT.deve_recusar_update_e_delete_...`. Medido com o teste novo ainda ausente; o teste novo também morre neste mutante (ver 3) | igual a `763dcd56...b734fe0` |
+| 2 | `V2__trilha_de_auditoria.sql` | `revoke update, delete` (sem `truncate`) | **morto** (sementes 261221003718 e 261221003804) por `PapelDaAplicacaoIT.deve_revogar_..._pela_propria_v2_...`, 1 falha em 81. Antes do teste novo: sobreviveu também em 2 rodadas (80/0, sementes 261221003432 e 261221003523), medido de novo nesta rodada | igual |
+| 3 | `V2__trilha_de_auditoria.sql` | bloco `do $$ ... revoke ... $$` retirado | **morto** (sementes 261221003857 e 261221003942), 5 falhas, entre elas o teste novo, o de UPDATE, o de DELETE, o de catálogo e `DoisPapeisNoContextoIT` | igual |
+| 4 | `docker/postgres/10-papel-da-aplicacao.sh` | `revoke` final vira `null;` | **morto** (sementes 261221004035 e 261221004122) por `PapelDaAplicacaoIT.deve_rodar_o_script_de_novo_...`, 1 falha em 81 | igual a `c7648467...63d617` |
+
+Os mutantes 1 e 3 já não dependem de sorte de ordem: o teste novo os mata em qualquer ordem, em Postgres que ninguém mais toca. O mutante 4 deixou de ser morto também por `...deve_recusar_delete_...` e por `DoisPapeisNoContextoIT`, o que é esperado: o singleton não é mais reaplicado, então só o teste de reaplicação (agora dono do `revoke` do script) o vê.
+
+**Suíte** (árvore não commitada): `task test` 348 testes, 0 falhas; `task test:it` 81 testes, 0 falhas (`PapelDaAplicacaoIT` 12); `task lint` exit 0. `task test:e2e` não foi rodado nesta rodada (nada do e2e mudou).
+
+**Sem veredito novo e `status:` inalterado (`confrontada`):** o reconfronto é a próxima rodada de `/confrontar`. `git status --short` no fim: os mesmos arquivos do início, mais `PapelDaAplicacaoIT.java`; nenhum mutante restou.
+
+### Reconfronto (rodada 2, 2026-12-20)
+
+**`task confrontar -- M-0005`** (mecânico):
+
+```
+== M-0005-trilha-de-auditoria-com-papel-restrito.md (confrontada) desde 9207758 ==
+  dentro do escopo: 15 arquivo(s)   (os mesmos 15 da rodada 1, todos ✓)
+  → CONFORME (mecânico) — falta o veredito do qa-tester
+```
+
+**Suíte** (árvore não commitada):
+
+| Alvo | Resultado |
+|---|---|
+| `task test` | 348 testes, 0 falhas |
+| `task test:it` | 81 testes, 0 falhas (`PapelDaAplicacaoIT` 12) |
+| `task test:e2e` | 21 testes, 0 falhas |
+| `task lint`, `task api:check`, `task db:check` | exit 0 |
+| `task smoke` | não rodado (compose completo; fica para o CI, como declarado em «Buraco declarado») |
+
+**Diff dos testes contra a expectativa** (`git diff 3c2bf39 -- backend/src/test tests`): só `PapelDaAplicacaoIT.java`, o ajuste de causa `E` autorizado. Não enfraquece nada:
+- `deve_rodar_o_script_de_novo_...` mantém todas as afirmações de antes (script `.sh` existe, exit 0 de cada script, a mesma senha entra, INSERT funciona, UPDATE e DELETE recusados com 42501) e agora roda num Postgres próprio, com o Flyway do dono e a pasta montada como no compose. O estado inicial é mais fiel (volume com V2 migrada, script reaplicado), não mais fraco. Perdeu-se só o uso do singleton, que era a causa da contaminação.
+- O teste novo `deve_revogar_update_delete_e_truncate_pela_propria_v2_...` acrescenta prova (V2 sozinha, com o papel já tendo `ALL` por privilégio padrão; `has_table_privilege` falso para UPDATE, DELETE e TRUNCATE; 42501 para os três comandos; INSERT segue).
+- Os outros 10 casos e as demais classes não mudaram (nenhuma outra linha no diff). Nenhum teste apagado, nenhuma asserção afrouxada.
+
+**Mutantes** (um de cada vez, `Edit` com caminho absoluto, `task test:it` completo, 2 rodadas com sementes diferentes; produção restaurada pelo `Edit` inverso):
+
+| # | Arquivo | Mutante | Resultado | sha256 depois |
+|---|---|---|---|---|
+| 2 | `V2__trilha_de_auditoria.sql` | `revoke update, delete` (sem `truncate`) | **morto** em 2 de 2 (sementes 261221004826 e 261221004915), 1 falha em 81: `PapelDaAplicacaoIT.deve_revogar_..._pela_propria_v2_...:254` («TRUNCATE em audit_log depois da V2») | `763dcd56...b734fe0` (igual) |
+| 4 | `docker/postgres/10-papel-da-aplicacao.sh` | `revoke` final vira `null;` | **morto** em 2 de 2 (sementes 261221005010 e 261221005054), 1 falha em 81: `PapelDaAplicacaoIT.deve_rodar_o_script_de_novo_...:223` | `c7648467...63d617` (igual) |
+
+Os mutantes 1 e 3 não foram refeitos: a rodada de ajuste já os mediu com o teste novo (mortos em 2 de 2), e o teste novo não depende de ordem. No fim, `git status --short` é o mesmo do início (nenhum mutante restou, nenhum entrou em commit).
+
+**Análise contra O quê / Como / Pronto quando.** Nada mudou em produção desde a rodada 1 (sha256 da V2 e do script idênticos aos medidos lá). O diff continua dentro de `arquivos:` (15 arquivos), o contrato da porta, a V2, o script, o compose, o `task up` e o `schema.yml` seguem como na análise da rodada 1. A lacuna da rodada 1 (mutante «V2 sem `truncate`» sobrevivente, V2 escondida pelo `revoke` do script) está fechada: a V2 e o script agora são provados cada um por teste próprio, em Postgres isolado. Itens de «Pronto quando» ainda abertos, fora do que este confronto mede: `task smoke` no CI (item 4b) e `task hooks:test` / commit `fix(framework):` do `config.json` no loop principal. Continuam declarados e sem cobertura: `smoke.sh` 4b não executado, PIT em `shared.audit`, chamadores, concorrência.
+
+- **Veredito (rodada 2, 2026-12-20): CONFORME**
+- **Causa:** não se aplica (a divergência `E` da rodada 1 foi corrigida pelo ajuste da expectativa; o stub `I` já estava corrigido).
+- Commits: `bb63eb0` (test(audit), ajuste da expectativa, causa `E`) e `02295ac` (feat(audit), implementação). `task hooks:test` 13/0 e `task check` verde no fechamento; o `fix(framework):` do `config.json` é `9207758`. Fechada em 2026-12-20.

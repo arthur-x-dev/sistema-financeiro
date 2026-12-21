@@ -22,7 +22,14 @@
 - [ ] **`/error` fora do catálogo** (medição da M-0024, P3 do ADR-0004): erro do conector do Tomcat sai em HTML e o
   firewall do Spring Security em JSON do `BasicErrorController`, sem `ProblemDetail` nem `X-Correlation-Id`. Ficha
   própria antes da M-0017.
-- [ ] **M-0005** (trilha de auditoria): próxima ficha, por `/expectativa`.
+- [x] **M-0005** (trilha de auditoria com papel restrito): fechada CONFORME no 2º confronto em 2026-12-20; causas
+  `I` (stub no fim do script do papel) e `E` (o teste de reaplicação contaminava o Postgres singleton e escondia a V2;
+  confirmada pelo Arthur).
+- [ ] **`task smoke` com os dois papéis** (item 4b da M-0005): só roda no CI; conferir no PR da `m-0005`.
+- [ ] **P3 da M-0005 na M-0007**: `registrar` participa da transação do chamador (REQUIRED); revisitar se a auditoria
+  de tentativa que falha (login recusado) exigir `REQUIRES_NEW`.
+- [ ] **M-0006**: próxima ficha da Fase 1, por `/expectativa`. Ficha que mexer em privilégio do Postgres lê antes
+  `docs/references/privilegios-do-postgres-em-teste.md`.
 
 ## Dívidas conhecidas
 
@@ -42,6 +49,10 @@
   ficha seguinte se outra área depender delas.
 - **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
   e no `PomGatesTest`; ficha de configuração própria.
+- **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração que o item acima.
+- **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
+  `SPRING_FLYWAY_*`: estão documentadas só no `README.md` e no `.env.example` (decisão da ficha, ver
+  `docs/artifacts/README.md`).
 - **PIT de `shared.logging` com só 3 mutantes**: o limiar de 70% é frágil até o pacote crescer.
 - **Gate PACKAGE do JaCoCo vazio até a Fase 1**: `auth`, `shared.money`, `transactions.domain` e `budgets.domain`
   ainda não existem; a grafia e o guarda do `PomGatesTest` já estão no lugar.
