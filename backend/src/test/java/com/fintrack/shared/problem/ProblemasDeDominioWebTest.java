@@ -7,9 +7,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.jayway.jsonpath.JsonPath;
 import exemplo.fundacaohttp.ControladorDeContrato;
 import exemplo.fundacaohttp.ControladorDeDominio;
-import java.util.UUID;
+import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,16 +43,23 @@ class ProblemasDeDominioWebTest {
 
     @Test
     void deve_responder_404_not_found_sem_o_id_no_detalhe_quando_o_recurso_nao_existe_ou_e_de_outro_usuario() throws Exception {
-        // dado
-        String id = UUID.randomUUID().toString();
+        // dado: UUIDs fixos com «403» de propósito (M-0028). Sorteados, um «403» ao acaso no instance ou no correlationId
+        // derrubava o teste; fixos, procurar no corpo inteiro falha sempre, e não uma vez em cem.
+        String id = "00000000-0000-403c-8000-000000000000";
+        String correlationId = "11111111-1111-403c-8111-111111111111";
 
         // quando
-        MvcResult r = mvc.perform(get(BASE + "/itens/" + id))
+        MvcResult r = mvc.perform(get(BASE + "/itens/" + id).header("X-Correlation-Id", correlationId))
 
                 // então: o mesmo corpo para «não existe» e «é de outro» (ADR-0001: não revelar existência)
                 .andExpect(problema(404, "not-found", BASE + "/itens/" + id))
                 .andReturn();
-        assertThat(r.getResponse().getContentAsString()).doesNotContain("403", "forbidden", "outro usuário");
+        // instance e correlationId saem da busca: o matcher acima já os confere por igualdade. Todo o resto do corpo,
+        // inclusive campo que não devia existir, é varrido.
+        Map<String, Object> corpo = JsonPath.read(r.getResponse().getContentAsString(), "$");
+        corpo.remove("instance");
+        corpo.remove("correlationId");
+        assertThat(corpo.toString()).doesNotContain("403", "forbidden", "outro usuário");
         assertThat(com.fintrack.testsupport.Mensagens.ptBr("problem.not-found.detail")).doesNotContain(id);
     }
 

@@ -10,7 +10,11 @@ import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
+import java.util.SequencedCollection;
+import java.util.SequencedMap;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -61,6 +65,33 @@ class ExemplosDeErroTest {
             assertThat(CATALOGO.get(codigo)).as("status do código %s no catálogo", codigo).isEqualTo(status);
             assertThat(exemplo.get("status")).as("status dentro do exemplo do status %s", status).isEqualTo(status);
         });
+    }
+
+    @Test
+    void deve_montar_todo_exemplo_com_mapas_de_ordem_definida_quando_gera_os_exemplos() {
+        // M-0028: a ordem das chaves vai para o docs/artifacts/api.yml. Map.of e HashMap não a definem (Map.of a troca
+        // de uma JVM para outra), então a afirmação é sobre o tipo: comparar só a ordem passaria em parte das execuções.
+        gerar().forEach((status, exemplo) -> exigirOrdemDefinida("exemplo do status " + status, exemplo));
+    }
+
+    @Test
+    void deve_listar_message_antes_de_field_no_exemplo_de_validation_como_no_api_yml_versionado() {
+        Object errors = gerar().get(400).get("errors");
+        Object erro = ((List<?>) errors).getFirst();
+
+        assertThat(erro).as("o item de errors[] tem ordem definida").isInstanceOf(SequencedMap.class);
+        assertThat(List.copyOf(((Map<?, ?>) erro).keySet()))
+                .isEqualTo(List.of("message", "field"));
+    }
+
+    private static void exigirOrdemDefinida(String onde, Object valor) {
+        if (valor instanceof Map<?, ?> mapa) {
+            assertThat(mapa).as(onde).isInstanceOf(SequencedMap.class);
+            mapa.forEach((chave, filho) -> exigirOrdemDefinida(onde + "." + chave, filho));
+        } else if (valor instanceof Collection<?> colecao) {
+            assertThat(colecao).as(onde).isInstanceOf(SequencedCollection.class);
+            colecao.forEach(filho -> exigirOrdemDefinida(onde + "[]", filho));
+        }
     }
 
     /** Roda o customizer sobre uma operação com resposta {@code application/problem+json} em todo status 400 a 599. */
