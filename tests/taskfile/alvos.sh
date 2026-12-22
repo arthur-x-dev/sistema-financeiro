@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prova (M-0001, frentes A e B): o Taskfile.yml expõe os alvos de build, teste e qualidade da Fase 0 (ADR-0001
 # seção 6 e ADR-0002 seção 11), cada um com `desc`, e os comandos têm a forma prometida: `task check` agrega
-# hooks:test + lint + test + db:check; nenhum caminho apaga volume; `test:filtro` e `test:tag` repassam o argumento.
+# hooks:test + lint + test + db:check + secrets (M-0026); `secrets:test` roda o tests/secrets/gitleaks.sh; nenhum caminho apaga volume; `test:filtro` e `test:tag` repassam o argumento.
 # Os alvos de compose, imagem, smoke e segurança (M-0002) ficam em tests/taskfile/alvos-infra.sh.
-# Mata: alvo removido ou renomeado; `check` sem db:check; `docker compose down -v` no Taskfile;
+# Mata: alvo removido ou renomeado; `check` sem db:check ou sem secrets; `secrets:test` ausente ou que não roda o script; `docker compose down -v` no Taskfile;
 #       `test:filtro` que ignora a classe pedida; alvo sem `desc`.
 # Roda por `task test` (ScriptsDeInfraTest) e à mão: `bash tests/taskfile/alvos.sh`.
 # A saída de `task --dry` é lida sem cor: todo `task --dry` roda com NO_COLOR=1 (CI=true ou FORCE_COLOR a coloririam; M-0003).
@@ -16,7 +16,7 @@ ok() { echo "ok: $*"; }
 
 esperados=(test test:it test:e2e test:tag test:filtro test:noturno cover verify lint build dev
   db:migrate db:check api:export api:check mutation mutation:diff
-  check hooks:test confrontar)
+  check hooks:test confrontar secrets:test)
 
 lista="$(task --list-all --json 2>&1)" || { echo "FALHA: task --list-all --json não rodou:"; echo "$lista"; exit 1; }
 nomes_e_desc="$(printf '%s' "$lista" | python3 -I -c '
@@ -38,11 +38,19 @@ done
 
 seco() { NO_COLOR=1 task --dry "$@" 2>&1; }
 
-# check = hooks:test + lint + test + db:check (ADR-0002 seção 11, última linha)
+# check = hooks:test + lint + test + db:check + secrets (ADR-0002 seção 11, última linha; secrets pela M-0026)
 saida="$(seco check)"
-for alvo in hooks:test lint test db:check; do
+for alvo in hooks:test lint test db:check secrets; do
   printf '%s\n' "$saida" | grep -q "^task: \[$alvo\]" || falha "task check não executa [$alvo]"
 done
+
+# M-0026: secrets:test prova que a configuração do gitleaks morde. Fica fora do check; e o `secrets` não o chama, porque
+# o script roda `task secrets` por dentro (recursão).
+printf '%s\n' "$saida" | grep -q '^task: \[secrets:test\]' && falha "task check executa [secrets:test] (é só do CI)"
+saida_st="$(seco secrets:test)"
+printf '%s\n' "$saida_st" | grep -q 'tests/secrets/gitleaks\.sh' || falha "task secrets:test não roda tests/secrets/gitleaks.sh"
+saida_s="$(seco secrets)"
+printf '%s\n' "$saida_s" | grep -q 'gitleaks\.sh' && falha "task secrets roda o gitleaks.sh (recursão: o script chama task secrets)"
 
 # nenhum caminho do Taskfile apaga volume (guardrail do ADR-0001 seção 6): nem no texto, nem no que roda de fato
 apaga_volume='down[^#]*[[:space:]](-v|--volumes)([^[:alnum:]-]|$)'

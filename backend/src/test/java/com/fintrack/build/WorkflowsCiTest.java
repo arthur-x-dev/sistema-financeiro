@@ -123,6 +123,15 @@ class WorkflowsCiTest {
     }
 
     @Test
+    void deve_provar_que_o_gitleaks_morde_no_mesmo_job_quando_o_job_secrets_e_lido() {
+        // M-0026: sem isto o tests/secrets/gitleaks.sh não roda em lugar nenhum
+        List<List<String>> comSecrets = jobs(doPr()).values().stream().map(WorkflowsCiTest::tarefas)
+                .filter(t -> t.contains("secrets")).toList();
+        assertThat(comSecrets).as("jobs do PR que rodam `task secrets`").isNotEmpty()
+                .allSatisfy(t -> assertThat(t).contains("secrets:test"));
+    }
+
+    @Test
     void deve_respeitar_a_ordem_dos_estagios_quando_declara_as_dependencias_entre_jobs() {
         // E1 depende de E0; E2 e E3 dependem de E1 (ADR-0002 seção 9)
         Map<String, List<String>> exigidas = new LinkedHashMap<>();

@@ -18,12 +18,13 @@ tasks:
       - bash .claude/hooks/tests/camadas.sh
 
   check:
-    desc: Verificação antes do commit (hooks, lint, unidade e migrations)
+    desc: Verificação antes do commit (hooks, lint, unidade, migrations e segredos; precisa de Docker)
     cmds:
       - task: hooks:test
       - task: lint
       - task: test
       - task: db:check
+      - task: secrets
 
   # --- build e execução ---------------------------------------------------------
   dev:
@@ -231,6 +232,12 @@ tasks:
         docker run --rm --user "$(id -u):$(id -g)" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory
         -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
         git --no-banner --config /repo/.gitleaks.toml /repo
+
+  secrets:test:
+    desc: Prova que o task secrets e a .gitleaks.toml mordem, num repositório descartável (precisa de Docker)
+    cmds:
+      # Fora dos cmds de `secrets`: o script chama `task secrets` (recursão).
+      - bash tests/secrets/gitleaks.sh
 
   scan:
     desc: Trivy (0.77.0) na imagem fintrack-backend:local; HIGH e CRITICAL quebram; exceções só no .trivyignore

@@ -197,6 +197,100 @@ com_config "$INERTE" \
   expect allow check-secrets.py "projeto sem browser nao checa storage" \
   "$(write server/sessao.ts "${LS}.setItem(${Q}accessToken${Q}, token)")"
 
+# --- check-secrets: M-0026 ---------------------------------------------------
+# 1a) chave entre aspas e valor sem aspas em YAML/properties; 1b) só libera o prefixo da .gitleaks.toml.
+# Nome da chave e valor são montados aqui: nenhum par aparece por extenso neste arquivo.
+KP="pass""word"
+KS="se""nha"
+SEM_PREFIXO="uma-${KS}-longa-123"
+COM_PREFIXO="exemplo-${KS}-longa-123"
+BS='\'
+EQ="${BS}\""   # aspas escapada, como dentro de uma String Java
+J=backend/src/main/java/com/fintrack/x/Exemplo.java
+
+expect block check-secrets.py "1a: chave entre aspas em .json" \
+  "$(write docs/exemplos/pedido.json "{\"${KP}\": \"${SEM_PREFIXO}\"}")"
+expect block check-secrets.py "1a: JSON em text block Java, no meio da linha" \
+  "$(write $J "{\"email\": \"ana@exemplo.com\", \"${KP}\": \"${SEM_PREFIXO}\", \"displayName\": \"Ana\",")"
+expect block check-secrets.py "1a: JSON escapado em String Java" \
+  "$(write $J "String corpo = \"{${EQ}${KP}${EQ}: ${EQ}${SEM_PREFIXO}${EQ}}\";")"
+expect block check-secrets.py "1a: chave entre aspas simples em objeto TS" \
+  "$(write frontend/src/exemplo.ts "const corpo = { ${Q}${KS}${Q}: ${Q}${VALOR_FALSO}${Q} };")"
+expect block check-secrets.py "1a: YAML sem aspas (o api.yml do PR #8)" \
+  "$(write docs/artifacts/api.yml "                  ${KP}: ${SEM_PREFIXO}")"
+expect block check-secrets.py "1a: YAML sem aspas, outro nome e .yaml" \
+  "$(write config/app.yaml "  client_secret: ${VALOR_FALSO}")"
+expect block check-secrets.py "1a: .properties sem aspas" \
+  "$(write backend/src/main/resources/application.properties "spring.datasource.${KP}=${VALOR_FALSO}")"
+expect block check-secrets.py "1a: lista de ambiente do compose, sem aspas" \
+  "$(write docker-compose.yml "      - DB_${KP^^}=${VALOR_FALSO}")"
+
+expect allow check-secrets.py "1a: chave entre aspas, valor do ambiente" \
+  "$(write docs/exemplos/pedido.json "{\"${KP}\": \"\${SENHA_DO_AMBIENTE}\"}")"
+expect allow check-secrets.py "1a: chave entre aspas, valor vazio" \
+  "$(write docs/exemplos/pedido.json "{\"${KP}\": \"\"}")"
+expect allow check-secrets.py "1a: JSON escapado com prefixo liberado" \
+  "$(write $J "String corpo = \"{${EQ}${KP}${EQ}: ${EQ}${COM_PREFIXO}${EQ}}\";")"
+expect allow check-secrets.py "1a: chave entre aspas, valor é identificador" \
+  "$(write frontend/src/exemplo.ts "enviar({ \"${KP}\": senhaDigitada });")"
+expect allow check-secrets.py "1a: ternário de tipo de campo não é par chave-valor" \
+  "$(write frontend/src/Campo.tsx "<input type={visivel ? \"text\" : \"${KP}\"} /><input type={oculto ? \"${KP}\" : \"text\"} />")"
+expect allow check-secrets.py "1a: tipo em TypeScript" \
+  "$(write frontend/src/exemplo.ts "type Credencial = { ${KP}: string };")"
+expect allow check-secrets.py "1a: atribuição de identificador em Java" \
+  "$(write $J "this.${KP} = senhaDigitada;")"
+expect allow check-secrets.py "1a: YAML com variável de ambiente" \
+  "$(write backend/src/main/resources/application.yml "    ${KP}: \${SPRING_X:}")"
+expect allow check-secrets.py "1a: YAML com substituição de comando no Taskfile" \
+  "$(write Taskfile.yml "            echo \"REDIS_${KP^^}=\$(sorteio)\"")"
+expect allow check-secrets.py "1a: YAML, chave sem valor na linha" \
+  "$(write docs/artifacts/api.yml "        ${KP}:
+          type: string
+          format: ${KP}")"
+expect allow check-secrets.py "1a: YAML, mapa em linha" \
+  "$(write docs/artifacts/schema.yml "      ${KP}_hash: {tipo: text, nulo: false}")"
+expect allow check-secrets.py "1a: YAML, nome de tipo" \
+  "$(write docs/artifacts/schema.yml "      ${KP}: string")"
+expect allow check-secrets.py "1a: YAML sem aspas com prefixo liberado" \
+  "$(write docs/artifacts/api.yml "                  ${KP}: ${COM_PREFIXO}")"
+# Frase com espaço e sem aspas é prosa (mensagem de bundle), não literal.
+expect allow check-secrets.py "1a: .properties, frase sem aspas é prosa" \
+  "$(write backend/src/main/resources/messages.properties "openapi.cadastro.${KP}=${KS^} de 12 a 128 caracteres, sem regra de composição.")"
+
+# pós-confronto 1: chave entre aspas com `-`/`.`, exclusão só do ternário, `{noop}` não é mapa, comentário em YAML.
+expect block check-secrets.py "1a: chave entre aspas com hífen no nome" \
+  "$(write docs/exemplos/pedido.json "{\"db-${KP}\": \"${SEM_PREFIXO}\"}")"
+expect block check-secrets.py "1a: chave entre aspas com ponto no nome" \
+  "$(write docs/exemplos/pedido.json "{\"spring.datasource.${KP}\": \"${SEM_PREFIXO}\"}")"
+expect block check-secrets.py "1a: chave entre aspas em item de lista YAML, valor sem aspas" \
+  "$(write config/app.yaml "      - \"${KP}\": ${SEM_PREFIXO}")"
+expect block check-secrets.py "1a: fragmento JSON que começa na aspa da String Java" \
+  "$(write $J "String s = \"${EQ}${KP}${EQ}: ${EQ}${SEM_PREFIXO}${EQ}\";")"
+expect block check-secrets.py "1a: YAML, {noop} no valor não é mapa em linha" \
+  "$(write config/app.yaml "  ${KP}: {noop}${VALOR_FALSO}")"
+expect allow check-secrets.py "1a: YAML, mapa em linha sem espaço" \
+  "$(write docs/artifacts/schema.yml "      ${KP}_hash: {tipo:text}")"
+expect block check-secrets.py "1a: YAML sem aspas seguido de comentário" \
+  "$(write config/app.yaml "  ${KP}: ${SEM_PREFIXO}  # comentário")"
+expect allow check-secrets.py "1a: YAML com prefixo liberado seguido de comentário" \
+  "$(write config/app.yaml "  ${KP}: ${COM_PREFIXO}  # nota de algo")"
+
+for p in "$KP" secret "$KS" example placeholder todo demo descartavel qualquer isto-nao nao-e change-me your xxx; do
+  expect block check-secrets.py "1b: prefixo ${p} fora da .gitleaks.toml" \
+    "$(write server/config.ts "const API_KEY = ${Q}${p}-${VALOR_FALSO}${Q};")"
+done
+expect block check-secrets.py "1b: a mesma lista vale no YAML sem aspas" \
+  "$(write docs/artifacts/api.yml "  ${KP}: ${KS}-${VALOR_FALSO}")"
+
+for p in test fake dummy exemplo segredo TEST Exemplo; do
+  expect allow check-secrets.py "1b: prefixo ${p} liberado" \
+    "$(write server/config.ts "const API_KEY = ${Q}${p}-${VALOR_FALSO}${Q};")"
+done
+for v in '${CHAVE}' 'process.env.CHAVE' 'import.meta.env.CHAVE' 'os.environ[CHAVE]' 'useRuntimeConfig().chave' '<sua-chave>'; do
+  expect allow check-secrets.py "1b: forma dinâmica ${v}" \
+    "$(write server/config.ts "const API_KEY = \"${v}\";")"
+done
+
 # --- check-secrets: `sem_literal_em_lugar_nenhum` (o mecanismo; a lista deste projeto vem depois) ---
 # Vale em TODO arquivo, inclusive nesta suite: o nome da variavel e o valor sao montados aqui, nunca
 # escritos juntos por extenso, senao o proprio hook recusaria este arquivo.

@@ -39,6 +39,7 @@ jobs:
           fetch-depth: 0
       - uses: go-task/setup-task@v1
       - run: task secrets
+      - run: task secrets:test
 
   db-check:
     runs-on: ubuntu-latest
