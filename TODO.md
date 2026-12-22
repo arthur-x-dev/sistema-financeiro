@@ -44,15 +44,16 @@
 - [x] **M-0027** (`task scan` verde): fechada CONFORME em 2026-12-22. Spring Boot 4.2.1 (traz o Tomcat 11.0.30) e
   BouncyCastle 1.87 em `<bouncycastle.version>`; o `DependenciasSemCveTest` trava o piso das duas versões. Causas
   propostas no confronto, a confirmar: `E` (a ficha pedia `api:export` sem diff, que não é garantido), `I` da M-0006
-  e `E` do teste instável (ver a ficha curta abaixo).
+  e `E` do teste instável (corrigidos na M-0028).
 - [x] **CI verde no PR #10 (`m-0027`)**, inclusive `scan` e `smoke`: execução 51185603128; mergeado na `main` em
   2026-12-22 por merge commit, antes do PR #9 (decisão do gate).
 - [ ] **`confrontar.py` não expande glob em `artefatos:`** (causa `R` da M-0026): ficha `fix(framework):` própria;
   até lá, `artefatos:` com caminho exato.
-- [ ] **Ficha curta com dois instáveis achados na M-0027**: (a) `ProblemasDeDominioWebTest:54` procura `403` no corpo
-  inteiro, que leva dois UUIDs aleatórios, e falha em cerca de 1% das execuções; (b) `task api:export` troca a ordem de
-  `field` e `message` no `api.yml` de uma JVM para outra, por causa do `Map.of` em `OpenApiConfig.java:63`. Até lá,
-  diff só de ordem no `api.yml` se descarta.
+- [x] **M-0028** (os dois instáveis achados na M-0027): fechada CONFORME em 2026-12-22. (a)
+  `ProblemasDeDominioWebTest` procura `403` fora dos UUIDs, com UUIDs fixos; (b) o exemplo de `errors[]` do
+  `OpenApiConfig` tem ordem de chaves fixa, e `task api:export` não suja mais o `api.yml` (causa `M-0006 I`, confirmada
+  pelo Arthur). O teste guarda a ordem só dos exemplos do customizer; o resto do arquivo (springdoc) não tem teste de
+  ordem.
 - [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. Decisão D7 (TTLs) já
   aprovada em 2026-12-20 (`docs/fases/fase-1.md`, seção 4). Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
   P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes

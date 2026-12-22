@@ -5,6 +5,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.MediaType;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -60,8 +61,11 @@ public class OpenApiConfig {
         problema.setProperty("correlationId", "7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b");
         Map<String, Object> mapa = fabrica.comoMapa(problema);
         if (codigo.equals("validation")) {
-            mapa.put("errors", List.of(Map.of("field", "email",
-                    "message", fabrica.texto("jakarta.validation.constraints.Email.message", LOCALE))));
+            // LinkedHashMap, e não Map.of: a ordem das chaves vai para o docs/artifacts/api.yml (M-0028)
+            Map<String, Object> erro = new LinkedHashMap<>();
+            erro.put("message", fabrica.texto("jakarta.validation.constraints.Email.message", LOCALE));
+            erro.put("field", "email");
+            mapa.put("errors", List.of(erro));
         }
         return mapa;
     }
