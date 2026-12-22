@@ -34,9 +34,14 @@
   cadastro ganhou o prefixo `exemplo-`, e o `.gitleaksignore` cala só os dois achados do `eb2e7e0` (causa `M-0006 I`).
   A ficha da expectativa citava o valor antigo e também disparou o gitleaks (causa `E`, corrigida por amend local).
   O PR #8 entra por **merge commit** (decisão do gate), senão o `.gitleaksignore` perde o hash.
-- [ ] **M-0026** (causa `M-0025 R`, `fix(framework):`): o hook `check-secrets.py` libera linha com `password`/`senha`
-  pela palavra da chave, não pelo prefixo do valor; o `task check` não roda o `task secrets`; o `tests/secrets/gitleaks.sh`
-  não roda em lugar nenhum. Antes da M-0007.
+- [x] **M-0026** (hook de segredos e `secrets` no `check`): fechada CONFORME no 2º confronto em 2026-12-22. A causa
+  escrita na M-0025 estava errada: o hook não via chave entre aspas nem valor YAML sem aspas (1a) e liberava prefixos
+  fora da `.gitleaks.toml` (1b). `task check` roda o `secrets` (ADR-0005, aceito); `task secrets:test` roda o
+  `gitleaks.sh` no job `secrets` do CI. Causas propostas no confronto: `I` (3 formas que o hook não via; `case` sem
+  pedido), `E` (casos ausentes na expectativa; `gitleaks.sh` nunca executado), `R` (coletor sem glob em `artefatos:`).
+- [ ] **Job `secrets` do CI verde no PR da `m-0026`**, com os dois passos (`secrets` e `secrets:test`).
+- [ ] **`confrontar.py` não expande glob em `artefatos:`** (causa `R` da M-0026): ficha `fix(framework):` própria;
+  até lá, `artefatos:` com caminho exato.
 - [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. **Decisão D7 (TTLs)
   antes da expectativa.** Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
   P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
@@ -105,3 +110,10 @@
   - `task contracts:propagate` (`hooks/config.json`) e `task limpar` (`guard-dangerous-commands.py`)
     dependem de kits não instalados (contratos, implantação).
 - Os artefatos de `docs/artifacts/` serão mantidos à mão até existir gerador (ver o README de lá).
+- **Formatos que o hook de segredos vai acusar quando o `frontend/` nascer** (riscos do 2º confronto da M-0026):
+  chave com `.`/`-` e valor sem prefixo em i18n e no `package.json`, ternário com `?` na linha anterior, `$VAR` sem
+  chaves e `*âncora` em YAML. Tratar na ficha que criar o frontend (ver `docs/references/segredos-e-task-aninhado.md`).
+- **Casos de teste que faltam no hook de segredos** (M-0026, causa `E`): lista em linha sem espaço (o mutante sem
+  `\[.*\]` sobrevive).
+- **`task` do snap aninhado morre com stdout em arquivo** (código 201, sem saída; M-0026): script chamado por alvo
+  que chama `task` captura por pipe.
