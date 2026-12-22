@@ -34,11 +34,21 @@
   cadastro ganhou o prefixo `exemplo-`, e o `.gitleaksignore` cala só os dois achados do `eb2e7e0` (causa `M-0006 I`).
   A ficha da expectativa citava o valor antigo e também disparou o gitleaks (causa `E`, corrigida por amend local).
   O PR #8 entra por **merge commit** (decisão do gate), senão o `.gitleaksignore` perde o hash.
+- [x] **M-0027** (`task scan` verde): fechada CONFORME em 2026-12-22. Spring Boot 4.2.1 (traz o Tomcat 11.0.30) e
+  BouncyCastle 1.87 em `<bouncycastle.version>`; o `DependenciasSemCveTest` trava o piso das duas versões. Causas
+  propostas no confronto, a confirmar: `E` (a ficha pedia `api:export` sem diff, que não é garantido), `I` da M-0006
+  e `E` do teste instável (as duas linhas abaixo).
+- [ ] **CI verde no PR da `m-0027`**, inclusive `scan` e `smoke`. Ela entra na `main` **antes** do PR #9 (decisão do
+  gate); depois o PR #9 se atualiza a partir da `main` (conflito esperado neste arquivo).
+- [ ] **Ficha curta com dois instáveis achados na M-0027**: (a) `ProblemasDeDominioWebTest:54` procura `403` no corpo
+  inteiro, que leva dois UUIDs aleatórios, e falha em cerca de 1% das execuções; (b) `task api:export` troca a ordem de
+  `field` e `message` no `api.yml` de uma JVM para outra, por causa do `Map.of` em `OpenApiConfig.java:63`. Até lá,
+  diff só de ordem no `api.yml` se descarta.
 - [ ] **M-0026** (causa `M-0025 R`, `fix(framework):`): o hook `check-secrets.py` libera linha com `password`/`senha`
   pela palavra da chave, não pelo prefixo do valor; o `task check` não roda o `task secrets`; o `tests/secrets/gitleaks.sh`
   não roda em lugar nenhum. Antes da M-0007.
-- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. **Decisão D7 (TTLs)
-  antes da expectativa.** Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
+- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. Decisão D7 (TTLs) já
+  aprovada em 2026-12-20 (`docs/fases/fase-1.md`, seção 4). Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
   P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
   `docs/references/privilegios-do-postgres-em-teste.md`; rota nova, exceção de domínio ou OpenAPI lê
   `docs/references/armadilhas-de-rota-e-contrato.md`.
@@ -65,8 +75,8 @@
 - **`UserRegistered` em memória** (P6 da M-0006): ouvinte que falhe depois do commit devolve 500 com o usuário gravado;
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
-- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Medir de novo na M-0007.
-- **BouncyCastle com versão inline no `pom.xml`** (M-0006), fora da convenção `<x.version>`.
+- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Na M-0027,
+  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Medir de novo na M-0007.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
 - **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
