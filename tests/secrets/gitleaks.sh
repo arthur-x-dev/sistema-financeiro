@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # S3 do ADR-0002: prova que `task secrets` + `.gitleaks.toml` MORDEM. Monta um repositório descartável com o
 # Taskfile.yml e o .gitleaks.toml do projeto e roda `task secrets` nele (precisa de Docker, por isso não roda no
-# `task test`; entra no `task secrets`/CI quando a ficha da Fase 0 fecha).
+# `task test`). Roda por `task secrets:test`, no job `secrets` do CI, e não dentro do `task secrets` (recursão) (M-0026).
 # Prova: repositório limpo passa; credencial com cara de real (gerada em tempo de execução, nunca em literal) é
 #        achado; valor com prefixo test/fake/dummy/exemplo/segredo é liberado.
 # Mata: `task secrets` que não escaneia o diretório corrente; `.gitleaks.toml` sem useDefault; allowlist larga
