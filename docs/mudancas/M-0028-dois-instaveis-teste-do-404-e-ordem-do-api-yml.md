@@ -2,8 +2,9 @@
 id: M-0028
 titulo: Tirar os dois instáveis achados na M-0027 (teste do 404 e ordem do exemplo no api.yml)
 origem: pedido do Arthur em 2026-12-22; TODO.md («Ficha curta com dois instáveis»); confronto da M-0027, achados 2 e 3
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 34b8aa7
+ultimo_commit: bf02709
 arquivos:
   - backend/src/main/java/com/fintrack/shared/openapi/OpenApiConfig.java
   - TODO.md
@@ -69,12 +70,61 @@ Para o confronto: os mutantes de (a) ficam em arquivos que não estão em `arqui
 estão em `OpenApiConfig.java` e podem ser repetidos.
 
 ## Pronto quando
-- [ ] `ExemplosDeErroTest` passa (2 casos vermelhos em `expectativa_commit`)
-- [ ] `task verify` e `task lint` verdes
-- [ ] `task api:check` verde
-- [ ] `task api:export` seguido de `git diff --exit-code docs/artifacts/api.yml` sem diff, 6 vezes seguidas (a garantia
+- [x] `ExemplosDeErroTest` passa (2 casos vermelhos em `expectativa_commit`)
+- [x] `task verify` e `task lint` verdes
+- [x] `task api:check` verde
+- [x] `task api:export` seguido de `git diff --exit-code docs/artifacts/api.yml` sem diff, 6 vezes seguidas (a garantia
       é o teste; a repetição é a conferência no artefato)
-- [ ] a linha do `TODO.md` fechada
+- [x] a linha do `TODO.md` fechada
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Relatório mecânico** (`task confrontar -- M-0028`, desde `34b8aa7`): CONFORME. Dentro do escopo: `TODO.md` e
+`OpenApiConfig.java`; nada fora. `artefatos: []` confere (o `api.yml` não muda). `regras: [1]`: o diff não cria comando
+fora do `Taskfile.yml`.
+
+**Suíte** (2026-12-22, sobre o working tree, semente `261222230812`):
+
+- `task verify`: 428 de unidade e 159 de IT/E2E, 0 falhas, 0 pulados, gates do JaCoCo atendidos. `task lint`: verde.
+- `ExemplosDeErroTest` 4/4 (os 2 casos vermelhos ficaram verdes), `ProblemasDeDominioWebTest` 8/8,
+  `OpenApiSnapshotIT` 2/2.
+- Nenhum teste alterado depois de `34b8aa7` (`git diff 34b8aa7 -- backend/src/test tests frontend` vazio, sem arquivo novo).
+- `task api:check`: conferido no log do loop principal (código 0, `No changes detected`); não repetido aqui, mas o
+  `OpenApiSnapshotIT` rodou no `verify`.
+- `task api:export`: 6 execuções do loop principal com código 0 e sem diff (logs conferidos), mais 1 minha, também sem diff.
+
+**Mutantes de (b)**, um de cada vez, com `task test:filtro -- ExemplosDeErroTest`. Aplicados na cópia de
+`OpenApiConfig.java` do `git worktree` descartável (idêntica à do repositório, conferida com `cmp`), para rodar junto
+com o `verify`. O arquivo do repositório não foi mutado. sha256 antes e depois de cada restauração: `31868918…bd5cee`.
+
+| # | Mutante | Resultado | Quem matou |
+|---|---|---|---|
+| M1 | `Map.of("field", …, "message", …)` no item de `errors[]` (o código antigo) | morto, 2 falhas | os dois casos novos |
+| M2 | `HashMap` no lugar do `LinkedHashMap` | morto, 2 falhas | os dois casos novos |
+| M3 | `LinkedHashMap` na ordem `field`, `message` | morto, 1 falha | `deve_listar_message_antes_de_field_…` |
+| M4 | `Collections.unmodifiableMap(erro)` | morto, 2 falhas | os dois casos novos |
+| M5 | `HashMap` no mapa de topo dos exemplos que não são `validation` | morto, 1 falha | `deve_montar_todo_exemplo_com_mapas_de_ordem_definida_…` |
+
+Os de (a) não foram repetidos (decisão do gate).
+
+**Análise**
+
+- O diff faz o pedido: `LinkedHashMap` preenchido na ordem `message`, `field`, igual à do `api.yml` versionado.
+- Só o pedido: a mais, o `import` e um comentário de uma linha, correto e útil (diz por que não é `Map.of`).
+- `TODO.md`: a linha foi fechada e a ressalva «diff só de ordem se descarta» saiu, trocada pela afirmação contrária. O
+  item 3 do «Como» admite as duas leituras; li como fechar a ressalva junto, porque ela valia só «até lá».
+- Os itens de «Pronto quando» estão atendidos.
+
+**Observações, sem efeito no veredito**
+
+- O teste guarda a ordem dos exemplos montados pelo customizer. Exemplo declarado pela própria rota não passa por ele, e
+  o resto do `api.yml` (gerado pelo springdoc) não tem teste de ordem: para isso há só a repetição do `api:export`. A
+  frase do `TODO.md` «Diff no `api.yml` depois de exportar volta a ser mudança de verdade» é um pouco mais larga que a
+  garantia do teste.
+- O item da M-0027 no `TODO.md` ainda diz «ver a ficha curta abaixo»; o item abaixo agora se chama M-0028.
+
+**Veredito: CONFORME.**
+
+- Commits: `34b8aa7` (test(openapi), expectativa e correção de (a)) e `bf02709` (fix(openapi), implementação, `causa: M-0006 I`,
+  confirmada pelo Arthur). `task check` verde (428/0) no fechamento. Fechada em 2026-12-22.
