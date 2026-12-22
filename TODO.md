@@ -39,11 +39,22 @@
   fora da `.gitleaks.toml` (1b). `task check` roda o `secrets` (ADR-0005, aceito); `task secrets:test` roda o
   `gitleaks.sh` no job `secrets` do CI. Causas propostas no confronto: `I` (3 formas que o hook não via; `case` sem
   pedido), `E` (casos ausentes na expectativa; `gitleaks.sh` nunca executado), `R` (coletor sem glob em `artefatos:`).
-- [ ] **Job `secrets` do CI verde no PR da `m-0026`**, com os dois passos (`secrets` e `secrets:test`).
+- [x] **Job `secrets` do CI verde no PR #9 (`m-0026`)**, com os dois passos (`secrets` e `secrets:test`): execução
+  51160011504, em 2026-12-22.
+- [x] **M-0027** (`task scan` verde): fechada CONFORME em 2026-12-22. Spring Boot 4.2.1 (traz o Tomcat 11.0.30) e
+  BouncyCastle 1.87 em `<bouncycastle.version>`; o `DependenciasSemCveTest` trava o piso das duas versões. Causas
+  propostas no confronto, a confirmar: `E` (a ficha pedia `api:export` sem diff, que não é garantido), `I` da M-0006
+  e `E` do teste instável (ver a ficha curta abaixo).
+- [x] **CI verde no PR #10 (`m-0027`)**, inclusive `scan` e `smoke`: execução 51185603128; mergeado na `main` em
+  2026-12-22 por merge commit, antes do PR #9 (decisão do gate).
 - [ ] **`confrontar.py` não expande glob em `artefatos:`** (causa `R` da M-0026): ficha `fix(framework):` própria;
   até lá, `artefatos:` com caminho exato.
-- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. **Decisão D7 (TTLs)
-  antes da expectativa.** Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
+- [ ] **Ficha curta com dois instáveis achados na M-0027**: (a) `ProblemasDeDominioWebTest:54` procura `403` no corpo
+  inteiro, que leva dois UUIDs aleatórios, e falha em cerca de 1% das execuções; (b) `task api:export` troca a ordem de
+  `field` e `message` no `api.yml` de uma JVM para outra, por causa do `Map.of` em `OpenApiConfig.java:63`. Até lá,
+  diff só de ordem no `api.yml` se descarta.
+- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. Decisão D7 (TTLs) já
+  aprovada em 2026-12-20 (`docs/fases/fase-1.md`, seção 4). Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
   P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
   `docs/references/privilegios-do-postgres-em-teste.md`; rota nova, exceção de domínio ou OpenAPI lê
   `docs/references/armadilhas-de-rota-e-contrato.md`.
@@ -70,8 +81,8 @@
 - **`UserRegistered` em memória** (P6 da M-0006): ouvinte que falhe depois do commit devolve 500 com o usuário gravado;
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
-- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Medir de novo na M-0007.
-- **BouncyCastle com versão inline no `pom.xml`** (M-0006), fora da convenção `<x.version>`.
+- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Na M-0027,
+  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Medir de novo na M-0007.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
 - **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
