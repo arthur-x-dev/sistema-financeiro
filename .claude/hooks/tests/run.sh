@@ -253,6 +253,27 @@ expect allow check-secrets.py "1a: YAML, nome de tipo" \
   "$(write docs/artifacts/schema.yml "      ${KP}: string")"
 expect allow check-secrets.py "1a: YAML sem aspas com prefixo liberado" \
   "$(write docs/artifacts/api.yml "                  ${KP}: ${COM_PREFIXO}")"
+# Frase com espaço e sem aspas é prosa (mensagem de bundle), não literal.
+expect allow check-secrets.py "1a: .properties, frase sem aspas é prosa" \
+  "$(write backend/src/main/resources/messages.properties "openapi.cadastro.${KP}=${KS^} de 12 a 128 caracteres, sem regra de composição.")"
+
+# pós-confronto 1: chave entre aspas com `-`/`.`, exclusão só do ternário, `{noop}` não é mapa, comentário em YAML.
+expect block check-secrets.py "1a: chave entre aspas com hífen no nome" \
+  "$(write docs/exemplos/pedido.json "{\"db-${KP}\": \"${SEM_PREFIXO}\"}")"
+expect block check-secrets.py "1a: chave entre aspas com ponto no nome" \
+  "$(write docs/exemplos/pedido.json "{\"spring.datasource.${KP}\": \"${SEM_PREFIXO}\"}")"
+expect block check-secrets.py "1a: chave entre aspas em item de lista YAML, valor sem aspas" \
+  "$(write config/app.yaml "      - \"${KP}\": ${SEM_PREFIXO}")"
+expect block check-secrets.py "1a: fragmento JSON que começa na aspa da String Java" \
+  "$(write $J "String s = \"${EQ}${KP}${EQ}: ${EQ}${SEM_PREFIXO}${EQ}\";")"
+expect block check-secrets.py "1a: YAML, {noop} no valor não é mapa em linha" \
+  "$(write config/app.yaml "  ${KP}: {noop}${VALOR_FALSO}")"
+expect allow check-secrets.py "1a: YAML, mapa em linha sem espaço" \
+  "$(write docs/artifacts/schema.yml "      ${KP}_hash: {tipo:text}")"
+expect block check-secrets.py "1a: YAML sem aspas seguido de comentário" \
+  "$(write config/app.yaml "  ${KP}: ${SEM_PREFIXO}  # comentário")"
+expect allow check-secrets.py "1a: YAML com prefixo liberado seguido de comentário" \
+  "$(write config/app.yaml "  ${KP}: ${COM_PREFIXO}  # nota de algo")"
 
 for p in "$KP" secret "$KS" example placeholder todo demo descartavel qualquer isto-nao nao-e change-me your xxx; do
   expect block check-secrets.py "1b: prefixo ${p} fora da .gitleaks.toml" \

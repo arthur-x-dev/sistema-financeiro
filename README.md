@@ -8,7 +8,7 @@ em `docs/mudancas/`.
 
 - JDK 21 (Temurin) no `PATH`.
 - [Task](https://taskfile.dev) 3.x: o `Taskfile.yml` é a única porta de comando.
-- Docker, para os testes de integração e E2E (Testcontainers) e para o `oasdiff` do `task api:check`.
+- Docker, para os testes de integração e E2E (Testcontainers), para o `oasdiff` do `task api:check` e para o gitleaks do `task secrets` (que o `task check` roda).
 - O Maven vem do wrapper na raiz (`./mvnw`); não precisa instalar.
 
 ## Build e testes
@@ -33,7 +33,7 @@ Todos os comandos rodam na raiz do repositório.
 | `task db:migrate` | Aplica as migrations no banco de `SPRING_DATASOURCE_URL`. Nunca faz `clean`. |
 | `task api:export` | Regrava `docs/artifacts/api.yml` a partir da aplicação. |
 | `task api:check` | O OpenAPI gerado é igual ao snapshot e não quebra o da `main` (`oasdiff`). |
-| `task check` | Verificação antes do commit: `hooks:test`, `lint`, `test` e `db:check`. |
+| `task check` | Verificação antes do commit: `hooks:test`, `lint`, `test`, `db:check` e `secrets` (precisa de Docker). |
 | `task dev` | Sobe o backend com o perfil `dev` (precisa de Postgres, Redis e RabbitMQ locais). |
 
 Os testes rodam de propósito num ambiente hostil (fuso `Asia/Kathmandu`, locale `tr_TR`, ordem aleatória).
@@ -61,6 +61,7 @@ do IP da trilha: sem ela a aplicação não sobe.
 | `task image:test` | Confere a imagem: não-root, HEALTHCHECK exec, sem `.env` nem classes de teste. |
 | `task smoke` | Sobe o compose e confere que tudo responde. |
 | `task secrets` | gitleaks na história do repositório, com a `.gitleaks.toml`. |
+| `task secrets:test` | Prova que o `task secrets` e a `.gitleaks.toml` acusam credencial e liberam os prefixos de exemplo (repositório descartável; roda no job `secrets` da CI). |
 | `task scan` | Trivy na imagem; HIGH e CRITICAL corrigíveis quebram. Exceções só no `.trivyignore`, com justificativa e validade. |
 
 Portas no host (sobrescrevíveis por variável): app 8080, gestão 8081 (`/actuator/health`), Prometheus 9090,
