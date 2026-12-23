@@ -2,8 +2,10 @@
 id: M-0007
 titulo: Fazer login e emitir o access token ES256 com o refresh em cookie (POST /api/v1/auth/login, V4 refresh_tokens)
 origem: pedido do Arthur em 2026-12-22 («abre a M-0007»); docs/fases/fase-1.md, seção «M-0007»; D7 aprovada em 2026-12-20; ADR-0001 (seções 2, 3 e 4); ADR-0002 (4.2, S1, seção 5); ADR-0004 seção 4
-status: confrontada
-expectativa_commit: e39220e
+status: fechada
+expectativa_commit: f345488
+inicio_commit: e39220e
+ultimo_commit: 096f306
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -193,17 +195,17 @@ No repositório, o vermelho é de compilação (as classes não existem). Cada m
 
 ## Pronto quando
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (o gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
-- [ ] `task mutation` com 70% ou mais
-- [ ] `task lint`, `task db:check`, `task api:check` e `task secrets` verdes
-- [ ] `docs/artifacts/api.yml`, `schema.yml` e o «Estado» do `docs/artifacts/README.md` no mesmo commit
-- [ ] `task smoke` verde, com «cadastro: 201», «login: 200» e o cookie `fintrack_rt`
-- [ ] (emenda) login com e-mail malformado ou com U+0000: 400 `validation` no campo `email`, sem linha na trilha
-- [ ] (emenda) cadastro com senha de 12 espaços e login com ela: 201 e 200
-- [ ] (emenda) `docs/artifacts/api.yml` com `format: email` no `LoginRequest.email`
-- [ ] (emenda) `openssl` em «Pré-requisitos» do `README.md`
-- [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (o gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [x] `task mutation` com 70% ou mais
+- [x] `task lint`, `task db:check`, `task api:check` e `task secrets` verdes (`secrets` sobre `f345488`; repetir depois do commit)
+- [x] `docs/artifacts/api.yml`, `schema.yml` e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [x] `task smoke` verde, com «cadastro: 201», «login: 200» e o cookie `fintrack_rt`
+- [x] (emenda) login com e-mail malformado ou com U+0000: 400 `validation` no campo `email`, sem linha na trilha
+- [x] (emenda) cadastro com senha de 12 espaços e login com ela: 201 e 200
+- [x] (emenda) `docs/artifacts/api.yml` com `format: email` no `LoginRequest.email`
+- [x] (emenda) `openssl` em «Pré-requisitos» do `README.md`
+- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Decisões do gate
 
@@ -386,3 +388,80 @@ Achados que não são divergência:
 
 `@Size(min = 1)` e `cast(? as citext)`: nada a mudar (o `api.yml` publica `minLength: 1`; sem o cast, o `LoginE2E`
 falha).
+
+### Segunda rodada (2026-12-23), depois da emenda
+
+Confronto pelo `qa-tester` sobre o working tree (sem commit), contra `f345488`.
+
+#### Relatório mecânico
+
+`task confrontar -- M-0007`, desde `e39220e`: 35 arquivos, todos dentro do escopo; **CONFORME (mecânico)**.
+`git diff f345488 -- backend/src/test tests` vazio e nenhum teste não versionado: **nenhum teste alterado**.
+
+#### Suíte
+
+| Alvo | Resultado |
+|---|---|
+| `task test` | verde (491 de unidade) |
+| `task cover` | verde (491 de unidade e 182 de `*IT`/`*E2E`, gates do JaCoCo cumpridos) |
+| `task mutation` (na cópia) | 44 de 44 mortos (100%), nenhum sem cobertura |
+| `task lint`, `api:check`, `db:check`, `scan` | verdes (`api:check`: sem quebra) |
+| `task secrets` | não rodado aqui; o loop principal o passou sobre `f345488`. Só lê commits: rodar de novo depois do commit |
+| `task smoke` | rodado pelo loop principal: cadastro 201, login 200, JWT no corpo, cookie HttpOnly |
+
+Os vermelhos da emenda estão verdes e nenhum outro teste ficou vermelho.
+
+#### Mutantes
+
+Numa cópia nova no scratchpad (sem `.env`), um de cada vez, com o sha256 do arquivo igual antes e depois. O
+`git status --short` e os sha256 do repositório são os do início. **30 mutantes: 29 mortos e 1 equivalente; nenhum
+sobrevivente a tratar.** A máquina ficou parada por cerca de 10 h no meio da rodada (os tempos de `recusa dentro de
+transação` e de `UNIQUE` em `family_id` incluem a pausa); os dois morreram pela asserção esperada.
+
+| Mutante | Quem matou | sha256 antes = depois |
+|---|---|---|
+| `LoginRequest`: sem `@Email`; `@NotBlank` de volta na senha; sem `@NotNull`; sem o `@Size` da senha; sem o do e-mail; sem `@NotBlank` no e-mail; e-mail máx. 253; senha mín. 12; `toString` com os dados | `LoginWebTest` | `68108c8cbf7b` |
+| sobrevivente 1: recusa dentro de transação | `LoginServiceTest` | `bcc50cb9b277` |
+| sobrevivente 2: hash no `toString` da `CredencialArmazenada` | `VerifyCredentialsServiceTest` | `52e1ec76fbb7` |
+| sobrevivente 3: sem cópia na entrada; sem cópia no acessor do `NovoRefreshToken` | `NovoRefreshTokenTest` | `bac52d3a1035` |
+| sobrevivente 4: chave ecoada no erro, em base64 e decodificada | `Es256AccessTokenIssuerTest` | `f11833256913` |
+| só aceitar o DER do tamanho que o JDK gera | `Es256AccessTokenIssuerTest` | `f11833256913` |
+| senha aparada no controller; no caso de uso | `LoginWebTest`; `LoginE2E` | `4f13c53fe80e`; `bcc50cb9b277` |
+| V4: `UNIQUE` em `family_id`; em `(user_id, expires_at)`; índice de família parcial; de usuário parcial; hash único só entre as não revogadas | `IndicesERestricoesIT` | `879a80676939` |
+| V4, o que a primeira rodada deixou de fora: `CASCADE` no `parent_id`; sem `CHECK`; `CHECK` com valor a mais; sem a UK do hash; sem o índice de família; sem o de usuário | `IndicesERestricoesIT` | `879a80676939` |
+
+**Equivalente:** tirar `format = "email"` do `@Schema` não muda nada. O springdoc tira o formato do `@Email`, e o
+`OpenApiSnapshotIT` passa com o contrato idêntico ao versionado. Nenhum teste distingue as duas formas. (O
+`@Size(min = 1)` do e-mail, sob o `@NotBlank`, também é redundante e não foi contado.)
+
+Os demais mutantes da primeira rodada continuam valendo: os sha256 dos arquivos deles são os registrados na tabela
+acima. Só o `LoginRequest.java` mudou (`68bd4005a94e` para `68108c8cbf7b`), e os dele foram refeitos.
+
+Os doze não mortos do PIT estão mortos (44 de 44, incluindo `AuthConfig`, o validador de consentimentos e os
+`toString`).
+
+#### Análise
+
+Itens do DIVERGE:
+
+1. **E-mail com U+0000:** corrigido. `@Email` no `LoginRequest`; `LoginWebTest` e `LoginE2E` provam 400 em `email`,
+   sem linha na trilha.
+2. **Senha só de espaços:** corrigido. `@NotNull` no lugar de `@NotBlank`; o `LoginE2E` prova 201 no cadastro e 200 no
+   login.
+
+`format: email` publicado no `api.yml` e `openssl` em «Pré-requisitos» do `README.md`, conferidos no diff. O diff faz o
+pedido e só ele. `artefatos:` mudaram onde deviam; `regras: [2, 4]` atendidas até onde há o que ver (o commit ainda não
+existe).
+
+Sonda de borda na cópia, nove entradas estranhas no login: **nenhuma deu 500**. U+0000 entre aspas, substituto solto no
+domínio, U+0001, quebra de linha e espaço no e-mail dão 400. Substituto solto na parte local, domínio sem ponto e
+U+0000 ou substituto solto na senha dão 401. O substituto solto na parte local passa pelo `@Email` e chega à busca, sem
+efeito visível além do 401; não é divergência.
+
+Continuam abertos, fora da emenda por decisão dela e não reconferidos aqui: o nome antigo do starter do resource server
+(`E`), a 8080 do compose em todas as interfaces (`D`) e o U+0000 no `displayName` do cadastro (`R`, M-0006).
+
+#### Veredito
+
+**CONFORME.** As causas propostas na primeira rodada (`E`, e a escolha `D` pela opção (a)) seguem para o Arthur
+confirmar.
