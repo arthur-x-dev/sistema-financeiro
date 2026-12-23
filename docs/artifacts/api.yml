@@ -92,6 +92,73 @@ paths:
                       estado que não permite esta ação. Atualize e tente de novo.
                     instance: /api/v1/auth/register
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/auth/login:
+    post:
+      tags:
+      - login-controller
+      summary: Entra com e-mail e senha
+      operationId: entrar
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              login:
+                description: login
+                value:
+                  email: ana@exemplo.com
+                  password: exemplo-senha-longa-123
+        required: true
+      responses:
+        "200":
+          description: "Sessão criada. O refresh token vai só no cookie fintrack_rt\
+            \ (HttpOnly, Secure, SameSite=Strict)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                sessao:
+                  description: sessao
+                  value:
+                    accessToken: exemplo-access-token
+                    tokenType: Bearer
+                    expiresIn: 900
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/auth/login
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: Credenciais recusadas; a resposta não diz o motivo.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/auth/login
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
 components:
   schemas:
     CadastroRequest:
@@ -200,3 +267,41 @@ components:
       - status
       - title
       - type
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: "E-mail do cadastro, sem diferenciar maiúsculas."
+          example: ana@exemplo.com
+          maxLength: 254
+          minLength: 1
+        password:
+          type: string
+          format: password
+          description: Senha da conta.
+          maxLength: 128
+          minLength: 1
+      required:
+      - email
+      - password
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "Access token JWT ES256, para guardar só em memória."
+        tokenType:
+          type: string
+          description: Sempre Bearer.
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: "Validade do access token, em segundos."
+          example: 900
+      required:
+      - accessToken
+      - expiresIn
+      - tokenType

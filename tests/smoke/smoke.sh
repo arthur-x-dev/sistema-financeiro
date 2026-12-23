@@ -3,9 +3,10 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
-#       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit.
+#       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
+#       (chave do JWT que não chega ao app, cadastro fechado).
 # Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -94,6 +95,24 @@ banco="$(curl -s --max-time 10 "http://localhost:${GRAFANA_PORT}/api/health" | j
 [ "$banco" = "ok" ] && ok "Grafana: database ok" || falha "Grafana: /api/health database='$banco'"
 codigo="$(status_http "http://localhost:${MAILPIT_PORT}/api/v1/info")"
 [ "$codigo" = "200" ] && ok "Mailpit: /api/v1/info 200" || falha "Mailpit: /api/v1/info = $codigo"
+
+# 7. S1 (M-0007): cadastro → login contra o compose. Cria um usuário descartável a cada execução (o compose abre o
+#    cadastro: FINTRACK_SIGNUP_MODE=OPEN). Os tokens não são impressos.
+base="http://localhost:${APP_PORT}/api/v1/auth"
+email="smoke-$(date +%s)-$$@exemplo.com"
+senha="test-senha-do-smoke-${RANDOM}${RANDOM}"
+pedido="$(printf '{"email":"%s","password":"%s","displayName":"Smoke","consents":["TERMS","DATA_PROCESSING"]}' "$email" "$senha")"
+codigo="$(printf '%s' "$pedido" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/register" 2>/dev/null)"
+[ "$codigo" = "201" ] && ok "cadastro: 201" || falha "cadastro: $codigo (esperado 201)"
+trabalho="$(mktemp -d)"
+pedido="$(printf '{"email":"%s","password":"%s"}' "$email" "$senha")"
+codigo="$(printf '%s' "$pedido" | curl -s -D "$trabalho/cabecalhos" -o "$trabalho/corpo" -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/login" 2>/dev/null)"
+[ "$codigo" = "200" ] && ok "login: 200" || falha "login: $codigo (esperado 200)"
+partes="$(json "len(d['accessToken'].split('.'))" < "$trabalho/corpo")"
+[ "$partes" = "3" ] && ok "login: access token JWT no corpo" || falha "login: sem accessToken JWT no corpo"
+grep -Eiq '^set-cookie: fintrack_rt=[^;]+;.*httponly' "$trabalho/cabecalhos" && ok "login: cookie fintrack_rt HttpOnly" || falha "login: sem o cookie fintrack_rt HttpOnly"
+rm -f "$trabalho/corpo" "$trabalho/cabecalhos"
+rmdir "$trabalho"
 
 if [ "$falhas" -gt 0 ]; then
   echo "$falhas verificação(ões) falharam"

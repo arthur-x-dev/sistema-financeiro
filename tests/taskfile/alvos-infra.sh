@@ -4,7 +4,7 @@
 # os serviços (--wait); `down`, `up` e `smoke` nunca apagam volume; `smoke` sobe o compose e roda tests/smoke/smoke.sh;
 # `image:test` roda tests/smoke/imagem.sh. Os alvos de build, teste e qualidade (M-0001) ficam em tests/taskfile/alvos.sh.
 # Mata: `up` que não aplica o script do papel em volume antigo (papel ausente), que o reaplica com o papel presente ou que sobe o app
-#       antes dele; `up` que não gera POSTGRES_APP_PASSWORD e FINTRACK_AUDIT_IP_HMAC_KEY (M-0005), que não completa um .env antigo,
+#       antes dele; `up` que não gera a chave ES256 e o kid (M-0007); `up` que não gera POSTGRES_APP_PASSWORD e FINTRACK_AUDIT_IP_HMAC_KEY (M-0005), que não completa um .env antigo,
 #       que regrava senha existente ou imprime o valor; alvo removido ou renomeado; `docker compose down -v`; `up` sem --wait; alvo sem `desc`;
 #       `smoke` que não sobe o compose; `image:test` que não roda o script.
 # Roda por `task test` (ScriptsDeComposeTest) e à mão: `bash tests/taskfile/alvos-infra.sh`.
@@ -106,6 +106,35 @@ antes="$(valor_de "$tmp/.env" POSTGRES_APP_PASSWORD)"
 roda_up > /dev/null
 [ "$(valor_de "$tmp/.env" POSTGRES_APP_PASSWORD)" = "$antes" ] || falha "task up trocou POSTGRES_APP_PASSWORD numa segunda subida"
 [ "$(stat -c '%a' "$tmp/.env")" = "600" ] || falha ".env fora do modo 600 depois do task up"
+
+# M-0007: `task up` gera a chave ES256 (PEM PKCS#8 em base64, uma linha) e o kid, no .env novo e num .env que não os tem;
+# nunca regrava nem imprime. Mata: chave de outra curva ou formato, chave nova a cada subida, valor no terminal.
+jwt=(FINTRACK_JWT_PRIVATE_KEY FINTRACK_JWT_KEY_ID)
+confere_chave() {
+  local v pem
+  v="$(valor_de "$tmp/.env" "${jwt[0]}")"
+  pem="$(printf '%s' "$v" | base64 -d 2>/dev/null)"
+  printf '%s\n' "$pem" | head -n 1 | grep -q -- '-BEGIN PRIVATE' || { falha "$1: a chave do JWT não é PEM PKCS#8 em base64"; return; }
+  printf '%s\n' "$pem" | openssl pkey -noout -text 2>/dev/null | grep -q 'prime256v1' || { falha "$1: a chave do JWT não é EC P-256"; return; }
+  [ -n "$(valor_de "$tmp/.env" "${jwt[1]}")" ] || { falha "$1: sem o kid"; return; }
+  ok "$1: chave EC P-256 e kid gerados"
+}
+
+rm -f "$tmp/.env"
+saida="$(roda_up)"
+confere_chave "up sem .env"
+for nome in "${jwt[@]}"; do
+  v="$(valor_de "$tmp/.env" "$nome")"
+  [ -n "$v" ] && printf '%s' "$saida" | grep -qF "$v" && falha "task up imprimiu o valor de $nome"
+done
+
+printf 'POSTGRES_DB=fintrack\nPOSTGRES_USER=fintrack\nPOSTGRES_PASSWORD=test-senha-antiga-do-dono\n' > "$tmp/.env"
+roda_up > /dev/null
+confere_chave "up com .env antigo"
+antes="$(grep -E '^FINTRACK_JWT_' "$tmp/.env" | sha256sum)"
+roda_up > /dev/null
+[ "$(grep -E '^FINTRACK_JWT_' "$tmp/.env" | sha256sum)" = "$antes" ] || falha "task up trocou a chave ou o kid numa segunda subida"
+[ "$(grep -c '^FINTRACK_JWT_' "$tmp/.env")" = "2" ] || falha "task up não deixou exatamente uma linha de chave e uma de kid"
 
 # M-0005 / P2 (volume antigo): o initdb.d só roda em volume vazio. `task up` sobe o postgres sozinho e espera ficar saudável,
 # pergunta ao banco (`docker compose exec ... pg_roles`) se `fintrack_app` existe e, se NÃO existe, aplica os scripts de

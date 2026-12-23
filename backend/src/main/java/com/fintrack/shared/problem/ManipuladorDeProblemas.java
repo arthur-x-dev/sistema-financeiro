@@ -83,6 +83,11 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         return resposta(HttpStatus.CONFLICT, "conflict", req);
     }
 
+    @ExceptionHandler(NaoAutenticadoException.class)
+    ResponseEntity<Object> naoAutenticado(NaoAutenticadoException ex, HttpServletRequest req) {
+        return resposta(HttpStatus.UNAUTHORIZED, "unauthenticated", req);
+    }
+
     @ExceptionHandler(AcessoProibidoException.class)
     ResponseEntity<Object> proibido(AcessoProibidoException ex, HttpServletRequest req) {
         return resposta(HttpStatus.FORBIDDEN, "forbidden", req);

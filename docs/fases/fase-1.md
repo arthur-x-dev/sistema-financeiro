@@ -187,6 +187,10 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 
 ### M-0007 — Login, access token ES256 e a primeira rota protegida
 
+> **Cortada no gate (Arthur, 2026-12-22):** a M-0007 fica com o login e a emissão do token (V4, chave no `task up`,
+> smoke cadastro → login). A validação do bearer e `GET /users/me` vão para a **M-0029**, abaixo. O texto original segue
+> como registro.
+
 - **Objetivo:** `POST /auth/login` devolve o access token JWT ES256 (`kid`, claims `sub`, `roles`, `jti`, `iat`,
   `exp`) no corpo e o refresh opaco (hash SHA-256 em `refresh_tokens`, V4) no cookie `fintrack_rt`; a cadeia de
   segurança valida o bearer; `GET /api/v1/users/me` é a primeira rota `USER`. Prova os casos de JWT adulterado da 4.2
@@ -203,6 +207,15 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   (uma chave ativa na Fase 1). É a ficha mais próxima de G: se a expectativa passar de 15 arquivos de produção, cortar
   `GET /users/me` + smoke para uma ficha própria.
 - **Tamanho:** M (limite).
+
+### M-0029 — Validação do bearer e a primeira rota `USER` *(corte da M-0007, aprovado pelo Arthur em 2026-12-22)*
+
+- **Objetivo:** a cadeia de segurança valida o JWT ES256 (mesma chave, `Clock`) por porta em `auth.application.port.in`;
+  `GET /api/v1/users/me` é a primeira rota `USER`; usuário bloqueado ou excluído → 401, com uma leitura por requisição; os
+  casos de JWT adulterado da 4.2 (`JwtForge`); linha `USER` na matriz, itens (a) e (b); regra ArchUnit de
+  `com.fintrack.security`; passo `/users/me` no smoke.
+- **Depende de:** M-0007. **Dependem dela:** M-0009, M-0012, M-0013 e M-0016 (precisam de rota autenticada).
+- **Tamanho:** M.
 
 ### M-0008 — Refresh com rotação e detecção de reuso
 
@@ -227,7 +240,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 - **`arquivos:`** `backend/src/main/java/com/fintrack/{auth,security}/**`, `backend/src/main/java/com/fintrack/shared/scheduling/**`,
   `backend/src/main/resources/db/migration/V5__*.sql`, `backend/src/main/resources/application*.yml`,
   `docs/artifacts/{api,schema}.yml`.
-- **Depende de:** M-0008.
+- **Depende de:** M-0008 e M-0029.
 - **Paralelo:** com **M-0010** (se ela não estiver no mesmo trecho de `application*.yml`), **M-0013** e **M-0016**.
 - **Riscos / em aberto:** primeiro `@Scheduled` do produto (R11 deixa de passar no vácuo); o Toxiproxy do Redis exige
   `Containers` novo no `testsupport` (lado do `qa-tester`).
@@ -240,7 +253,8 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   Repete a verificação de compatibilidade do `bucket4j_jdk17-lettuce` com o Boot 4.2 (a M-0001 só resolveu metadados).
 - **`arquivos:`** `backend/src/main/java/com/fintrack/auth/{infrastructure/ratelimit,application}/**`,
   `backend/src/main/resources/application*.yml`, `backend/pom.xml`, `backend/src/main/resources/messages*.properties`.
-- **Depende de:** M-0007. **Decisão D6 (números do bloqueio) antes da expectativa.**
+- **Depende de:** M-0007. **Decisão D6 (números do bloqueio) antes da expectativa.** Entra **antes da M-0008** (gate da
+  M-0007, 2026-12-22): até ela, o login não tem limite de tentativas.
 - **Paralelo:** com **M-0008**, **M-0009** (atenção a `application*.yml`), **M-0013**, **M-0016**.
 - **Riscos / em aberto:** o teste por IP roda em contexto próprio com limites de produção (4.2); IP atrás de proxy
   depende de Q2 (só `remoteAddr` até lá).
@@ -269,7 +283,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   outras sessões.
 - **`arquivos:`** `backend/src/main/java/com/fintrack/users/**`, `backend/src/main/java/com/fintrack/auth/application/**`
   (consumo do evento de troca de senha), `backend/src/main/resources/messages*.properties`, `docs/artifacts/api.yml`.
-- **Depende de:** M-0008. **Decisão D8.**
+- **Depende de:** M-0008 e M-0029. **Decisão D8.**
 - **Paralelo:** com **M-0013**, **M-0014**, **M-0016** e com a trilha do front (M-0018 em diante).
 - **Tamanho:** P.
 
@@ -279,7 +293,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   e publica evento (o `BANK_SHARING` só terá consumidor na Fase 3).
 - **`arquivos:`** `backend/src/main/java/com/fintrack/users/{api,application,domain}/consent*/**` (ou o subpacote que a
   ficha fixar), `backend/src/main/resources/messages*.properties`, `docs/artifacts/api.yml`.
-- **Depende de:** M-0007.
+- **Depende de:** M-0029.
 - **Paralelo:** com **M-0008**, **M-0009**, **M-0010**, **M-0012**, **M-0016**.
 - **Tamanho:** P.
 
@@ -315,7 +329,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   `forbidden` (item (c) da matriz).
 - **`arquivos:`** `backend/src/main/java/com/fintrack/users/{api,application}/admin/**` (subpacote fixado na ficha),
   `docs/artifacts/api.yml`.
-- **Depende de:** M-0007 (e a atribuição de `ADMIN` da M-0006, D1).
+- **Depende de:** M-0029 (e a atribuição de `ADMIN` da M-0006, D1).
 - **Paralelo:** com **M-0008** a **M-0015** e a trilha do front.
 - **Tamanho:** P.
 
@@ -401,10 +415,13 @@ flowchart TD
   M04 --> M24["M-0024 catálogo de erros (ADR-0004)"]
   M24 --> M06
   M06["M-0006 cadastro (V3)"] --> M07["M-0007 login + JWT (V4)"]
-  M07 --> M08["M-0008 refresh + reuso"]
+  M07 --> M29["M-0029 bearer + /users/me"]
   M07 --> M10["M-0010 rate limit"]
-  M07 --> M13["M-0013 consentimentos"]
-  M07 --> M16["M-0016 admin"]
+  M10 --> M08["M-0008 refresh + reuso"]
+  M29 --> M09
+  M29 --> M12
+  M29 --> M13["M-0013 consentimentos"]
+  M29 --> M16["M-0016 admin"]
   M08 --> M09["M-0009 logout + revogação (V5)"]
   M08 --> M11["M-0011 forgot/reset (V6)"]
   M10 --> M11
@@ -427,7 +444,7 @@ flowchart TD
 |---|---|---|---|
 | J1 | — | M-0004 ∥ M-0005 | `Taskfile.yml`, `application*.yml` (recomendo série) |
 | J1b | M-0004 fechada e ADR-0004 aceito | M-0024 ∥ M-0005 | nenhum: escopos disjuntos (`shared/problem/**` e bundles × migration, `shared/audit/**`, compose) |
-| J2 | M-0007 | M-0008 → M-0009 ∥ M-0010 ∥ M-0013 ∥ M-0016 | `api.yml` (regenerar), `MatrizDeAutorizacao`, `messages*.properties`, `pom.xml` (M-0010) |
+| J2 | M-0029 | M-0010 → M-0008 → M-0009 ∥ M-0013 ∥ M-0016 | `api.yml` (regenerar), `MatrizDeAutorizacao`, `messages*.properties`, `pom.xml` (M-0010) |
 | J3 | M-0011 | trilha back (M-0012, M-0014 → M-0015, M-0016, M-0017) ∥ trilha front (M-0018 → M-0019 → M-0020) | `api.yml` + client gerado do front (ver M-0018) |
 
 **Condição para qualquer par paralelo:** os globs da seção 2 são aproximados e vários se sobrepõem

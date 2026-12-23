@@ -1,7 +1,8 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V3 (M-0006, 2026-12-20): V1 de infraestrutura, a trilha de auditoria (V2) e usuários e consentimentos (V3).
-versao_do_esquema: 3
+# Estado: V4 (M-0007, 2026-12-22): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3) e os
+# refresh tokens (V4).
+versao_do_esquema: 4
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -9,6 +10,8 @@ migrations:
     arquivo: V2__trilha_de_auditoria.sql
   - versao: 3
     arquivo: V3__usuarios_e_consentimentos.sql
+  - versao: 4
+    arquivo: V4__refresh_tokens.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -103,3 +106,29 @@ tabelas:
     indices:
       - nome: ix_consents_user
         colunas: [user_id]
+  refresh_tokens:
+    descricao: >-
+      Refresh tokens (ADR-0001 seção 3): só o SHA-256 do token, nunca o token. family_id é novo a cada login; parent_id,
+      used_at, revoked_at e revoked_reason (LOGOUT, ROTATED ou REUSE_DETECTED) são da rotação e do logout, ainda não
+      escritos. created_at dá o teto de vida da família (linha raiz). As duas chaves estrangeiras são ON DELETE RESTRICT.
+      A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do esquema); TRUNCATE, ninguém.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      family_id: {tipo: uuid, nulo: false}
+      token_hash: {tipo: bytea, nulo: false}
+      parent_id: {tipo: uuid, nulo: true, referencia: refresh_tokens.id}
+      created_at: {tipo: timestamptz, nulo: false}
+      expires_at: {tipo: timestamptz, nulo: false}
+      used_at: {tipo: timestamptz, nulo: true}
+      revoked_at: {tipo: timestamptz, nulo: true}
+      revoked_reason: {tipo: text, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_refresh_tokens_hash
+        colunas: [token_hash]
+        unico: true
+      - nome: ix_refresh_tokens_familia
+        colunas: [family_id]
+      - nome: ix_refresh_tokens_usuario_expiracao
+        colunas: [user_id, expires_at]

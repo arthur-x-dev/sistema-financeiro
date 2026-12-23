@@ -26,8 +26,8 @@
   `I` (stub no fim do script do papel) e `E` (o teste de reaplicação contaminava o Postgres singleton e escondia a V2;
   confirmada pelo Arthur).
 - [ ] **`task smoke` com os dois papéis** (item 4b da M-0005): só roda no CI; conferir no PR da `m-0005`.
-- [ ] **P3 da M-0005 na M-0007**: `registrar` participa da transação do chamador (REQUIRED); revisitar se a auditoria
-  de tentativa que falha (login recusado) exigir `REQUIRES_NEW`.
+- [x] **P3 da M-0005 na M-0007**: `registrar` segue em `REQUIRED` (gate da M-0007); o login recusado audita sem
+  transação em volta, e um teste guarda isso.
 - [x] **M-0006** (cadastro de usuário com consentimento): fechada CONFORME no 2º confronto em 2026-12-21; ajuste
   pós-confronto 502 → 503 do `provider-unavailable` no customizer do OpenAPI (causa `I`, decisão do Arthur).
 - [x] **M-0025** (gitleaks verde no PR #8): fechada CONFORME em 2026-12-21. A senha de exemplo do OpenAPI do
@@ -54,11 +54,21 @@
   `OpenApiConfig` tem ordem de chaves fixa, e `task api:export` não suja mais o `api.yml` (causa `M-0006 I`, confirmada
   pelo Arthur). O teste guarda a ordem só dos exemplos do customizer; o resto do arquivo (springdoc) não tem teste de
   ordem.
-- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. Decisão D7 (TTLs) já
-  aprovada em 2026-12-20 (`docs/fases/fase-1.md`, seção 4). Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
-  P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
-  `docs/references/privilegios-do-postgres-em-teste.md`; rota nova, exceção de domínio ou OpenAPI lê
-  `docs/references/armadilhas-de-rota-e-contrato.md`.
+- [x] **M-0007** (login e emissão do JWT ES256, V4 `refresh_tokens`): fechada CONFORME no 2º confronto em 2026-12-23.
+  O primeiro achou e-mail com U+0000 dando 500 e senha só de espaços que cadastrava e não entrava (causas propostas, a
+  confirmar: `E` nas duas, e `D` na escolha de corrigir o login). `task mutation` em 44 de 44.
+- [ ] **M-0030** (mascaramento confunde UUID com cartão): `Mascaramento.CARTAO` aceita 16 dígitos com hífen e corta 0,13%
+  dos UUIDs (medido em 1 milhão), inclusive o `correlationId` do log e os detalhes da auditoria. Derrubou o
+  `LogMascaramentoIT:97` no CI da `main` (51197335237, job `cover`). Teste com UUID fixo, por exemplo
+  `72298592-1365-4387-b7e6-d4730c4cb3de`. Logo depois da M-0007.
+- [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
+  `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
+  nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
+- [ ] **M-0010** (rate limit do login) entra **antes** da M-0008 (gate da M-0007). Decisão D6 já aprovada em 2026-12-20.
+- [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
+  Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
+- [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
+  caractere em texto. Ficha própria, que também decide a regra para todo texto de entrada.
 
 ## Dívidas conhecidas
 
@@ -83,7 +93,8 @@
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
 - **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Na M-0027,
-  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Medir de novo na M-0007.
+  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Na M-0007,
+  1 min 39 s com a bateria do login: passou do limite, aceito no gate; reduzir numa ficha própria, sem cortar teste.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
 - **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e

@@ -38,6 +38,9 @@ class OpenApiCompletudeIT {
     private static final String PADRAO_DO_TYPE = "^urn:fintrack:problem:[a-z]+(-[a-z]+)*$";
     private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
     private static final String CADASTRO = "/api/v1/auth/register";
+    private static final String LOGIN = "/api/v1/auth/login";
+    /** Públicas cuja própria lógica responde 401 (ADR-0004 seção 4: «os erros da lógica dela»). */
+    private static final Set<String> PUBLICAS_COM_401 = Set.of("post " + LOGIN);
 
     @Value("${local.server.port}")
     int porta;
@@ -233,7 +236,9 @@ class OpenApiCompletudeIT {
             if (temEntrada) {
                 assertThat(status).as("%s tem corpo ou parâmetro: 400 validation", op).contains("400");
             }
-            if (linha.nivel() == Nivel.PUBLICO) {
+            if (PUBLICAS_COM_401.contains(op.metodo() + " " + op.caminho())) {
+                assertThat(status).as("%s recusa credencial: 401", op).contains("401");
+            } else if (linha.nivel() == Nivel.PUBLICO) {
                 assertThat(status).as("%s é pública: sem 401", op).doesNotContain("401");
             } else {
                 assertThat(status).as("%s é protegida: 401", op).contains("401");
@@ -275,5 +280,29 @@ class OpenApiCompletudeIT {
         assertThat(mapa(sucesso.get("properties")).keySet()).containsExactlyInAnyOrder("id", "email", "displayName",
                 "roles");
         assertThat(cadastro.respostas().get("201")).isNotNull();
+    }
+
+    @Test
+    void deve_documentar_o_login_com_200_400_e_401_sem_token_de_verdade_no_exemplo_quando_e_a_m_0007()
+            throws Exception {
+        // prova: o contrato do login e exemplo que o gitleaks libera · mata: rota sem 401; exemplo com cara de JWT
+        Map<String, Object> doc = documento();
+        Operacao login = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals(LOGIN) && o.metodo().equals("post")).findFirst()
+                .orElseThrow(() -> new AssertionError("POST " + LOGIN + " não está no contrato"));
+
+        assertThat(login.respostas().keySet()).contains("200", "400", "401")
+                .doesNotContain("201", "403", "404", "405", "409", "500", "default");
+        Map<String, Object> pedido = resolver(doc, mapa(mapa(mapa(login.corpo().get("requestBody")).get("content"))
+                .get("application/json")).get("schema"));
+        assertThat(mapa(pedido.get("properties")).keySet()).containsExactlyInAnyOrder("email", "password");
+        assertThat(mapa(mapa(pedido.get("properties")).get("password"))).containsEntry("maxLength", 128);
+        Map<String, Object> midia = mapa(mapa(mapa(login.respostas().get("200")).get("content"))
+                .get("application/json"));
+        Map<String, Object> sucesso = resolver(doc, midia.get("schema"));
+        assertThat(mapa(sucesso.get("properties")).keySet())
+                .containsExactlyInAnyOrder("accessToken", "tokenType", "expiresIn");
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
+                assertThat(String.valueOf(mapa(e).get("accessToken"))).startsWith("exemplo"));
     }
 }

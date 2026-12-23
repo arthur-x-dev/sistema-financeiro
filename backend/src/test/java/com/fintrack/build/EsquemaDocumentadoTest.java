@@ -104,4 +104,24 @@ class EsquemaDocumentadoTest {
         assertThat(cc.get("revoked_at")).containsEntry("nulo", true);
         assertThat((List<String>) consents.get("chave_primaria")).containsExactly("id");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_refresh_tokens_com_colunas_indices_e_referencias_quando_a_v4_existe() {
+        // M-0007 · mata: migration sem o artefato
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("refresh_tokens");
+        Map<String, Object> tabela = (Map<String, Object>) tabelas.get("refresh_tokens");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) tabela.get("colunas");
+        assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "family_id", "token_hash", "parent_id",
+                "created_at", "expires_at", "used_at", "revoked_at", "revoked_reason");
+        assertThat(colunas.get("token_hash")).containsEntry("tipo", "bytea").containsEntry("nulo", false);
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+        assertThat(colunas.get("parent_id")).containsEntry("referencia", "refresh_tokens.id").containsEntry("nulo", true);
+        assertThat(colunas.get("created_at")).containsEntry("tipo", "timestamptz").containsEntry("nulo", false);
+        assertThat((List<String>) tabela.get("chave_primaria")).containsExactly("id");
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
+        assertThat(indices).extracting(i -> String.valueOf(i.get("colunas")))
+                .containsExactlyInAnyOrder("[token_hash]", "[family_id]", "[user_id, expires_at]");
+    }
 }

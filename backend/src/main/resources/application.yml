@@ -75,6 +75,11 @@ fintrack:
   # Trilha de auditoria (M-0005): chave do HMAC do IP, mínimo 32 caracteres, sem padrão (ausente ou curta derruba a partida).
   audit:
     ip-hmac-key: ${FINTRACK_AUDIT_IP_HMAC_KEY:}
+  # Access token ES256 (M-0007): o PEM PKCS#8 inteiro em base64 (EC P-256) e o kid que vai no cabeçalho. Sem padrão:
+  # faltando ou inválido, a partida falha.
+  jwt:
+    private-key: ${FINTRACK_JWT_PRIVATE_KEY:}
+    key-id: ${FINTRACK_JWT_KEY_ID:}
   # Cadastro (M-0006): OPEN deixa aberto; FIRST_USER_ONLY (padrão de prod) fecha depois do primeiro usuário, que vira ADMIN.
   # Só os dois valores exatos: qualquer outro derruba a partida (um erro de digitação não pode abrir o cadastro).
   signup:
