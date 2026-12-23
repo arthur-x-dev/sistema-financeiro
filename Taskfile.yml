@@ -184,11 +184,18 @@ tasks:
           echo ".env gerado com valores aleatórios (não versionado)"
         fi
         # acrescenta só o que falta (um .env antigo não tem as variáveis da M-0005); nunca regrava o que já existe
-        for nome in POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY; do
+        for nome in POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY FINTRACK_JWT_PRIVATE_KEY FINTRACK_JWT_KEY_ID; do
           if ! grep -Eq "^${nome}=.+" .env; then
+            if [ "$nome" = "FINTRACK_JWT_PRIVATE_KEY" ]; then
+              # chave ES256 (M-0007): o PEM PKCS#8 inteiro em base64, numa linha
+              pem="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)" || exit 1
+              valor="$(printf '%s\n' "$pem" | base64 | tr -d '\n')"
+            else
+              valor="$(sorteio)"
+            fi
             sed -i "/^${nome}=/d" .env
             [ -z "$(tail -c1 .env)" ] || echo >> .env
-            echo "${nome}=$(sorteio)" >> .env
+            echo "${nome}=${valor}" >> .env
             echo "${nome} acrescentada ao .env"
           fi
         done

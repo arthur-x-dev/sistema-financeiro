@@ -3,7 +3,9 @@ package com.fintrack.users.infrastructure;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
+import com.fintrack.users.application.VerifyCredentialsService;
 import com.fintrack.users.application.port.in.RegisterUser;
+import com.fintrack.users.application.port.in.VerifyCredentials;
 import com.fintrack.users.application.port.out.PasswordHasher;
 import com.fintrack.users.application.port.out.UserStore;
 import java.time.Clock;
@@ -37,6 +39,11 @@ class UsersConfig {
         @Bean
         UserStore userStore(JdbcTemplate jdbc) {
             return new UserStoreJdbc(jdbc);
+        }
+
+        @Bean
+        VerifyCredentials verifyCredentials(UserStore usuarios, PasswordHasher hasher) {
+            return new VerifyCredentialsService(usuarios, hasher);
         }
 
         @Bean

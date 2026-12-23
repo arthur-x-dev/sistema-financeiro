@@ -9,6 +9,7 @@ em `docs/mudancas/`.
 - JDK 21 (Temurin) no `PATH`.
 - [Task](https://taskfile.dev) 3.x: o `Taskfile.yml` é a única porta de comando.
 - Docker, para os testes de integração e E2E (Testcontainers), para o `oasdiff` do `task api:check` e para o gitleaks do `task secrets` (que o `task check` roda).
+- `openssl`, para o `task up` gerar a chave do JWT.
 - O Maven vem do wrapper na raiz (`./mvnw`); não precisa instalar.
 
 ## Build e testes
@@ -50,6 +51,11 @@ também lê) e a aplicação conecta como `fintrack_app` (`POSTGRES_APP_PASSWORD
 em `audit_log`. O script de `docker/postgres/` cria o papel; o `task up` o aplica sozinho num volume antigo e gera as
 senhas que faltarem no `.env`. `FINTRACK_AUDIT_IP_HMAC_KEY` (mínimo 32 caracteres, sem valor padrão) é a chave do HMAC
 do IP da trilha: sem ela a aplicação não sobe.
+
+O access token é um JWT ES256. `FINTRACK_JWT_PRIVATE_KEY` (o PEM PKCS#8 inteiro, em base64, de uma chave EC P-256) e
+`FINTRACK_JWT_KEY_ID` (o `kid` do cabeçalho) não têm valor padrão: sem eles a aplicação não sobe, inclusive no
+`task dev`. O `task up` gera os dois no `.env` (usa o `openssl`) e nunca os regrava. No compose o cadastro fica aberto
+(`FINTRACK_SIGNUP_MODE=OPEN`, sobrescrevível).
 
 ## Compose, imagem, CI e scans
 

@@ -2,11 +2,14 @@ package com.fintrack.users.infrastructure;
 
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.users.application.port.in.ConsentPurpose;
+import com.fintrack.users.application.port.out.CredencialArmazenada;
 import com.fintrack.users.application.port.out.NovoUsuario;
 import com.fintrack.users.application.port.out.UserStore;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,6 +27,10 @@ class UserStoreJdbc implements UserStore {
     private static final String INSERT_CONSENTIMENTO = "insert into consents (id, user_id, purpose, policy_version, "
             + "granted_at, revoked_at, created_at, updated_at, created_by, version) "
             + "values (?, ?, ?, ?, ?, null, ?, ?, null, 0)";
+
+    // o cast é o que faz a comparação ser a do citext: com o parâmetro como varchar o Postgres compararia como texto
+    private static final String BUSCA_POR_EMAIL = "select id, password_hash, status, roles from users "
+            + "where email = cast(? as citext) and deleted_at is null";
 
     private final JdbcTemplate jdbc;
 
@@ -60,6 +67,13 @@ class UserStoreJdbc implements UserStore {
             // a unicidade do e-mail é do índice; a causa fica fora do corpo da resposta
             throw new ConflitoException();
         }
+    }
+
+    @Override
+    public Optional<CredencialArmazenada> buscarPorEmail(String email) {
+        return jdbc.query(BUSCA_POR_EMAIL, (rs, linha) -> new CredencialArmazenada(rs.getObject("id", UUID.class),
+                rs.getString("password_hash"), rs.getString("status"),
+                List.of((String[]) rs.getArray("roles").getArray())), email).stream().findFirst();
     }
 
     @Override

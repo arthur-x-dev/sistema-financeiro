@@ -2,6 +2,7 @@ package com.fintrack.users.application.port.out;
 
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Porta de saída da persistência de usuários e consentimentos. Todas as operações participam da transação de quem chama. */
@@ -15,6 +16,9 @@ public interface UserStore {
 
     /** @throws com.fintrack.shared.problem.ConflitoException se o e-mail já pertence a um usuário não apagado */
     void inserir(NovoUsuario usuario);
+
+    /** A credencial do usuário não apagado com esse e-mail, sem olhar a caixa. */
+    Optional<CredencialArmazenada> buscarPorEmail(String email);
 
     void inserirConsentimento(UUID usuario, ConsentPurpose finalidade, String versaoDaPolitica, Instant concedidoEm);
 }
