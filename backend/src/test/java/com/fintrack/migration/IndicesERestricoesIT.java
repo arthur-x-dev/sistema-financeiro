@@ -283,4 +283,73 @@ class IndicesERestricoesIT {
         executar(consentimento(dono, "TERMS"));
         recusado("delete from users where id = '" + dono + "'", "23503");
     }
+
+    // ---- M-0007: refresh_tokens (V4) ---------------------------------------------------------------------------
+
+    private static String refresh(UUID id, UUID dono, String hashHex, String pai, String motivo) {
+        return "insert into refresh_tokens (id, user_id, family_id, token_hash, parent_id, created_at, expires_at, "
+                + "used_at, revoked_at, revoked_reason) values ('" + id + "', '" + dono + "', '" + UUID.randomUUID()
+                + "', decode('" + hashHex + "', 'hex'), " + pai + ", now(), now() + interval '14 days', null, null, "
+                + motivo + ")";
+    }
+
+    private static String hashNovo() {
+        return UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_mais_a_criacao_quando_refresh_tokens_e_criada() throws SQLException {
+        // prova: o DER do ADR-0001 e o created_at do teto de 30 dias (D7); sem «aud» (registro técnico) · mata: coluna a
+        // mais ou a menos, hash em texto
+        assertThat(colunas("refresh_tokens", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("family_id", "uuid NOT NULL"),
+                Map.entry("token_hash", "bytea NOT NULL"),
+                Map.entry("parent_id", "uuid NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("expires_at", "timestamp with time zone NOT NULL"),
+                Map.entry("used_at", "timestamp with time zone NULL"),
+                Map.entry("revoked_at", "timestamp with time zone NULL"),
+                Map.entry("revoked_reason", "text NULL")));
+        assertThat(colunasDaChavePrimaria("refresh_tokens")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_o_hash_unico_e_os_indices_de_familia_e_de_usuario_quando_refresh_tokens_e_criada()
+            throws SQLException {
+        // prova: ADR-0001 seção 3 · mata: índice faltando ou hash sem UNIQUE
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'refresh_tokens'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).containsPattern("(?i)CREATE UNIQUE INDEX .* \\(token_hash\\)"))
+                .anySatisfy(def -> assertThat(def).contains("(family_id)"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id, expires_at)"));
+    }
+
+    @Test
+    void deve_recusar_hash_repetido_dono_ou_pai_inexistente_e_motivo_desconhecido_quando_refresh_tokens_recebe()
+            throws SQLException {
+        // prova: UK, as duas FKs e o CHECK do motivo · mata: restrição ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
+        String hash = hashNovo();
+        UUID raiz = UUID.randomUUID();
+        executar(refresh(raiz, dono, hash, "null", "null"));
+
+        recusado(refresh(UUID.randomUUID(), dono, hash, "null", "null"), "23505");
+        recusado(refresh(UUID.randomUUID(), UUID.randomUUID(), hashNovo(), "null", "null"), "23503");
+        recusado(refresh(UUID.randomUUID(), dono, hashNovo(), "'" + UUID.randomUUID() + "'", "null"), "23503");
+        recusado(refresh(UUID.randomUUID(), dono, hashNovo(), "null", "'EXPIRED'"), "23514");
+        for (String motivo : List.of("'LOGOUT'", "'ROTATED'", "'REUSE_DETECTED'")) {
+            executar(refresh(UUID.randomUUID(), dono, hashNovo(), "'" + raiz + "'", motivo));
+        }
+    }
+
+    @Test
+    void deve_ter_on_delete_restrict_nas_duas_referencias_quando_refresh_tokens_e_criada() throws SQLException {
+        // prova: ADR-0001 seção 3, toda FK é RESTRICT · mata: ON DELETE CASCADE
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.refresh_tokens'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+    }
 }
