@@ -54,11 +54,14 @@
   `OpenApiConfig` tem ordem de chaves fixa, e `task api:export` não suja mais o `api.yml` (causa `M-0006 I`, confirmada
   pelo Arthur). O teste guarda a ordem só dos exemplos do customizer; o resto do arquivo (springdoc) não tem teste de
   ordem.
-- [ ] **M-0007** (login, JWT ES256, primeira rota protegida): próxima ficha, por `/expectativa`. Decisão D7 (TTLs) já
-  aprovada em 2026-12-20 (`docs/fases/fase-1.md`, seção 4). Leva o modo `OPEN` no compose para o smoke «cadastro → login» (P10 da M-0006) e revisita a
-  P3 da M-0005 (auditoria de tentativa que falha). Ficha que mexer em privilégio do Postgres lê antes
-  `docs/references/privilegios-do-postgres-em-teste.md`; rota nova, exceção de domínio ou OpenAPI lê
-  `docs/references/armadilhas-de-rota-e-contrato.md`.
+- [ ] **M-0007** (login e emissão do JWT ES256, V4 `refresh_tokens`): expectativa aprovada em 2026-12-22, cortada no gate.
+- [ ] **M-0030** (mascaramento confunde UUID com cartão): `Mascaramento.CARTAO` aceita 16 dígitos com hífen e corta 0,13%
+  dos UUIDs (medido em 1 milhão), inclusive o `correlationId` do log e os detalhes da auditoria. Derrubou o
+  `LogMascaramentoIT:97` no CI da `main` (51197335237, job `cover`). Teste com UUID fixo, por exemplo
+  `72298592-1365-4387-b7e6-d4730c4cb3de`. Logo depois da M-0007.
+- [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Rota
+  nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
+- [ ] **M-0010** (rate limit do login) entra **antes** da M-0008 (gate da M-0007). Decisão D6 já aprovada em 2026-12-20.
 
 ## Dívidas conhecidas
 
@@ -83,7 +86,8 @@
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
 - **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Na M-0027,
-  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Medir de novo na M-0007.
+  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Na M-0007,
+  1 min 39 s com a bateria do login: passou do limite, aceito no gate; reduzir numa ficha própria, sem cortar teste.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
 - **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
