@@ -2,8 +2,8 @@
 id: M-0007
 titulo: Fazer login e emitir o access token ES256 com o refresh em cookie (POST /api/v1/auth/login, V4 refresh_tokens)
 origem: pedido do Arthur em 2026-12-22 («abre a M-0007»); docs/fases/fase-1.md, seção «M-0007»; D7 aprovada em 2026-12-20; ADR-0001 (seções 2, 3 e 4); ADR-0002 (4.2, S1, seção 5); ADR-0004 seção 4
-status: expectativa
-expectativa_commit:
+status: confrontada
+expectativa_commit: e39220e
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -16,7 +16,7 @@ arquivos:
   - Taskfile.yml               # SÓ o alvo `up` (chave e kid no .env)
   - docker-compose.yml         # SÓ as variáveis novas do serviço app
   - .env.example
-  - README.md                  # SÓ o parágrafo de Configuração (a chave passa a ser obrigatória)
+  - README.md                  # SÓ o parágrafo de Configuração (a chave passa a ser obrigatória) e o `openssl` em «Pré-requisitos» (emenda)
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
   - docs/artifacts/README.md   # SÓ o parágrafo «Estado»
@@ -48,6 +48,9 @@ testes:
   - backend/src/test/resources/META-INF/spring.factories
   - tests/taskfile/alvos-infra.sh
   - tests/smoke/smoke.sh
+  - backend/src/test/java/com/fintrack/auth/application/port/out/NovoRefreshTokenTest.java          # emenda
+  - backend/src/test/java/com/fintrack/auth/infrastructure/AuthConfigTest.java                      # emenda
+  - backend/src/test/java/com/fintrack/auth/api/ConsentimentosObrigatoriosValidatorTest.java        # emenda
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
@@ -59,7 +62,9 @@ regras: [2, 4]
 
 Quem se cadastrou faz `POST /api/v1/auth/login` e recebe no corpo um access token JWT ES256 de 15 minutos e, no cookie
 `fintrack_rt`, um refresh opaco de 14 dias, do qual o banco guarda só o SHA-256. Toda recusa (e-mail inexistente, senha
-errada, usuário `LOCKED`, `PENDING_DELETION` ou excluído) é o mesmo 401 `unauthenticated`.
+errada, usuário `LOCKED`, `PENDING_DELETION` ou excluído) é o mesmo 401 `unauthenticated`. E-mail malformado (inclusive
+com U+0000) é 400 `validation`, antes de chegar ao banco; toda senha que o cadastro aceita, inclusive só de espaços,
+entra (emenda).
 
 ## Por quê
 
@@ -106,8 +111,11 @@ própria se a expectativa passasse de 15 arquivos de produção; passa (ver «Ta
   `UsersConfig.SemBanco`). Falha de partida com o nome da variável (`FINTRACK_JWT_PRIVATE_KEY` ou `FINTRACK_JWT_KEY_ID`),
   em ASCII.
 - `api.LoginController`: `POST /api/v1/auth/login`; os DTOs `LoginRequest(String email, String password)` e
-  `LoginResponse(String accessToken, String tokenType, long expiresIn)`. `LoginRequest` com `@NotBlank`, e-mail até 254,
-  senha até 128, **sem mínimo** (o login não aplica a política do cadastro). Resposta 200
+  `LoginResponse(String accessToken, String tokenType, long expiresIn)`. `LoginRequest` (emenda): e-mail
+  `@NotBlank @Email @Size(min = 1, max = 254)`, como no `CadastroRequest`, com `format = "email"` no `@Schema`; senha
+  `@NotNull @Size(min = 1, max = 128)`, **sem `@NotBlank` e sem a política do cadastro**, e entregue ao caso de uso como
+  veio, sem aparar. O cadastro não muda. O `api.yml` passa a publicar `format: email` no `LoginRequest`: regenerar com
+  `task api:export`. Resposta 200
   `{"accessToken", "tokenType": "Bearer", "expiresIn"}` (segundos) e
   `Set-Cookie: fintrack_rt=…; Path=/api/v1/auth; Max-Age=<do caso de uso>; Secure; HttpOnly; SameSite=Strict`, sem
   `Domain`. O IP é o `remoteAddr`. Recusa: 401 `unauthenticated` por exceção nova em `shared/problem`, mapeada no
@@ -191,6 +199,10 @@ No repositório, o vermelho é de compilação (as classes não existem). Cada m
 - [ ] `task lint`, `task db:check`, `task api:check` e `task secrets` verdes
 - [ ] `docs/artifacts/api.yml`, `schema.yml` e o «Estado» do `docs/artifacts/README.md` no mesmo commit
 - [ ] `task smoke` verde, com «cadastro: 201», «login: 200» e o cookie `fintrack_rt`
+- [ ] (emenda) login com e-mail malformado ou com U+0000: 400 `validation` no campo `email`, sem linha na trilha
+- [ ] (emenda) cadastro com senha de 12 espaços e login com ela: 201 e 200
+- [ ] (emenda) `docs/artifacts/api.yml` com `format: email` no `LoginRequest.email`
+- [ ] (emenda) `openssl` em «Pré-requisitos» do `README.md`
 - [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Decisões do gate
@@ -207,5 +219,170 @@ Aprovadas pelo Arthur em 2026-12-22, todas como recomendadas:
 8. O login documenta 401 sendo rota pública (exceção nomeada no `OpenApiCompletudeIT`).
 9. Login sem limite de tentativas até a M-0010, que entra antes da M-0008.
 
+## Emenda (2026-12-22, aprovada pelo Arthur)
+
+**Motivo:** o confronto da primeira rodada (abaixo) deu DIVERGE. O Arthur aprovou a emenda e pediu, nas palavras dele:
+«quero todos os mutantes resolvidos nesse pr, aprovo a ficha».
+
+### O que muda na expectativa
+
+1. `LoginRequest.email` ganha `@Email` (máximo de 254 mantido): o e-mail com U+0000 deixa de dar 500 e não chega ao
+   banco. O `api.yml` muda (`format: email`).
+2. `LoginRequest.password` troca `@NotBlank` por `@NotNull`: quem cadastrou senha só de espaços entra. O cadastro não
+   muda.
+3. Os quatro mutantes sobreviventes do confronto e os doze não mortos do PIT ganham teste.
+4. A chave no formato do `openssl` (pública embutida) ganha teste na suíte, gerada em tempo de teste.
+5. `openssl` entra em «Pré-requisitos» do `README.md` (`arquivos:` ampliado nesse item).
+
+Ficam fora, por não terem sido decididos: o nome novo do starter do resource server, a 8080 do compose em todas as
+interfaces e o U+0000 no `displayName` do cadastro (M-0006).
+
+### Casos novos, vermelhos contra a implementação da primeira rodada
+
+- `LoginWebTest`, «e-mail sem arroba», «e-mail com U+0000 antes da arroba» e «e-mail com U+0000 no domínio» · prova:
+  400 no campo `email`, sem chamar o caso de uso · mata: `LoginRequest` sem `@Email`.
+- `LoginWebTest.deve_entregar_a_senha_como_veio…`, «senha só de 12 espaços» · prova: chega ao caso de uso como veio ·
+  mata: `@NotBlank` na senha.
+- `LoginE2E.deve_responder_400_sem_chegar_ao_banco_quando_o_email_traz_u0000` · prova: 400 e nenhuma linha na trilha ·
+  mata: `LoginRequest` sem `@Email`.
+- `LoginE2E.deve_entrar_quando_a_senha_do_cadastro_e_so_de_espacos` · prova: 201 no cadastro e 200 no login · mata:
+  `@NotBlank` na senha do login, ou `strip` em qualquer camada.
+
+### Casos que guardam código já certo (nascem verdes)
+
+- `LoginServiceTest.deve_auditar_a_recusa_sem_abrir_transacao…` · mata: recusa dentro de transação.
+- `VerifyCredentialsServiceTest.deve_omitir_o_hash_no_toString…` · mata: `toString` padrão da `CredencialArmazenada`.
+- `NovoRefreshTokenTest` (2 casos) · mata: sem cópia na entrada; sem cópia no acessor.
+- `Es256AccessTokenIssuerTest`, a asserção do eco e os casos «texto longo que não é PEM» e «DER sem o PEM em volta» ·
+  mata: chave ecoada, em base64 ou decodificada, no erro.
+- `Es256AccessTokenIssuerTest.deve_assinar_quando_a_chave_vem_no_formato_do_openssl…` · mata: aceitar só o DER que o
+  JDK gera.
+- `AuthConfigTest` · mata: fábrica que devolve nulo; `kid` sem conferência (PIT, 7 mutantes sem cobertura).
+- `ConsentimentosObrigatoriosValidatorTest` · mata: nulo tratado como inválido (PIT, código da M-0006).
+- `LoginWebTest` e `LoginServiceTest`, os `toString` agora dizem o tipo · mata: `toString` vazio (PIT, 4 mutantes).
+- `IndicesERestricoesIT.deve_aceitar_dois_tokens_na_mesma_familia…` · mata: `UNIQUE` em `family_id` ou em
+  `(user_id, expires_at)`; índice parcial; `UNIQUE` do hash só entre as não revogadas.
+- `LoginWebTest.deve_levar_ao_caso_de_uso_o_email_bem_formado_de_254_caracteres` e «senha com espaços nas pontas» ·
+  mata: máximo de 253; senha aparada.
+
+### Testes existentes que mudaram, e por quê
+
+| Teste | Mudança | Por quê |
+|---|---|---|
+| `LoginWebTest`, caso «e-mail enorme» | vira «e-mail de 255», bem formado | com o `@Email`, o local de 250 caracteres cairia pelo formato e o caso deixaria de provar o `@Size` |
+| `LoginWebTest`, caso «senha em branco» (`""`) | renomeado para «senha vazia»; somado «senha nula» | senha em branco passa a valer; só a vazia e a nula são recusadas |
+| `LoginWebTest` e `LoginServiceTest`, casos de `toString` | exigem também o nome do tipo | o PIT mostrou que `toString` vazio passava |
+| `Es256AccessTokenIssuerTest`, recusas | a asserção do eco deixa de pular chave curta e passa a olhar as causas e o texto decodificado | era frouxa (achado do confronto) |
+| `LoginServiceTest`, dublê de transação | conta as transações abertas | para o caso da recusa |
+| `ChaveJwtDeTeste` | ganha `emBase64ComPublicaEmbutida` | formato do `openssl` |
+
+Nenhum teste foi apagado.
+
+**Varredura do raio** (`grep` em `backend/src/test`, `tests/`, `docs/` por login com e-mail malformado, senha em branco,
+`NotBlank`, `auth/login`): só o `LoginWebTest` fixava o comportamento antigo. `LoginE2E`, `LoginComPapelRestritoIT`
+e o `smoke.sh` usam e-mails bem formados (a `MatrizDeAutorizacao` só lista a rota). As descrições `openapi.login.400` e `401` continuam
+verdadeiras. Nenhum documento descreve 401 para e-mail malformado nem 400 para senha em branco.
+
+**Janela do confronto:** `expectativa_commit:` passa a ser o commit desta emenda, e entra `inicio_commit: e39220e`.
+Assim `task confrontar` mede a implementação desde `e39220e` e `git diff <expectativa_commit> -- backend/src/test tests`
+não acusa os testes da emenda.
+
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+Confronto de 2026-12-22 pelo `qa-tester`, sobre o working tree (sem commit) contra a expectativa `e39220e`.
+
+### Relatório mecânico
+
+`task confrontar -- M-0007`: 35 arquivos, todos dentro do escopo; **CONFORME (mecânico)**.
+
+### Suíte
+
+| Alvo | Resultado |
+|---|---|
+| `task lint` | verde |
+| `task test` | verde (470 de unidade) |
+| `task cover` | verde (470 de unidade e 179 de `*IT`/`*E2E`, gates do JaCoCo cumpridos) |
+| `task mutation` | 73% (32 de 44; 7 sem cobertura; força 86%) |
+| `task api:check`, `db:check`, `secrets`, `scan` | verdes (`secrets` só lê commits) |
+| `task smoke` | rodado pelo loop principal: cadastro 201, login 200, JWT no corpo, cookie HttpOnly |
+
+`git diff e39220e -- backend/src/test tests` vazio e nenhum teste não versionado: **nenhum teste alterado**.
+
+### Mutantes
+
+Aplicados numa cópia descartável no scratchpad (sem `.env`), um de cada vez, com o sha256 do arquivo conferido igual
+antes e depois de cada restauração. O `git status --short` do repositório é o mesmo do início. **57 mutantes, 53 mortos,
+4 sobreviventes.**
+
+| Mutante | Quem matou | sha256 antes = depois |
+|---|---|---|
+| isca vazia; retorno antes do `matches`; `matches` duas vezes; status ignorado; status antes do hash; `matches` ignorado | `VerifyCredentialsServiceTest` | `dadfcce70e3e` |
+| refresh em claro; access 30 min; refresh 30 d; refresh de 16 bytes; família fixa; `jti` fixo; relógio do sistema; auditoria fora da transação; `insert` fora da transação; recusa sem auditoria; e-mail na auditoria | `LoginServiceTest` | `bcc50cb9b277` |
+| `toString` de `LoginCommand`; de `LoginResult` | `LoginServiceTest` | `53ff5c420777`; `c375da9b52b3` |
+| `toString` de `LoginRequest`; de `LoginResponse` | `LoginWebTest` | `68bd4005a94e`; `68a99c48ccf7` |
+| cookie sem `HttpOnly`, sem `Secure`, `Lax`, `Path=/`, com `Domain`, `Max-Age` fixo; IP do `X-Forwarded-For` | `LoginWebTest` | `4f13c53fe80e` |
+| senha com mínimo 12; senha sem máximo; e-mail sem máximo | `LoginWebTest` | `68bd4005a94e` |
+| sem o mapeamento do 401; `permitAll` sem método | `LoginWebTest` | `a76e637414a7`; `edfdaa13aeaf` |
+| `permitAll` em `POST /api/v1/auth/**` | `MatrizDeAutorizacaoE2E` (os `*IT` sozinhos não matam) | `edfdaa13aeaf` |
+| sem `kid`; sem conferir a curva; aceitar `kid` em branco; claim a mais; `exp` em ms; chave ecoada no erro da curva | `Es256AccessTokenIssuerTest` | `f11833256913` |
+| chave com padrão no `application.yml`; compose com `FIRST_USER_ONLY`; `.env.example` com valor | `LoginConfiguracaoTest` | `de82320c472a`; `a3502adfbfaa`; `88d79008818c` |
+| `task up` sem a chave; que regrava; que imprime o valor | `tests/taskfile/alvos-infra.sh` | `692d66d484f1` |
+| busca sem `deleted_at`; sem o cast do `citext`; refresh no log | `LoginE2E` | `11ca76f1d701`; `bcc50cb9b277` |
+| V4 com `ON DELETE CASCADE` no usuário | `IndicesERestricoesIT` (suíte `*IT`) | `879a80676939` |
+| V4 concedendo `TRUNCATE` | `LoginComPapelRestritoIT` | `879a80676939` |
+| beans do login também no perfil `openapi` | `LoginNoPerfilOpenApiIT` | `12e697d9b795` |
+| chave efêmera quando falta | `ChaveDoJwtInvalidaIT` | `12e697d9b795` |
+
+Sobreviventes:
+
+- **recusa dentro de transação:** nenhum teste fixa o «sem transação em volta» do **Como**. Hoje o efeito é o mesmo,
+  porque nada lança.
+- **`CredencialArmazenada.toString` com o hash:** pedido no **Como**, sem teste.
+- **`NovoRefreshToken` sem cópia defensiva:** sem teste (o SpotBugs é a guarda).
+- **chave ecoada no erro de «não é um PEM PKCS#8»:** o único caso que chega lá tem menos de 21 caracteres, e o teste pula
+  a asserção para eles.
+
+Ficaram de fora: `ON DELETE` do `parent_id`, `CHECK`, UK e índices da V4 (mesmo padrão do `IndicesERestricoesIT`);
+exemplos e respostas do OpenAPI; CORS (o diff não toca).
+
+### Análise
+
+O diff faz o **Como** e só ele. `artefatos:` conferidos: `schema.yml` bate com a V4, `api.yml` passa no `api:check` sem
+quebra, `README.md` dos artefatos atualizado. `regras: [2, 4]`: stack do ADR-0001, docs em pt-BR; o commit ainda não
+existe.
+
+Segurança, conferida por sonda na cópia: o starter de resource server registra as classes de autoconfiguração, mas
+nenhum `JwtDecoder`; `Authorization: Bearer` em rota protegida dá o mesmo 401, sem `WWW-Authenticate`; não há senha
+gerada no log. A chave no formato do `openssl` é aceita. Os caminhos de recusa fazem a mesma busca, um hash e uma linha
+de trilha (o tempo não foi medido).
+
+### Veredito
+
+**DIVERGE**: dois casos de borda quebram o **O quê**, com a implementação fiel ao **Como**.
+
+1. **E-mail com U+0000 no login responde 500 `internal`**, com stack trace em `ERROR` e sem `LOGIN_FAILED`
+   (`DataIntegrityViolationException`: `invalid byte sequence for encoding "UTF8": 0x00`). O **O quê** promete o mesmo
+   401 para e-mail inexistente. Não revela conta, mas a rota é pública. Na senha, dá 401. Mudar: recusar no
+   `LoginRequest` (400 `validation`), com teste vermelho antes no `LoginWebTest`, e dizer isso no **Como**.
+   **Causa proposta: `E`** (a ficha fixa `@NotBlank` e 254, sem formato; o `CadastroRequest` tem `@Email`, que já recusa
+   o caso com 400). Há um `R` ao lado: não há regra para U+0000 em texto de entrada, e o `displayName` do cadastro
+   também dá 500 (anterior a esta ficha, M-0006: registrar à parte).
+2. **Senha só de espaços (12 ou mais) cadastra (201) e não entra (400 «não pode ficar em branco»).** Confirmado por
+   sonda: `CadastroRequest.password` é `@NotNull @Size(min = 12, max = 128)`; `LoginRequest.password` é `@NotBlank`.
+   Contraria «quem se cadastrou faz login» e «o login não aplica a política do cadastro». Decidir: (a) o login troca
+   `@NotBlank` por `@NotNull` (o `@Size(min = 1)` já existe), recomendado, com emenda no **Como** e teste; ou (b) o
+   cadastro passa a recusar senha em branco.
+   **Causa proposta: `E`** (a linha do `LoginRequest` no **Como** contradiz o parêntese dela mesma); a escolha entre (a)
+   e (b) é `D`.
+
+Achados que não são divergência:
+
+| Achado | Causa proposta e evidência |
+|---|---|
+| O starter `spring-boot-starter-oauth2-resource-server` está marcado como substituído por `spring-boot-starter-security-oauth2-resource-server` (POM 4.2.1) | `E`: a ficha (`arquivos:` e **Como**) e `fase-1.md` fixam o nome antigo. Trocar pede emenda |
+| `openssl` é pré-requisito do `task up` e não está em «Pré-requisitos» do `README.md` | `E`: `arquivos:` limita o `README.md` ao parágrafo de Configuração |
+| Os 4 mutantes sobreviventes | `E`: os testes da expectativa não os cobrem; o último é asserção frouxa do `Es256AccessTokenIssuerTest` |
+| A chave no formato do `openssl` (pública embutida) não tem teste na suíte; só o `task smoke` e a sonda | `E`: o **Como** pede os dois formatos e o teste usa só o do JDK |
+| O compose publica a 8080 em todas as interfaces e agora com cadastro `OPEN` | `D`: a P10 pede `OPEN`; o alcance na rede local não foi discutido |
+
+`@Size(min = 1)` e `cast(? as citext)`: nada a mudar (o `api.yml` publica `minLength: 1`; sem o cast, o `LoginE2E`
+falha).

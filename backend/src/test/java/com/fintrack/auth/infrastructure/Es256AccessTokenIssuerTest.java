@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fintrack.testsupport.ChaveJwtDeTeste;
 import com.fintrack.testsupport.JwtForge;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
@@ -61,6 +62,15 @@ class Es256AccessTokenIssuerTest {
         assertThat(((Number) claims.get("exp")).longValue()).isEqualTo(EMITIDO.getEpochSecond() + 900);
     }
 
+    /** O texto dentro do base64 ou, quando não é base64, o próprio valor. */
+    private static String decodificada(String chave) {
+        try {
+            return new String(Base64.getDecoder().decode(chave), StandardCharsets.ISO_8859_1).strip();
+        } catch (IllegalArgumentException naoEBase64) {
+            return chave;
+        }
+    }
+
     private static String chaveDeOutroTipo(String algoritmo, String curva) throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance(algoritmo);
         if (curva == null) {
@@ -71,6 +81,19 @@ class Es256AccessTokenIssuerTest {
         return ChaveJwtDeTeste.emBase64(g.generateKeyPair());
     }
 
+    @Test
+    void deve_assinar_quando_a_chave_vem_no_formato_do_openssl_com_a_publica_embutida() {
+        // prova: o que o `task up` grava no .env é aceito (o JDK não embute a pública; o openssl embute) · mata: exigir o
+        // DER do tamanho que o JDK gera; montar a chave a partir de posição fixa no DER
+        String chave = ChaveJwtDeTeste.emBase64ComPublicaEmbutida(par);
+        assertThat(chave).as("não é a mesma codificação do JDK").isNotEqualTo(ChaveJwtDeTeste.emBase64(par));
+
+        String jwt = new Es256AccessTokenIssuer(chave, "test-kid-7")
+                .issue(SUB, List.of("USER"), JTI, EMITIDO, EMITIDO.plusSeconds(900));
+
+        assertThat(JwtForge.verificaEs256(par, jwt)).isTrue();
+    }
+
     static Stream<Arguments> configuracoesRecusadas() throws Exception {
         String boa = ChaveJwtDeTeste.emBase64(JwtForge.novoParEs256());
         return Stream.of(
@@ -78,6 +101,10 @@ class Es256AccessTokenIssuerTest {
                 Arguments.of("chave vazia", "", "test-kid"),
                 Arguments.of("não é base64", "test-isto-nao-e-base64!", "test-kid"),
                 Arguments.of("base64 de outra coisa", Base64.getEncoder().encodeToString("test".getBytes()), "test-kid"),
+                Arguments.of("texto longo que não é PEM", Base64.getEncoder()
+                        .encodeToString("test-isto-e-um-texto-qualquer-sem-cabecalho-nenhum".getBytes()), "test-kid"),
+                Arguments.of("DER sem o PEM em volta", Base64.getEncoder()
+                        .encodeToString(JwtForge.novoParEs256().getPrivate().getEncoded()), "test-kid"),
                 Arguments.of("RSA", chaveDeOutroTipo("RSA", null), "test-kid"),
                 Arguments.of("curva P-384", chaveDeOutroTipo("EC", "secp384r1"), "test-kid"),
                 Arguments.of("kid nulo", boa, null),
@@ -88,11 +115,13 @@ class Es256AccessTokenIssuerTest {
     @MethodSource("configuracoesRecusadas")
     void deve_recusar_a_configuracao_na_construcao_quando_a_chave_ou_o_kid_nao_servem(String caso, String chave,
             String kid) {
-        // prova: falha na partida, não no primeiro login, e sem ecoar a chave · mata: aceitar e falhar ao assinar
+        // prova: falha na partida, não no primeiro login, e sem ecoar a chave, nem na causa (o log da partida imprime as
+        // causas) · mata: aceitar e falhar ao assinar; concatenar a chave, em base64 ou decodificada, na mensagem
         assertThatThrownBy(() -> new Es256AccessTokenIssuer(chave, kid)).isInstanceOf(IllegalArgumentException.class)
                 .satisfies(e -> {
-                    if (chave != null && chave.length() > 20) {
-                        assertThat(e.getMessage()).doesNotContain(chave);
+                    for (Throwable t = e; t != null && chave != null && !chave.isEmpty(); t = t.getCause()) {
+                        assertThat(String.valueOf(t.getMessage())).doesNotContain(chave)
+                                .doesNotContain(decodificada(chave));
                     }
                 });
     }

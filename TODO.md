@@ -59,9 +59,14 @@
   dos UUIDs (medido em 1 milhão), inclusive o `correlationId` do log e os detalhes da auditoria. Derrubou o
   `LogMascaramentoIT:97` no CI da `main` (51197335237, job `cover`). Teste com UUID fixo, por exemplo
   `72298592-1365-4387-b7e6-d4730c4cb3de`. Logo depois da M-0007.
-- [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Rota
+- [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
+  `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
   nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
 - [ ] **M-0010** (rate limit do login) entra **antes** da M-0008 (gate da M-0007). Decisão D6 já aprovada em 2026-12-20.
+- [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
+  Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
+- [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
+  caractere em texto. Ficha própria, que também decide a regra para todo texto de entrada.
 
 ## Dívidas conhecidas
 

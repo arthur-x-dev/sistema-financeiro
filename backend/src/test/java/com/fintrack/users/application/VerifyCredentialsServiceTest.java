@@ -125,6 +125,15 @@ class VerifyCredentialsServiceTest {
                 .contains(hasher.conferidos.get(0));
     }
 
+    @Test
+    void deve_omitir_o_hash_no_toString_da_credencial_lida_do_banco() {
+        // prova: o hash não vai a log por engano · mata: o toString padrão do record
+        CredencialArmazenada credencial = new CredencialArmazenada(ID, "test-hash-armazenado", "ACTIVE", List.of("USER"));
+
+        assertThat(credencial.toString()).startsWith("CredencialArmazenada").contains(ID.toString())
+                .doesNotContain("test-hash-armazenado");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"LOCKED", "PENDING_DELETION"})
     void deve_recusar_com_a_senha_certa_quando_o_usuario_nao_esta_ativo(String status) {

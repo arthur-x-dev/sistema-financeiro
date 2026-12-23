@@ -346,6 +346,28 @@ class IndicesERestricoesIT {
     }
 
     @Test
+    void deve_aceitar_dois_tokens_na_mesma_familia_e_com_a_mesma_validade_quando_refresh_tokens_recebe()
+            throws SQLException {
+        // prova: a rotação (M-0008) grava vários por família e por usuário; só o hash é único, em toda linha, revogada ou
+        // não · mata: UNIQUE em family_id ou em (user_id, expires_at); índice de família ou de usuário parcial; UNIQUE do
+        // hash só entre as não revogadas
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
+        String inserir = "insert into refresh_tokens (id, user_id, family_id, token_hash, created_at, expires_at, "
+                + "revoked_at) values ('%s', '" + dono + "', '" + UUID.randomUUID() + "', decode('%s', 'hex'), "
+                + "timestamptz '2026-01-01Z', timestamptz '2026-01-15Z', %s)";
+        String revogado = hashNovo();
+
+        executar(inserir.formatted(UUID.randomUUID(), revogado, "now()"));
+        executar(inserir.formatted(UUID.randomUUID(), hashNovo(), "null"));
+
+        recusado(inserir.formatted(UUID.randomUUID(), revogado, "now()"), "23505");
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'refresh_tokens'")).extracting(l -> l.get("indexdef"))
+                .allSatisfy(def -> assertThat(def).doesNotContainIgnoringCase(" WHERE "));
+    }
+
+    @Test
     void deve_ter_on_delete_restrict_nas_duas_referencias_quando_refresh_tokens_e_criada() throws SQLException {
         // prova: ADR-0001 seção 3, toda FK é RESTRICT · mata: ON DELETE CASCADE
         assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "

@@ -40,6 +40,7 @@ class LoginServiceTest {
     }
 
     private boolean emTransacao;
+    private int transacoesAbertas;
     private final List<NovoRefreshToken> gravados = new ArrayList<>();
     private final List<Boolean> gravadoNaTransacao = new ArrayList<>();
     private final List<Emissao> emissoes = new ArrayList<>();
@@ -50,6 +51,7 @@ class LoginServiceTest {
         @Override
         public <T> T execute(TransactionCallback<T> acao) {
             emTransacao = true;
+            transacoesAbertas++;
             try {
                 return acao.doInTransaction(new SimpleTransactionStatus());
             } finally {
@@ -175,12 +177,24 @@ class LoginServiceTest {
     }
 
     @Test
+    void deve_auditar_a_recusa_sem_abrir_transacao_quando_as_credenciais_nao_conferem() {
+        // prova: nada em volta da recusa pode desfazer a linha da trilha · mata: registrar a recusa dentro de
+        // transacao.execute; o login inteiro dentro de uma transação
+        servico(Optional.empty()).login(comando());
+
+        assertThat(auditadoNaTransacao).containsExactly(false);
+        assertThat(transacoesAbertas).isZero();
+    }
+
+    @Test
     void deve_omitir_senha_email_e_tokens_no_toString_dos_objetos_do_login() {
-        // prova: nada sensível vai a log por engano · mata: o toString padrão do record
+        // prova: nada sensível vai a log por engano, e a linha ainda diz o que é · mata: o toString padrão do record;
+        // toString vazio
         LoginResult r = new LoginResult("test-access-abc", Duration.ofMinutes(15), "test-refresh-xyz",
                 Duration.ofDays(14));
 
-        assertThat(comando().toString()).doesNotContain(SENHA).doesNotContain(EMAIL);
-        assertThat(r.toString()).doesNotContain("test-access-abc").doesNotContain("test-refresh-xyz");
+        assertThat(comando().toString()).startsWith("LoginCommand").doesNotContain(SENHA).doesNotContain(EMAIL);
+        assertThat(r.toString()).startsWith("LoginResult").contains("PT15M").doesNotContain("test-access-abc")
+                .doesNotContain("test-refresh-xyz");
     }
 }

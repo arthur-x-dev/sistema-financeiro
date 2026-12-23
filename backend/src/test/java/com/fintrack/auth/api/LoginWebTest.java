@@ -154,6 +154,43 @@ class LoginWebTest {
         }
     }
 
+    static Stream<Arguments> senhasSemPolitica() {
+        return Stream.of(
+                Arguments.of("senha só de 12 espaços", " ".repeat(12)),
+                Arguments.of("senha com espaços nas pontas", "  test-senha-com-pontas  "));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("senhasSemPolitica")
+    void deve_entregar_a_senha_como_veio_quando_o_cadastro_a_aceitaria(String caso, String senha) throws Exception {
+        // prova: quem se cadastrou entra; o login não recusa senha em branco nem apara · mata: @NotBlank na senha;
+        // strip da senha antes do caso de uso
+        aceita(Duration.ofMinutes(15), Duration.ofDays(14));
+        ArgumentCaptor<LoginCommand> captor = ArgumentCaptor.forClass(LoginCommand.class);
+
+        assertThat(entrar(corpo(EMAIL, senha)).getResponse().getStatus()).isEqualTo(200);
+
+        verify(login).login(captor.capture());
+        assertThat(captor.getValue().password()).isEqualTo(senha);
+    }
+
+    /** E-mail bem formado com exatamente o tamanho pedido (o mesmo desenho do {@code CadastroWebTest}). */
+    private static String emailDe(int tamanho) {
+        String local = "a".repeat(64);
+        String rotulo = "b".repeat(63);
+        int restante = tamanho - local.length() - 1 - 2 * (rotulo.length() + 1) - ".com".length();
+        return local + "@" + rotulo + "." + rotulo + "." + "c".repeat(restante) + ".com";
+    }
+
+    @Test
+    void deve_levar_ao_caso_de_uso_o_email_bem_formado_de_254_caracteres() throws Exception {
+        // prova: o limite do e-mail é 254, inclusive · mata: máximo de 253 (ou o do @Email no lugar do @Size)
+        when(login.login(any())).thenReturn(Optional.empty());
+
+        assertThat(emailDe(254)).hasSize(254);
+        assertThat(entrar(corpo(emailDe(254), SENHA)).getResponse().getStatus()).isEqualTo(401);
+    }
+
     static Stream<Arguments> corposInvalidos() {
         Map<String, Object> semEmail = corpo(EMAIL, SENHA);
         semEmail.remove("email");
@@ -164,9 +201,14 @@ class LoginWebTest {
         return Stream.of(
                 Arguments.of("sem e-mail", semEmail, "email"),
                 Arguments.of("e-mail em branco", corpo("  ", SENHA), "email"),
-                Arguments.of("e-mail enorme", corpo("t".repeat(250) + "@exemplo.com", SENHA), "email"),
+                // bem formado: só o @Size recusa (com o @Email, um local de 250 caracteres já cairia pelo formato)
+                Arguments.of("e-mail de 255", corpo(emailDe(255), SENHA), "email"),
+                Arguments.of("e-mail sem arroba", corpo("test-sem-arroba", SENHA), "email"),
+                Arguments.of("e-mail com U+0000 antes da arroba", corpo("test-ana\0@exemplo.com", SENHA), "email"),
+                Arguments.of("e-mail com U+0000 no domínio", corpo("test-ana@exem\0plo.com", SENHA), "email"),
                 Arguments.of("sem senha", semSenha, "password"),
-                Arguments.of("senha em branco", corpo(EMAIL, ""), "password"),
+                Arguments.of("senha vazia", corpo(EMAIL, ""), "password"),
+                Arguments.of("senha nula", corpo(EMAIL, null), "password"),
                 Arguments.of("senha de 129", corpo(EMAIL, "t".repeat(129)), "password"),
                 Arguments.of("campo a mais", aMais, "roles"));
     }
@@ -175,7 +217,8 @@ class LoginWebTest {
     @MethodSource("corposInvalidos")
     void deve_responder_400_validation_sem_chamar_o_caso_de_uso_quando_o_corpo_e_invalido(String caso,
             Map<String, Object> c, String campo) throws Exception {
-        // prova: limites (o Argon2 não recebe entrada sem teto) e mass assignment · mata: validação ausente
+        // prova: limites (o Argon2 não recebe entrada sem teto), formato do e-mail (o U+0000 não chega ao banco) e mass
+        // assignment · mata: validação ausente; LoginRequest sem @Email; sem @Size no e-mail
         mvc.perform(post(ROTA).contentType(MediaType.APPLICATION_JSON).content(Cadastros.json(c)))
                 .andExpect(problema(400, "validation", ROTA))
                 .andExpect(r -> assertThat(ProblemaMatchers.campos(r.getResponse().getContentAsString()))
@@ -191,8 +234,11 @@ class LoginWebTest {
 
     @Test
     void deve_omitir_email_senha_e_token_no_toString_dos_dtos_da_rota() {
-        // prova: nada sensível vai a log por engano · mata: o toString padrão do record
-        assertThat(new LoginRequest(EMAIL, SENHA).toString()).doesNotContain(EMAIL).doesNotContain(SENHA);
-        assertThat(new LoginResponse(ACCESS, "Bearer", 900).toString()).doesNotContain(ACCESS);
+        // prova: nada sensível vai a log por engano, e a linha ainda diz o que é · mata: o toString padrão do record;
+        // toString vazio
+        assertThat(new LoginRequest(EMAIL, SENHA).toString()).startsWith("LoginRequest").doesNotContain(EMAIL)
+                .doesNotContain(SENHA);
+        assertThat(new LoginResponse(ACCESS, "Bearer", 900).toString()).startsWith("LoginResponse")
+                .contains("expiresIn=900").doesNotContain(ACCESS);
     }
 }

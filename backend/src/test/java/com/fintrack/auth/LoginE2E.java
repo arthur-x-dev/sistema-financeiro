@@ -155,6 +155,36 @@ class LoginE2E {
         assertThat(ChaveJwtDeTeste.claims(r.jsonPath().getString("accessToken")).get("sub")).isEqualTo(id.toString());
     }
 
+    @Test
+    void deve_entrar_quando_a_senha_do_cadastro_e_so_de_espacos(ApiClient api) {
+        // prova: tudo que o cadastro aceita entra · mata: @NotBlank na senha do login; strip em qualquer camada
+        String email = Cadastros.emailUnico();
+        String senha = " ".repeat(12);
+        api.requisicao().contentType("application/json")
+                .body(Cadastros.json(Cadastros.corpoCom(email, "password", senha))).post(Cadastros.ROTA)
+                .then().statusCode(201);
+
+        Response r = entrar(api, email, senha);
+
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(200);
+    }
+
+    @Test
+    void deve_responder_400_sem_chegar_ao_banco_quando_o_email_traz_u0000(ApiClient api) {
+        // prova: o Postgres não aceita U+0000 em texto; a rota é pública e não pode dar 500 · mata: LoginRequest sem @Email
+        String correlacao = UUID.randomUUID().toString();
+
+        // sem o validador de contrato: o pedido é inválido de propósito
+        Response r = ApiClient.semContrato(api.porta()).requisicao().contentType("application/json")
+                .header("X-Correlation-Id", correlacao)
+                .body(Cadastros.json(corpo("test-ana\0@exemplo.com", Cadastros.SENHA))).post(ROTA);
+
+        ProblemaHttp.exige(r, 400, "validation", ROTA);
+        assertThat(ProblemaHttp.campos(r)).containsOnly("email");
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where correlation_id = ?", Integer.class,
+                correlacao)).isZero();
+    }
+
     private static Map<String, Object> semCorrelacao(Response r) {
         Map<String, Object> m = new HashMap<>(r.jsonPath().getMap("$"));
         assertThat(m.remove("correlationId")).isNotNull();
