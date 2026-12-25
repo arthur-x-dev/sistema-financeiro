@@ -116,10 +116,78 @@ class MascaramentoTest {
         "hífen depois do cartão | 4111 1111 1111 1111- fim | [MASCARADO]- fim",
         "começo de UUID sem o resto | ref 72298592-1365-4387-xyz | ref [MASCARADO]-xyz",
         "último grupo longo demais | ref 72298592-1365-4387-b7e6-d4730c4cb3de0 | ref [MASCARADO]-b7e6-d4730c4cb3de0",
-        "UUID em chave sensível | token=test-72298592-1365-4387-b7e6-d4730c4cb3de fim | token=[MASCARADO] fim"})
+        "UUID em chave sensível | token=test-72298592-1365-4387-b7e6-d4730c4cb3de fim | token=[MASCARADO] fim",
+        "primeiro grupo longo demais | ref x12345678-abcd-abcd-1234-123456789012"
+            + " | ref x12345678-abcd-abcd-[MASCARADO]"})
     void deve_continuar_mascarando_quando_o_dado_sensivel_esta_perto_de_um_uuid(
             String rotulo, String texto, String esperado) {
         assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /**
+     * M-0030 (emenda): a regra de cartão vale para 16 ou mais dígitos em blocos de 4. Com exatamente 16, um número
+     * vizinho deslocava a janela e deixava parte do cartão à mostra. O número vizinho some junto: custo aceito.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "UUID, número, cartão   | id 3f2a9c1e-7b4d-4e8a-a123-123456789012 1234 4111 1111 1111 1111 recusado"
+            + " | id 3f2a9c1e-7b4d-4e8a-a123-123456789012 [MASCARADO] recusado",
+        "UUID, ano, cartão      | 550e8400-e29b-41d4-a716-446655440000 2026 4111 1111 1111 1111"
+            + " | 550e8400-e29b-41d4-a716-446655440000 [MASCARADO]",
+        "um número antes        | vence 2026 4111 1111 1111 1111 ok | vence [MASCARADO] ok",
+        "dois números antes     | lote 0001 2026 4111 1111 1111 1111 ok | lote [MASCARADO] ok",
+        "número antes, hífens   | ref 2026-4111-1111-1111-1111 ok | ref [MASCARADO] ok",
+        "número depois          | 4111 1111 1111 1111 2026 ok | [MASCARADO] ok",
+        "20 dígitos colados     | doc 41111111111111112026 ok | doc [MASCARADO] ok"})
+    void deve_mascarar_o_cartao_inteiro_quando_ha_blocos_de_4_digitos_junto_dele(
+            String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /** Guarda contra excesso da emenda: só 16 dígitos ou mais, e só em blocos inteiros de 4. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "12 dígitos em três blocos | lote 2026 4111 1111 fim         | lote 2026 4111 1111 fim",
+        "17 dígitos colados        | cod 41111111111111112 fim       | cod 41111111111111112 fim",
+        "número de 3 antes         | cvv 123 4111 1111 1111 1111 fim | cvv 123 [MASCARADO] fim",
+        "número de 3 depois        | 4111 1111 1111 1111 123 fim     | [MASCARADO] 123 fim"})
+    void deve_deixar_como_esta_o_que_nao_completa_um_bloco_de_4_ou_nao_chega_a_16_digitos(
+            String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /**
+     * M-0030 (emenda): o texto de log não tem tamanho máximo. Um grupo repetido com separador opcional usa a pilha a
+     * cada volta no {@code java.util.regex} e estoura com alguns milhares de blocos. Com hífen ou colado a sequência é
+     * curta de propósito: a regra de e-mail, anterior a esta mudança, leva tempo quadrático num texto sem espaço.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "com espaços | '4111 ' | 50000",
+        "com hífens  | '4111-' | 3000",
+        "colados     | '4111'  | 3000"})
+    void deve_mascarar_sem_estourar_quando_o_texto_tem_uma_sequencia_longa_de_blocos(
+            String rotulo, String bloco, int vezes) {
+        // dado
+        String texto = "cod " + bloco.repeat(vezes) + "4111 fim";
+
+        // quando
+        String saida = Mascaramento.mascarar(texto);
+
+        // então
+        assertThat(saida).isEqualTo("cod [MASCARADO] fim");
+    }
+
+    @Test
+    void deve_devolver_o_texto_inalterado_sem_estourar_quando_a_sequencia_longa_nao_fecha_em_blocos_de_4() {
+        // dado: os blocos colados mais um dígito
+        String texto = "cod " + "4111".repeat(3000) + "1 fim";
+
+        // quando
+        String saida = Mascaramento.mascarar(texto);
+
+        // então
+        assertThat(saida).isEqualTo(texto);
     }
 
     @Test
