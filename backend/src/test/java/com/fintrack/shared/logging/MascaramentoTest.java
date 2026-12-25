@@ -156,6 +156,16 @@ class MascaramentoTest {
         assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
     }
 
+    /** M-0030: somam 16 dígitos ou mais, mas só um espaço ou um hífen faz de dois grupos um número só. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "texto entre os grupos | pedido 2026 itens 4111 1111 1111 fim",
+        "dois espaços          | cod 4111 1111  1111 1111 fim",
+        "ponto                 | cod 4111.1111.1111.1111 fim"})
+    void deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos(String rotulo, String texto) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
+    }
+
     /**
      * M-0030 (emenda): o texto de log não tem tamanho máximo. Um grupo repetido com separador opcional usa a pilha a
      * cada volta no {@code java.util.regex} e estoura com alguns milhares de blocos. Com hífen ou colado a sequência é

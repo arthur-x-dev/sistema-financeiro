@@ -74,6 +74,12 @@ ele propõe, `(?<!\w)(?:\d{4})++(?!\w)(?:[ -](?:\d{4})++(?!\w))*+` mascarando s�
 foi comparada por ele com a literal em 5 milhões de textos sorteados (0 diferenças, 1.121.985 mascarados) e passou por
 200.000 blocos em até 42 ms, sem estouro.
 
+(emenda, 2º confronto) Essa forma possessiva aninhada **não é a que ficou**: segundo o loop principal, o `task lint` a
+reprovou (SpotBugs, REDOS). No código, a expressão acha só o grupo colado, `(?<!\w)(?:\d{4})++(?!\w)`, e
+`mascararCartao`/`saoVizinhos` juntam em Java os grupos separados por um só espaço ou hífen, com mínimo de 16 dígitos.
+O loop principal comparou a classe com a regra literal `{3,}` em 1.856.063 textos (0 diferenças, 416.607 mascarados) e
+mediu 200.000 blocos em 234 ms.
+
 (emenda) No `TODO.md`, o
 item dos vazamentos anteriores fica só com o `Number` do `MascaraDeDetalhes`.
 
@@ -92,6 +98,10 @@ Limite aceito: 16 dígitos escritos **dentro** de algo com a forma inteira de UU
 (emenda) Observado no 1º confronto, vizinho desse limite e não coberto pelo texto dele: em
 `abcdef12-abcd-abcd-abcd-411111111111 1111` os 16 dígitos começam dentro da forma de UUID e terminam fora, e saem
 inteiros. A regra nova não muda isso. É texto artificial; fica registrado.
+
+(2ª emenda) **Decisão do Arthur, 2026-12-25:** entra a guarda dos grupos não vizinhos, que faltava no 2º confronto
+(DIVERGE). O cartão escrito com ponto (`4111.1111.1111.1111`) não é mascarado hoje nem na `main`, e esta ficha mantém
+isso; cobrir o ponto é assunto da ficha dos defeitos anteriores.
 
 ## Casos
 `MascaramentoTest`:
@@ -131,6 +141,10 @@ inteiros. A regra nova não muda isso. É texto artificial; fica registrado.
 - (emenda) `deve_devolver_o_texto_inalterado_sem_estourar_…` (já verde): 3.000 blocos colados mais um dígito · prova: a
   sequência longa que não fecha em bloco de 4 fica como está, sem erro · mata: a forma literal e tirar o `(?!\w)`.
 
+- (2ª emenda) `deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos` (3 linhas: texto entre os grupos, dois espaços,
+  ponto; nascem verdes) · prova: somar 16 dígitos não basta, só um espaço ou um hífen junta dois grupos · mata: juntar
+  qualquer grupo, aceitar dois caracteres de distância e aceitar qualquer separador.
+
 `MascaraDeDetalhesTest` (vermelho) · prova: no `details`, o UUID como objeto, em lista e em mapa aninhado chega inteiro,
 e cartão e `token` continuam mascarados · mata: a correção feita só no caminho do log.
 
@@ -139,21 +153,26 @@ que não vale no customizer do log. Os quatro marcadores deixaram de ser sortead
 instabilidade).
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'Mascara*Test'` sem falha (14 vermelhos em `expectativa_commit`)
-- [ ] `task test:it` sem falha (1 vermelho em `expectativa_commit`, no `LogMascaramentoIT`)
-- [ ] `task test`, `task verify` e `task lint` verdes
+- [x] `task test:filtro -- 'Mascara*Test'` sem falha (14 vermelhos em `expectativa_commit`)
+- [x] `task test:it` sem falha (1 vermelho em `expectativa_commit`, no `LogMascaramentoIT`)
+- [x] `task test`, `task verify` e `task lint` verdes
 - [ ] `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
 - [ ] o item M-0030 do `TODO.md` fechado
 
-(emenda) Medido num clone com a forma proposta: `Mascara*Test` 61 de 61. Mutantes, todos mortos: a literal `{3,}` (4
+(emenda) Medido num clone com a forma possessiva aninhada, antes da implementação (a final é outra; ver o Como e o 2º
+confronto): `Mascara*Test` 61 de 61. Mutantes, todos mortos: a literal `{3,}` (4
 erros `StackOverflowError`), limiar 12 (1 falha), limiar 20 (17), sem o `(?!\w)` (2). O mutante do UUID sem a borda
 esquerda foi morto (1 falha) e não depende da forma da regra de cartão.
 
 ## Pronto quando (emenda)
-- [ ] (emenda) `task test:filtro -- 'Mascara*Test'` sem falha (10 vermelhos sobre a primeira implementação)
-- [ ] (emenda) `task test`, `task verify` e `task lint` verdes
+- [x] (emenda) `task test:filtro -- 'Mascara*Test'` sem falha (10 vermelhos sobre a primeira implementação)
+- [x] (emenda) `task test`, `task verify` e `task lint` verdes
 - [ ] (emenda) `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
-- [ ] (emenda) Javadoc de `Mascaramento` e item dos vazamentos anteriores do `TODO.md` atualizados
+- [x] (emenda) Javadoc de `Mascaramento` e item dos vazamentos anteriores do `TODO.md` atualizados
+
+## Pronto quando (2ª emenda)
+- [ ] (2ª emenda) `task test:filtro -- 'Mascara*Test'` sem falha, com a guarda dos grupos não vizinhos, e
+  `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou. 1º confronto, 2026-12-25, working tree sobre `72cb725`._
@@ -220,5 +239,73 @@ Procurei texto que passe a vazar algo antes mascarado (comparação das duas reg
 - Item 1: **E**. A ficha pede ao mesmo tempo «tudo continua mascarado» e um UUID que não «doa dígitos a um cartão», e sugere «só nos trechos entre os UUIDs»; nenhum caso junta UUID, número e cartão. A implementação seguiu a sugestão.
 - Item 2: **E**. A tabela de casos tem «último grupo longo demais» e nenhum par para o primeiro grupo.
 - Defeito original (UUID cortado como cartão): **E**. O contrato da M-0001 (`M-0001-…md`, linhas 144-145) manda esconder 16 dígitos «onde quer que apareçam», no mesmo plano que usa UUID como `correlationId` (linha 136), sem dizer que UUID é preservado nem ter caso com UUID de dígitos; o código de `ab51771` fez o que o contrato dizia.
+
+- Commits:
+
+### 2º confronto, 2026-12-25 (working tree sobre `49561a1`)
+
+**Mecânico:** `task confrontar -- M-0030` CONFORME, só `TODO.md` e `Mascaramento.java` (rodado pelo loop principal; não
+repeti).
+
+**Suíte**
+
+- `task verify`: verde, 529 de unidade e 182 IT+E2E, gates do JaCoCo cumpridos.
+- `task lint`: verde (0 violações de Checkstyle, 0 do SpotBugs).
+- `task mutation:diff` num clone com o working tree por cima: **18 de 19**. Sobrevive «replaced boolean return with
+  true» em `saoVizinhos`.
+- Nenhum teste mudou depois de `49561a1`.
+
+**Mutantes manuais** (um a um num clone, `task test:filtro -- 'Mascara*Test'`, 61 testes; `sha256` de volta a
+`eedb143ca5801b98dc58628744b09ed13c60e815dd117b70dbe9a5391ed114e4` no fim, o mesmo do working tree)
+
+| Mutante | Falhas | Quem matou |
+|---|---|---|
+| mínimo 12 | 1 | `…_nao_completa_um_bloco_de_4_…` |
+| mínimo 20 | 17 | guardas de UUID, de cartão simples e `MascaraDeDetalhesTest` |
+| hífen fora dos separadores | 9 | `…_continuar_mascarando_…`, `…_blocos_de_4_digitos_junto_dele`, `…_sequencia_longa_…` |
+| espaço fora dos separadores | 14 | os mesmos métodos, `…_nao_completa_…`, `MascaraDeDetalhesTest` |
+| UUID sem a borda esquerda | 1 | `…_continuar_mascarando_…` |
+| volta à regra `{3}` | 10 | `…_blocos_de_4_digitos_junto_dele`, `…_sequencia_longa_…` |
+| literal `{3,}` | 4 | `StackOverflowError` nos quatro casos longos |
+| dois caracteres de distância aceitos | 0 | **sobreviveu** |
+| qualquer separador de um caractere | 0 | **sobreviveu** |
+| `saoVizinhos` devolve sempre `true` | 0 | **sobreviveu** |
+
+**A guarda que falta não entrou.** O hook de escopo recusou o `Edit` no `MascaramentoTest.java`: com a ficha em
+`em-execucao`, ele está fora de `arquivos:`. Não ampliei o escopo nem contornei. Testei a candidata só no clone:
+`task mutation:diff` 19 de 19; `Mascara*Test` 64 de 64; mata os três sobreviventes (1, 1 e 3 falhas). A acrescentar:
+
+```java
+    /** M-0030: somam 16 dígitos ou mais, mas só um espaço ou um hífen faz de dois grupos um número só. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "texto entre os grupos | pedido 2026 itens 4111 1111 1111 fim",
+        "dois espaços          | cod 4111 1111  1111 1111 fim",
+        "ponto                 | cod 4111.1111.1111.1111 fim"})
+    void deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos(String rotulo, String texto) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
+    }
+```
+
+Caso para os Casos, quando o teste entrar: `…_grupos_que_nao_sao_vizinhos` (3 linhas, nascem verdes) · prova: grupos
+com outro texto, dois espaços ou ponto entre eles não são juntados · mata: juntar qualquer grupo, aceitar dois
+caracteres de distância e aceitar qualquer separador.
+
+**O diff contra a ficha emendada.** Faz o pedido e só ele: o código cumpre o «O quê» e o «Como». O Javadoc diz «16 ou
+mais dígitos em blocos de 4» e o UUID preservado; o `TODO.md` reflete os dois defeitos anteriores (`Number` e o tempo
+quadrático do `EMAIL`), e o item M-0030 aberto é do `/session-end`. `artefatos: []` e a regra 1 conferem.
+
+**Vazamento novo em relação à `main`: nenhum além do já registrado.** Sonda descartável no clone, a classe real contra
+a regra da `main` em 1.490.125 textos sorteados: 0 dígitos escondidos pela `main` e agora à mostra fora de um casamento
+que encosta em UUID. Os que encostam são de dois tipos: números antes do UUID (4.035 ocorrências, ex.: `4111 72298592-…`)
+e números que a `main` juntava ao fim do UUID (2.680, ex.: `…-123456789012 4111`, menos de 16 dígitos fora do UUID). A
+ficha já os aceita («O quê» emendado e o caso `número depois do UUID`).
+
+**Veredito: DIVERGE** — o código está conforme; falta a guarda acima, sem a qual o item «`task mutation:diff` sem mutante
+sobrevivente» não se cumpre (18 de 19).
+
+**Causa (proposta; quem confirma é o Arthur):** **E**. O «Como» promete «um espaço ou um hífen entre blocos» e nenhum
+caso prova que dois grupos separados de outro modo ficam como estão. Os 61 testes passam com os três mutantes. A lacuna
+apareceu quando a junção passou da expressão para o Java.
 
 - Commits:
