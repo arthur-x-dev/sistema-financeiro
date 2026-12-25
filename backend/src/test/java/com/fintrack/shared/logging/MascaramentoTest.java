@@ -1,7 +1,11 @@
 package com.fintrack.shared.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
+import java.util.Random;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -161,7 +165,7 @@ class MascaramentoTest {
     @CsvSource(delimiter = '|', value = {
         "texto entre os grupos | pedido 2026 itens 4111 1111 1111 fim",
         "dois espaços          | cod 4111 1111  1111 1111 fim",
-        "ponto                 | cod 4111.1111.1111.1111 fim"})
+        "barra                 | cod 4111/1111/1111/1111 fim"})
     void deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos(String rotulo, String texto) {
         assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
     }
@@ -169,7 +173,7 @@ class MascaramentoTest {
     /**
      * M-0030 (emenda): o texto de log não tem tamanho máximo. Um grupo repetido com separador opcional usa a pilha a
      * cada volta no {@code java.util.regex} e estoura com alguns milhares de blocos. Com hífen ou colado a sequência é
-     * curta de propósito: a regra de e-mail, anterior a esta mudança, leva tempo quadrático num texto sem espaço.
+     * curta porque, até a M-0031, a regra de e-mail levava tempo quadrático num texto sem espaço.
      */
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', value = {
@@ -198,6 +202,84 @@ class MascaramentoTest {
 
         // então
         assertThat(saida).isEqualTo(texto);
+    }
+
+    /**
+     * M-0031 (decisão do gate, item do ponto): o ponto passa a separar blocos de um cartão como o espaço e o hífen.
+     * Se a decisão for recusada, este método sai inteiro e a linha {@code ponto} volta à guarda dos não vizinhos.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "só pontos              | cartão 4111.1111.1111.1111 recusado        | cartão [MASCARADO] recusado",
+        "ponto, espaço e hífen  | cartão 4111.1111 1111-1111 recusado        | cartão [MASCARADO] recusado",
+        "número antes, pontos   | ref 2026.4111.1111.1111.1111 ok            | ref [MASCARADO] ok",
+        "ponto final depois     | cartão 4111.1111.1111.1111.                | cartão [MASCARADO].",
+        "12 dígitos             | versão 2026.1111.2222 fim                  | versão 2026.1111.2222 fim",
+        "endereço IP            | origem 192.168.100.200 porta 8080          | origem 192.168.100.200 porta 8080",
+        "dois pontos seguidos   | cod 4111.1111..1111.1111 fim               | cod 4111.1111..1111.1111 fim"})
+    void deve_tratar_o_ponto_como_separador_de_blocos_de_cartao(String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /**
+     * M-0031: a regra de e-mail levava tempo quadrático num trecho longo sem espaço (30 s com 48 000 caracteres). Os
+     * tamanhos são folgados dos dois lados: a regra antiga leva dezenas de segundos, a linear leva milissegundos.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "sem arroba                    | a | 60000 | ''               | 0     | ''",
+        "parte local e domínio longos  | a | 30000 | @                | 15000 | 1.",
+        "e-mail depois do trecho longo | a | 60000 | ' test@x.test'   | 0     | ''"})
+    void deve_mascarar_em_tempo_linear_quando_o_texto_tem_um_trecho_longo_sem_espaco(
+            String rotulo, String bloco, int vezes, String meio, int vezesDoFim, String fim) {
+        // dado
+        String inicio = bloco.repeat(vezes);
+        String texto = inicio + meio + fim.repeat(vezesDoFim);
+        String esperado = texto.replace("test@x.test", "[MASCARADO]");
+
+        // quando
+        String saida = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> Mascaramento.mascarar(texto));
+
+        // então
+        assertThat(saida).isEqualTo(esperado);
+    }
+
+    /** M-0031: o e-mail seguinte pode começar colado onde o anterior terminou, no meio de um trecho sem espaço. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "colado por um dígito      | de test.a@exemplo.test1test.b@exemplo.test fim | de [MASCARADO][MASCARADO] fim",
+        "colado por um sublinhado  | de test.a@exemplo.test_test.b@exemplo.test fim | de [MASCARADO][MASCARADO] fim",
+        "colado por um ponto       | de test.a@exemplo.test.c1@exemplo.test fim     | de [MASCARADO][MASCARADO] fim",
+        "arroba sem domínio antes  | de test@@test.b@exemplo.test fim               | de test@@[MASCARADO] fim"})
+    void deve_mascarar_os_dois_emails_quando_eles_vem_colados(String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    @Test
+    void deve_mascarar_o_email_inteiro_quando_a_parte_local_ou_o_dominio_sao_longos() {
+        assertThat(Mascaramento.mascarar("de " + "x".repeat(300) + "@exemplo.test fim")).isEqualTo("de [MASCARADO] fim");
+        assertThat(Mascaramento.mascarar("de test@" + "a.".repeat(300) + "test fim")).isEqualTo("de [MASCARADO] fim");
+    }
+
+    /**
+     * M-0031: corrigir o tempo não muda o que é e-mail. A referência é a expressão anterior à correção, comparada em
+     * textos curtos (sem 16 dígitos, CPF nem chave sensível, para só a regra de e-mail agir), com semente fixa.
+     */
+    @Test
+    void deve_mascarar_os_mesmos_emails_que_a_regra_anterior_em_textos_sorteados() {
+        Pattern anterior = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+        String[] pecas = {"a", "Z", "1", ".", "@", "-", "_", "%", "+", " ", "#", "co", "@x.io", "é"};
+        Random sorteio = new Random(31);
+        for (int i = 0; i < 20_000; i++) {
+            StringBuilder texto = new StringBuilder();
+            for (int n = 2 + sorteio.nextInt(8); n > 0; n--) {
+                texto.append(pecas[sorteio.nextInt(pecas.length)]);
+            }
+            String entrada = texto.toString();
+
+            assertThat(Mascaramento.mascarar(entrada)).as("entrada «%s»", entrada)
+                    .isEqualTo(anterior.matcher(entrada).replaceAll("[MASCARADO]"));
+        }
     }
 
     @Test

@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * nunca sai e o resto do texto fica idêntico.
  *
  * <p>Esconde e-mail, CPF ({@code 000.000.000-00}) e número de cartão (16 ou mais dígitos em blocos de 4, com
- * espaço, hífen ou colados) onde quer que apareçam, e o valor depois das chaves {@code conta}, {@code numeroConta},
+ * espaço, hífen, ponto ou colados) onde quer que apareçam, e o valor depois das chaves {@code conta}, {@code numeroConta},
  * {@code token}, {@code accessToken}, {@code refreshToken}, {@code authorization} (com ou sem {@code Bearer}), {@code senha} e
  * {@code password}, seguidas de {@code =} ou {@code :}. A caixa da chave não importa e nada aqui depende do
  * locale do processo: as expressões usam só ASCII.
@@ -26,9 +26,16 @@ public final class Mascaramento {
                     + "([\"']?\\s*[=:]\\s*)((?:Bearer\\s+)?)[\"']?[^\\s,;\"'&}\\])]+",
             Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+    /**
+     * O e-mail só começa no início de um trecho de caracteres válidos ou onde o anterior terminou ({@code \G}). Sem
+     * isso a busca recomeça em cada posição e leva tempo quadrático num trecho longo sem espaço.
+     */
+    private static final Pattern EMAIL = Pattern.compile(
+            "(?:(?<![A-Za-z0-9._%+-])|\\G)[A-Za-z0-9._%+-]++@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
     private static final Pattern CPF = Pattern.compile("(?<!\\w)\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}(?!\\w)");
+
+    private static final int TAMANHO_DO_BLOCO = 4;
 
     private static final int MINIMO_DE_DIGITOS_DO_CARTAO = 16;
 
@@ -55,6 +62,11 @@ public final class Mascaramento {
         return mascararCartaoEntreUuids(saida);
     }
 
+    /** Diz se um número inteiro com essa quantidade de dígitos tem a forma de um cartão, sem precisar escrevê-lo. */
+    public static boolean temTamanhoDeCartao(long digitos) {
+        return digitos >= MINIMO_DE_DIGITOS_DO_CARTAO && digitos % TAMANHO_DO_BLOCO == 0;
+    }
+
     /** Procura cartão só nos trechos entre os UUIDs: assim o UUID não é cortado nem empresta dígitos a um cartão. */
     private static String mascararCartaoEntreUuids(String texto) {
         StringBuilder saida = new StringBuilder(texto.length());
@@ -67,7 +79,7 @@ public final class Mascaramento {
         return saida.append(mascararCartao(texto.substring(inicio))).toString();
     }
 
-    /** Junta os grupos separados por um só espaço ou hífen e mascara a sequência que chega a 16 dígitos. */
+    /** Junta os grupos separados por um só espaço, hífen ou ponto e mascara a sequência que chega a 16 dígitos. */
     private static String mascararCartao(String trecho) {
         StringBuilder saida = new StringBuilder(trecho.length());
         Matcher grupo = GRUPO_DE_BLOCOS_DE_4.matcher(trecho);
@@ -83,7 +95,7 @@ public final class Mascaramento {
                 digitos += fim - grupo.start();
                 achou = grupo.find();
             }
-            if (digitos >= MINIMO_DE_DIGITOS_DO_CARTAO) {
+            if (temTamanhoDeCartao(digitos)) {
                 saida.append(trecho, copiado, inicio).append(MASCARA);
                 copiado = fim;
             }
@@ -93,6 +105,6 @@ public final class Mascaramento {
 
     private static boolean saoVizinhos(String trecho, int fimDoAnterior, int inicioDoProximo) {
         char separador = trecho.charAt(fimDoAnterior);
-        return inicioDoProximo == fimDoAnterior + 1 && (separador == ' ' || separador == '-');
+        return inicioDoProximo == fimDoAnterior + 1 && (separador == ' ' || separador == '-' || separador == '.');
     }
 }
