@@ -57,10 +57,14 @@
 - [x] **M-0007** (login e emissão do JWT ES256, V4 `refresh_tokens`): fechada CONFORME no 2º confronto em 2026-12-23.
   O primeiro achou e-mail com U+0000 dando 500 e senha só de espaços que cadastrava e não entrava (causas propostas, a
   confirmar: `E` nas duas, e `D` na escolha de corrigir o login). `task mutation` em 44 de 44.
-- [ ] **M-0030** (mascaramento confunde UUID com cartão): `Mascaramento.CARTAO` aceita 16 dígitos com hífen e corta 0,13%
-  dos UUIDs (medido em 1 milhão), inclusive o `correlationId` do log e os detalhes da auditoria. Derrubou o
-  `LogMascaramentoIT:97` no CI da `main` (51197335237, job `cover`). Teste com UUID fixo, por exemplo
-  `72298592-1365-4387-b7e6-d4730c4cb3de`. Logo depois da M-0007.
+- [x] **M-0030** (mascaramento confunde UUID com cartão): fechada CONFORME no 3º confronto em 2026-12-25. O UUID inteiro
+  sai intacto no log e no `details` da auditoria, e cartão passa a ser 16 ou mais dígitos em blocos de 4: nem o fim de um
+  UUID nem um número de 4 dígitos ao lado deixam mais parte do cartão à mostra. Causa `E` nos dois
+  DIVERGE e no defeito original (M-0001), confirmada pelo Arthur.
+- [ ] **Dois defeitos do mascaramento anteriores à M-0030** (achados nela), numa ficha própria logo depois: `MascaraDeDetalhes`
+  devolve `Number` sem mascarar (cartão guardado como `long`; visto só na leitura, sem teste), e a regra `EMAIL` leva
+  tempo quadrático em texto longo sem espaço (1,2 s com 12.000 caracteres, 18 s com 48.000), no caminho do log e da auditoria.
+  A ficha também decide se o cartão com ponto (`4111.1111.1111.1111`), nunca mascarado, entra na regra.
 - [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
   `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
   nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.

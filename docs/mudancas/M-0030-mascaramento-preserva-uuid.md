@@ -2,8 +2,9 @@
 id: M-0030
 titulo: Preservar o UUID inteiro no mascaramento, sem deixar de mascarar o cartão
 origem: TODO.md («M-0030, mascaramento confunde UUID com cartão»); LogMascaramentoIT:97 no CI da main (execução 51197335237, job cover)
-status: expectativa
+status: fechada
 expectativa_commit: 72cb725
+ultimo_commit: 541d8ae
 arquivos:
   - backend/src/main/java/com/fintrack/shared/logging/Mascaramento.java
   - TODO.md
@@ -156,8 +157,8 @@ instabilidade).
 - [x] `task test:filtro -- 'Mascara*Test'` sem falha (14 vermelhos em `expectativa_commit`)
 - [x] `task test:it` sem falha (1 vermelho em `expectativa_commit`, no `LogMascaramentoIT`)
 - [x] `task test`, `task verify` e `task lint` verdes
-- [ ] `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
-- [ ] o item M-0030 do `TODO.md` fechado
+- [x] `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
+- [x] o item M-0030 do `TODO.md` fechado
 
 (emenda) Medido num clone com a forma possessiva aninhada, antes da implementação (a final é outra; ver o Como e o 2º
 confronto): `Mascara*Test` 61 de 61. Mutantes, todos mortos: a literal `{3,}` (4
@@ -167,11 +168,11 @@ esquerda foi morto (1 falha) e não depende da forma da regra de cartão.
 ## Pronto quando (emenda)
 - [x] (emenda) `task test:filtro -- 'Mascara*Test'` sem falha (10 vermelhos sobre a primeira implementação)
 - [x] (emenda) `task test`, `task verify` e `task lint` verdes
-- [ ] (emenda) `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
+- [x] (emenda) `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
 - [x] (emenda) Javadoc de `Mascaramento` e item dos vazamentos anteriores do `TODO.md` atualizados
 
 ## Pronto quando (2ª emenda)
-- [ ] (2ª emenda) `task test:filtro -- 'Mascara*Test'` sem falha, com a guarda dos grupos não vizinhos, e
+- [x] (2ª emenda) `task test:filtro -- 'Mascara*Test'` sem falha, com a guarda dos grupos não vizinhos, e
   `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
 
 ## Confronto
@@ -309,3 +310,31 @@ caso prova que dois grupos separados de outro modo ficam como estão. Os 61 test
 apareceu quando a junção passou da expressão para o Java.
 
 - Commits:
+
+### 3º confronto, 2026-12-25 (working tree sobre `5811e4b`)
+
+**Mecânico:** `task confrontar -- M-0030` CONFORME, só `TODO.md` e `Mascaramento.java`.
+
+**Suíte**
+
+- `task verify`: verde, 532 de unidade e 182 IT+E2E, gates do JaCoCo cumpridos.
+- `task lint` (num clone com o working tree por cima): verde, 0 violações de Checkstyle e 0 do SpotBugs.
+- `task mutation:diff` (no mesmo clone): **19 de 19**, sem sobrevivente.
+- Nenhum teste mudou depois de `5811e4b`. A guarda de `5811e4b` é a que o 2º confronto pediu.
+
+**Mutantes:** os três que sobreviveram no 2º confronto agora morrem em `…_grupos_que_nao_sao_vizinhos`, com 64 testes:
+dois caracteres de distância aceitos (1 falha), qualquer separador de um caractere (1) e `saoVizinhos` sempre `true` (3).
+O `sha256` do clone voltou a `eedb143ca5801b98dc58628744b09ed13c60e815dd117b70dbe9a5391ed114e4`.
+
+**Vale do 2º confronto**, porque o `sha256` de `Mascaramento.java` é o mesmo e os testes só ganharam casos: os demais
+mutantes manuais mortos, a sonda contra a `main` (nenhum vazamento novo além do registrado) e a leitura do diff contra a
+ficha, o Javadoc, o `TODO.md`, `artefatos:` e `regras:`. O diff de produção continua sendo só o pedido.
+
+**Pendências para o `/session-end`, fora do veredito:** fechar o item M-0030 do `TODO.md`, cujo texto ainda diz «falta o
+2º confronto»; registrar os commits.
+
+**Veredito: CONFORME**
+
+- Commits: `72cb725` (test(logging), expectativa), `49561a1` (test(logging), emenda), `5811e4b` (test(logging), 2ª emenda)
+  e `541d8ae` (fix(logging), implementação). As partes do `task check` verdes no fechamento (532 de unidade). Causa `E`
+  confirmada pelo Arthur em 2026-12-25 nos dois DIVERGE e no defeito original (M-0001). Fechada em 2026-12-25.
