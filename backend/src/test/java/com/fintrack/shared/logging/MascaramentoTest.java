@@ -68,6 +68,138 @@ class MascaramentoTest {
         assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
     }
 
+    /**
+     * M-0030: 16 dos 32 hexadecimais de um UUID podem ser só dígitos (8-4-4 no começo, 4-12 no fim) e a regra de
+     * cartão os cortava. Os UUIDs são fixos de propósito: sorteados, o defeito aparece uma vez em centenas.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "16 dígitos no começo     | correlationId=72298592-1365-4387-b7e6-d4730c4cb3de status=ACTIVE",
+        "começo, maiúsculas       | correlationId=72298592-1365-4387-B7E6-D4730C4CB3DE status=ACTIVE",
+        "16 dígitos no fim        | id 3f2a9c1e-7b4d-4e8a-9123-123456789012 gravado",
+        "fim, maiúsculas          | id 3F2A9C1E-7B4D-4E8A-9123-123456789012 gravado",
+        "UUID só de dígitos       | id 12345678-1234-1234-1234-123456789012 gravado",
+        "dois UUIDs na linha      | 72298592-1365-4387-b7e6-d4730c4cb3de 3f2a9c1e-7b4d-4e8a-9123-123456789012",
+        "hífen antes              | marcador-72298592-1365-4387-b7e6-d4730c4cb3de falhou",
+        "sublinhado antes         | idem_3f2a9c1e-7b4d-4e8a-9123-123456789012 repetida",
+        "sublinhado depois        | arquivo 72298592-1365-4387-b7e6-d4730c4cb3de_extrato.csv",
+        "número antes do UUID     | pedido 2026 72298592-1365-4387-b7e6-d4730c4cb3de aceito",
+        "número depois do UUID    | 3f2a9c1e-7b4d-4e8a-a123-123456789012 2026 itens"})
+    void deve_devolver_o_uuid_inteiro_quando_os_digitos_dele_parecem_um_cartao(String rotulo, String texto) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
+    }
+
+    @Test
+    void deve_mascarar_o_cartao_inteiro_quando_ele_vem_depois_de_um_uuid_terminado_em_digitos() {
+        // dado: o fim do UUID mais o primeiro bloco do cartão somam 16 dígitos
+        String uuid = "3f2a9c1e-7b4d-4e8a-a123-123456789012";
+
+        // quando
+        String saida = Mascaramento.mascarar("id " + uuid + " 4111 1111 1111 1111 recusado");
+
+        // então
+        assertThat(saida).isEqualTo("id " + uuid + " [MASCARADO] recusado");
+    }
+
+    /** Guarda contra vazamento da M-0030: preservar o UUID não pode afrouxar o que já era mascarado. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "cartão depois de UUID | 550e8400-e29b-41d4-a716-446655440000 4111111111111111"
+            + " | 550e8400-e29b-41d4-a716-446655440000 [MASCARADO]",
+        "cartão antes de UUID | 4111 1111 1111 1111 550e8400-e29b-41d4-a716-446655440000"
+            + " | [MASCARADO] 550e8400-e29b-41d4-a716-446655440000",
+        "UUID-cartão | 550e8400-e29b-41d4-a716-446655440000-4111-1111-1111-1111"
+            + " | 550e8400-e29b-41d4-a716-446655440000-[MASCARADO]",
+        "cartão-UUID | 4111-1111-1111-1111-550e8400-e29b-41d4-a716-446655440000"
+            + " | [MASCARADO]-550e8400-e29b-41d4-a716-446655440000",
+        "hífen antes do cartão | cartao-4111-1111-1111-1111 ok | cartao-[MASCARADO] ok",
+        "hífen depois do cartão | 4111 1111 1111 1111- fim | [MASCARADO]- fim",
+        "começo de UUID sem o resto | ref 72298592-1365-4387-xyz | ref [MASCARADO]-xyz",
+        "último grupo longo demais | ref 72298592-1365-4387-b7e6-d4730c4cb3de0 | ref [MASCARADO]-b7e6-d4730c4cb3de0",
+        "UUID em chave sensível | token=test-72298592-1365-4387-b7e6-d4730c4cb3de fim | token=[MASCARADO] fim",
+        "primeiro grupo longo demais | ref x12345678-abcd-abcd-1234-123456789012"
+            + " | ref x12345678-abcd-abcd-[MASCARADO]"})
+    void deve_continuar_mascarando_quando_o_dado_sensivel_esta_perto_de_um_uuid(
+            String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /**
+     * M-0030 (emenda): a regra de cartão vale para 16 ou mais dígitos em blocos de 4. Com exatamente 16, um número
+     * vizinho deslocava a janela e deixava parte do cartão à mostra. O número vizinho some junto: custo aceito.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "UUID, número, cartão   | id 3f2a9c1e-7b4d-4e8a-a123-123456789012 1234 4111 1111 1111 1111 recusado"
+            + " | id 3f2a9c1e-7b4d-4e8a-a123-123456789012 [MASCARADO] recusado",
+        "UUID, ano, cartão      | 550e8400-e29b-41d4-a716-446655440000 2026 4111 1111 1111 1111"
+            + " | 550e8400-e29b-41d4-a716-446655440000 [MASCARADO]",
+        "um número antes        | vence 2026 4111 1111 1111 1111 ok | vence [MASCARADO] ok",
+        "dois números antes     | lote 0001 2026 4111 1111 1111 1111 ok | lote [MASCARADO] ok",
+        "número antes, hífens   | ref 2026-4111-1111-1111-1111 ok | ref [MASCARADO] ok",
+        "número depois          | 4111 1111 1111 1111 2026 ok | [MASCARADO] ok",
+        "20 dígitos colados     | doc 41111111111111112026 ok | doc [MASCARADO] ok"})
+    void deve_mascarar_o_cartao_inteiro_quando_ha_blocos_de_4_digitos_junto_dele(
+            String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /** Guarda contra excesso da emenda: só 16 dígitos ou mais, e só em blocos inteiros de 4. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "12 dígitos em três blocos | lote 2026 4111 1111 fim         | lote 2026 4111 1111 fim",
+        "17 dígitos colados        | cod 41111111111111112 fim       | cod 41111111111111112 fim",
+        "número de 3 antes         | cvv 123 4111 1111 1111 1111 fim | cvv 123 [MASCARADO] fim",
+        "número de 3 depois        | 4111 1111 1111 1111 123 fim     | [MASCARADO] 123 fim"})
+    void deve_deixar_como_esta_o_que_nao_completa_um_bloco_de_4_ou_nao_chega_a_16_digitos(
+            String rotulo, String texto, String esperado) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(esperado.trim());
+    }
+
+    /** M-0030: somam 16 dígitos ou mais, mas só um espaço ou um hífen faz de dois grupos um número só. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "texto entre os grupos | pedido 2026 itens 4111 1111 1111 fim",
+        "dois espaços          | cod 4111 1111  1111 1111 fim",
+        "ponto                 | cod 4111.1111.1111.1111 fim"})
+    void deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos(String rotulo, String texto) {
+        assertThat(Mascaramento.mascarar(texto.trim())).isEqualTo(texto.trim());
+    }
+
+    /**
+     * M-0030 (emenda): o texto de log não tem tamanho máximo. Um grupo repetido com separador opcional usa a pilha a
+     * cada volta no {@code java.util.regex} e estoura com alguns milhares de blocos. Com hífen ou colado a sequência é
+     * curta de propósito: a regra de e-mail, anterior a esta mudança, leva tempo quadrático num texto sem espaço.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "com espaços | '4111 ' | 50000",
+        "com hífens  | '4111-' | 3000",
+        "colados     | '4111'  | 3000"})
+    void deve_mascarar_sem_estourar_quando_o_texto_tem_uma_sequencia_longa_de_blocos(
+            String rotulo, String bloco, int vezes) {
+        // dado
+        String texto = "cod " + bloco.repeat(vezes) + "4111 fim";
+
+        // quando
+        String saida = Mascaramento.mascarar(texto);
+
+        // então
+        assertThat(saida).isEqualTo("cod [MASCARADO] fim");
+    }
+
+    @Test
+    void deve_devolver_o_texto_inalterado_sem_estourar_quando_a_sequencia_longa_nao_fecha_em_blocos_de_4() {
+        // dado: os blocos colados mais um dígito
+        String texto = "cod " + "4111".repeat(3000) + "1 fim";
+
+        // quando
+        String saida = Mascaramento.mascarar(texto);
+
+        // então
+        assertThat(saida).isEqualTo(texto);
+    }
+
     @Test
     void deve_devolver_nulo_e_vazio_como_vieram_quando_nao_ha_o_que_mascarar() {
         assertThat(Mascaramento.mascarar(null)).isNull();

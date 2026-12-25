@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.testsupport.IntegrationTest;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +34,7 @@ class LogMascaramentoIT {
     @Test
     void deve_mascarar_todos_os_campos_sensiveis_e_manter_os_demais_quando_loga_um_dto_inteiro(CapturedOutput saida) {
         // dado
-        String marcador = "marcador-" + UUID.randomUUID();
+        String marcador = "marcador-dto";
         Pessoa dto = new Pessoa("Fulana Teste", "test.beltrana@exemplo.test", "529.982.247-25", "24680-1",
                 "5555 5555 5555 4444", "test-token-0987654321zyx", "Bearer test-bearer-abcdefghijklmnop");
 
@@ -51,7 +50,7 @@ class LogMascaramentoIT {
     @Test
     void deve_mascarar_o_valor_sensivel_quando_ele_esta_na_mensagem_de_uma_excecao(CapturedOutput saida) {
         // dado
-        String marcador = "marcador-" + UUID.randomUUID();
+        String marcador = "marcador-excecao";
         var erro = new IllegalStateException("usuário test.ciclano@exemplo.test com cartão 5105 1051 0510 5100");
 
         // quando
@@ -65,7 +64,7 @@ class LogMascaramentoIT {
     @Test
     void deve_preservar_o_que_nao_e_sensivel_quando_a_mensagem_tem_numeros_e_valores(CapturedOutput saida) {
         // dado
-        String marcador = "marcador-" + UUID.randomUUID();
+        String marcador = "marcador-numeros";
 
         // quando
         LOG.info("{} pedido 12345 no valor de 10.00 BRL para a cliente Fulana", marcador);
@@ -78,8 +77,9 @@ class LogMascaramentoIT {
     @SuppressWarnings("unchecked")
     void deve_emitir_json_com_message_e_correlation_id_do_mdc_quando_loga_com_o_mdc_preenchido(CapturedOutput saida) {
         // dado
-        String marcador = "marcador-" + UUID.randomUUID();
-        String correlationId = UUID.randomUUID().toString();
+        String marcador = "marcador-json";
+        // M-0030: os 16 primeiros dígitos deste UUID parecem um cartão; sorteado, o defeito aparecia uma vez em centenas
+        String correlationId = "72298592-1365-4387-b7e6-d4730c4cb3de";
 
         // quando
         MDC.put("correlationId", correlationId);
