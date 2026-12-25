@@ -1,6 +1,7 @@
 package com.fintrack.shared.audit;
 
 import com.fintrack.shared.logging.Mascaramento;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,7 +9,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Mascara o {@code details} da trilha: todo texto passa por {@link Mascaramento}; o valor de chave sensível some inteiro. */
+/**
+ * Mascara o {@code details} da trilha: todo texto passa por {@link Mascaramento}, o valor de chave sensível some inteiro
+ * e o número cujo valor inteiro tem a forma de um cartão também. Os outros números ficam com o mesmo tipo e valor.
+ */
 final class MascaraDeDetalhes {
 
     private static final Set<String> CHAVES_SENSIVEIS = Set.of("conta", "numeroconta", "token", "accesstoken",
@@ -42,9 +46,23 @@ final class MascaraDeDetalhes {
             it.forEach(x -> lista.add(valor(null, x)));
             return lista;
         }
-        if (v instanceof Number || v instanceof Boolean) {
+        if (v instanceof Number n) {
+            return temFormaDeCartao(n) ? Mascaramento.MASCARA : n;
+        }
+        if (v instanceof Boolean) {
             return v;
         }
         return Mascaramento.mascarar(v.toString());
+    }
+
+    /** Vale o valor, não o texto: o {@code jsonb} grava {@code 4.1E15} por extenso. Só conta os dígitos, sem escrevê-los. */
+    private static boolean temFormaDeCartao(Number numero) {
+        BigDecimal valor;
+        try {
+            valor = new BigDecimal(numero.toString()).stripTrailingZeros();
+        } catch (NumberFormatException naoFinito) {
+            return false;
+        }
+        return valor.scale() <= 0 && Mascaramento.temTamanhoDeCartao((long) valor.precision() - valor.scale());
     }
 }
