@@ -2,8 +2,9 @@
 id: M-0031
 titulo: Mascarar o cartão guardado como número ou escrito com ponto, e a regra de e-mail em tempo linear
 origem: TODO.md («Dois defeitos do mascaramento anteriores à M-0030»)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: b8a585f
+ultimo_commit: 2788c49
 arquivos:
   - backend/src/main/java/com/fintrack/shared/logging/Mascaramento.java
   - backend/src/main/java/com/fintrack/shared/audit/MascaraDeDetalhes.java
@@ -101,19 +102,87 @@ R$ 10 trilhões ou mais. O caso plausível é um instante em microssegundos desd
 - `deve_deixar_como_esta_os_grupos_que_nao_sao_vizinhos` · linha `ponto` trocada por `barra` (**D1**).
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'Mascara*Test'` sem falha (16 vermelhos em `expectativa_commit`: 9 de número, 3 de tempo,
+- [x] `task test:filtro -- 'Mascara*Test'` sem falha (16 vermelhos em `expectativa_commit`: 9 de número, 3 de tempo,
   4 de ponto)
-- [ ] `task test`, `task test:it` e `task lint` verdes
-- [ ] `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
-- [ ] mutantes manuais em `MascaraDeDetalhes` (o `mutation:diff` não cobre `shared.audit`) sem sobrevivente
-- [ ] Javadoc das duas classes e item do `TODO.md` atualizados
+- [x] `task test`, `task test:it` e `task lint` verdes
+- [x] `task mutation:diff` sem mutante sobrevivente em `Mascaramento`
+- [x] mutantes manuais em `MascaraDeDetalhes` (o `mutation:diff` não cobre `shared.audit`) sem sobrevivente
+- [x] Javadoc das duas classes e item do `TODO.md` atualizados
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou. 2026-12-25, working tree sobre `b8a585f`._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE**
-- **Causa**:
-- Commits:
+### Relatório mecânico
+
+```
+== M-0031-mascaramento-numero-tempo-e-ponto.md (em-execucao) desde b8a585f ==
+  dentro do escopo: 3 arquivo(s)
+    ✓ TODO.md
+    ✓ backend/src/main/java/com/fintrack/shared/audit/MascaraDeDetalhes.java
+    ✓ backend/src/main/java/com/fintrack/shared/logging/Mascaramento.java
+  → CONFORME (mecânico)
+```
+
+### Suíte
+
+- `task verify`: verde, 569 de unidade e 182 IT+E2E, gates do JaCoCo cumpridos (4 min 46 s, em paralelo com os
+  mutantes e a sonda). Cobre `task test` e `task test:it`.
+- `task lint` (clone com o working tree por cima): verde, 0 violações de Checkstyle e 0 do SpotBugs.
+- `task mutation:diff` (mesmo clone): **24 de 24**, sem sobrevivente.
+- Nenhum teste mudou depois de `b8a585f`.
+
+### Mutantes manuais
+
+Um a um, pelo `Edit` num clone no scratchpad, com `task test:filtro -- 'Mascara*Test'` (101 testes). `sha256` de partida,
+igual ao do working tree (que não foi tocado): `MascaraDeDetalhes` `0e37e987…`, `Mascaramento` `d28e30ef…`. Os dois
+voltaram a esses valores no fim, com 101 de 101 verdes. Uma restauração falhou no meio (o mutante sem o teste de fração
+deixou um erro de compilação); foi vista pelo `sha256`, corrigida, e esse mutante e todos os de `Mascaramento` foram
+repetidos.
+
+| Arquivo | Mutante | Falhas | Quem matou |
+|---|---|---|---|
+| Detalhes | `scale() < 0` no lugar de `<= 0` | 9 | `…_mascarar_o_numero…` |
+| Detalhes | sem `stripTrailingZeros` | 1 | `…_mascarar_o_numero…` |
+| Detalhes | sem o `catch` | 2 erros | `…_manter_o_numero…` |
+| Detalhes | regra de texto sobre o `toString` | 4 | `…_manter_…` (3), `…_mascarar_o_numero…` (1) |
+| Detalhes | só `Long` | 7 | `…_mascarar_o_numero…` |
+| Detalhes | precisão sem a escala | 4 | `…_manter_…` (3), `…_mascarar_…` (1) |
+| Detalhes | sem o teste de fração | 1 | `…_manter_o_numero…` |
+| Mascaramento | sem `\G` | 4 | `…_dois_emails…_colados`, `…_textos_sorteados` |
+| Mascaramento | sem a borda de início (só `\G`) | 10 | os testes de e-mail |
+| Mascaramento | sem o grupo de início, só `++` | 3 | `…_em_tempo_linear…` |
+| Mascaramento | `+` no lugar de `++` | 0 | **equivalente**: a parte local não contém `@` e o início é ancorado, então recuar não muda o resultado nem a ordem do tempo |
+| Mascaramento | ponto fora | 4 | `…_ponto_como_separador…` |
+| Mascaramento | `% 4` fora | 3 | `…_manter_o_numero…` (pelo caminho dos números; no de texto a soma já é múltipla de 4) |
+
+### Sondas (classe compilada do working tree)
+
+- **E-mail, nova contra antiga:** 5,22 milhões de textos sorteados (2,49 milhões com e-mail, 1,04 milhão com dois ou
+  mais, com acento, emoji, quebra de linha e U+0000): **0 diferenças**. Confere com o argumento: a busca antiga só podia
+  casar no início do trecho ou onde o casamento anterior terminou.
+- **Classe inteira contra a da `main`:** 218.000 textos; a nova não mostra nada que a antiga escondia.
+- **Tempo:** 16 entradas hostis de 1 milhão de caracteres, todas abaixo de 900 ms, sem estouro de pilha.
+- **`jsonb`:** conferido num contêiner descartável `postgres:17-alpine`, criado e parado por mim (não o
+  `saldao-local-postgres-1`): `4.111111111111111E15` volta `4111111111111111`, e `1.00E+2147483650` é recusado
+  (`value overflows numeric format`).
+
+### Limites achados, fora do veredito
+
+- `BigDecimal` de escala extrema (100 com escala `Integer.MIN_VALUE`) lança `ArithmeticException`. O `jsonb` já
+  recusava esse valor, então a gravação falharia de todo modo.
+- `Number` próprio com `toString()` nulo lança `NullPointerException`. Artificial.
+- `BigInteger` gigante custa tempo quadrático na conversão para `BigDecimal`: 13 s com 100.001 dígitos, 94 s com
+  300.001. Antes passava direto. Nenhum caminho de produção leva número do usuário ao `details` (só `roles`). Se algum
+  dia levar, convém um teto de tamanho (`BigInteger.bitLength`) antes de converter.
+
+### O diff contra o «O quê»
+
+Faz o pedido e só ele. O «Como» falava em aplicar a regra ao inteiro escrito por extenso; o código conta os dígitos
+(precisão menos escala) e usa `temTamanhoDeCartao`, partilhado com a regra de texto: mesmo resultado, sem escrever o
+número, como o próprio «Como» pede para expoente enorme. O método público novo é o custo de partilhar entre os pacotes.
+Javadoc das duas classes atualizado. O item do `TODO.md` descreve a mudança e segue aberto para o `/session-end` (o
+texto ainda diz «falta o confronto»). `artefatos: []` confere (contrato e banco não mudam) e a regra 1 foi respeitada.
+
+**Veredito: CONFORME**
+
+- Commits: `b8a585f` (test(logging), expectativa) e `2788c49` (fix(logging), implementação). Fechada em 2026-12-25.

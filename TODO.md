@@ -61,10 +61,8 @@
   sai intacto no log e no `details` da auditoria, e cartão passa a ser 16 ou mais dígitos em blocos de 4: nem o fim de um
   UUID nem um número de 4 dígitos ao lado deixam mais parte do cartão à mostra. Causa `E` nos dois
   DIVERGE e no defeito original (M-0001), confirmada pelo Arthur.
-- [ ] **Dois defeitos do mascaramento anteriores à M-0030** (achados nela), numa ficha própria logo depois: `MascaraDeDetalhes`
-  devolve `Number` sem mascarar (cartão guardado como `long`; visto só na leitura, sem teste), e a regra `EMAIL` leva
-  tempo quadrático em texto longo sem espaço (1,2 s com 12.000 caracteres, 18 s com 48.000), no caminho do log e da auditoria.
-  A ficha também decide se o cartão com ponto (`4111.1111.1111.1111`), nunca mascarado, entra na regra.
+- [x] **M-0031** (defeitos antigos do mascaramento): fechada CONFORME no 1º confronto em 2026-12-25. Cartão guardado como
+  número no `details` ou escrito com ponto sai `[MASCARADO]`, e a regra de e-mail leva tempo linear.
 - [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
   `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
   nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
@@ -76,6 +74,8 @@
 
 ## Dívidas conhecidas
 
+- **`BigInteger` gigante no `details` da auditoria** (M-0031) custa tempo quadrático na conversão (13 s com 100 mil dígitos).
+  Hoje o `details` só leva `roles`; antes de aceitar ali um número vindo do usuário, pôr um teto por `bitLength`.
 - **Os jobs `image`, `scan` e `smoke` ainda baixam o Maven** dentro do `docker build` (fora do escopo da M-0023): o
   `actions/cache` não chega lá. Saída: `--mount=type=cache` do BuildKit no `backend/Dockerfile`, numa ficha própria.
 - **Downloads do Maven Central falham às vezes no CI**: o Maven (noturno 50580326853, PR #3 50666544813) e, mesmo
