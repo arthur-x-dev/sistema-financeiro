@@ -1,1 +1,1 @@
-org.springframework.boot.EnvironmentPostProcessor=com.fintrack.testsupport.ChaveJwtNoAmbiente
+org.springframework.boot.EnvironmentPostProcessor=com.fintrack.testsupport.ChaveJwtNoAmbiente,com.fintrack.testsupport.LimitesDeTaxaNoAmbiente

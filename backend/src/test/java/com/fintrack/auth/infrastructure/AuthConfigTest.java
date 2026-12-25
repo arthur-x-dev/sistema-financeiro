@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginCommand;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
+import com.fintrack.auth.application.port.out.BloqueioDeLogin;
+import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.testsupport.ChaveJwtDeTeste;
@@ -67,7 +69,8 @@ class AuthConfigTest {
 
         RefreshTokenStore tokens = config.refreshTokenStore(mock(JdbcTemplate.class));
         Login login = config.login(mock(VerifyCredentials.class), tokens, mock(AccessTokenIssuer.class),
-                mock(TrilhaDeAuditoria.class), new TestClock(), mock(PlatformTransactionManager.class));
+                mock(TrilhaDeAuditoria.class), new TestClock(), mock(PlatformTransactionManager.class),
+                mock(LimiteDeTaxa.class), mock(BloqueioDeLogin.class));
 
         assertThat(tokens).isNotNull();
         assertThat(login).isNotNull();

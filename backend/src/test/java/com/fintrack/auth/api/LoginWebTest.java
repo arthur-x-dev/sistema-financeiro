@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginCommand;
 import com.fintrack.auth.application.port.in.LoginResult;
+import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.testsupport.ProblemaMatchers;
@@ -240,5 +241,16 @@ class LoginWebTest {
                 .doesNotContain(SENHA);
         assertThat(new LoginResponse(ACCESS, "Bearer", 900).toString()).startsWith("LoginResponse")
                 .contains("expiresIn=900").doesNotContain(ACCESS);
+    }
+
+    @Test
+    void deve_responder_429_com_retry_after_sem_cookie_quando_o_caso_de_uso_recusa_por_limite() throws Exception {
+        // prova: M-0010, o 429 da rota · mata: capturar a exceção e virar 401 ou 500; segundos para baixo
+        when(login.login(any())).thenThrow(new LimiteExcedidoException(Duration.ofMillis(119_001)));
+
+        mvc.perform(post(ROTA).contentType(MediaType.APPLICATION_JSON).content(Cadastros.json(corpo(EMAIL, SENHA))))
+                .andExpect(problema(429, "rate-limited", ROTA))
+                .andExpect(header().string("Retry-After", "120"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
     }
 }
