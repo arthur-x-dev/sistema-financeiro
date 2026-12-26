@@ -37,6 +37,8 @@ testes:
   - backend/src/test/java/com/fintrack/auth/api/LogoutWebTest.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/AuthConfigTest.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/Es256AccessTokenVerifierTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/CacheDeRevogadosNoRedisTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/LimpezaDeTokensTest.java
   - backend/src/test/java/com/fintrack/auth/LogoutE2E.java
   - backend/src/test/java/com/fintrack/auth/LogoutConcorrenteIT.java
   - backend/src/test/java/com/fintrack/auth/RevogacaoComDependenciaForaIT.java
@@ -473,3 +475,32 @@ como prova.
 sondados; o tempo do lote não tem teste.
 
 Commits: `553af64` (expectativa), `f3fef21` (implementação), `a1e6ee6` (testes da emenda), `fd1dfdc` (correção).
+
+## Reforço (CI do PR)
+
+A CI do PR #19 reprovou só em `task mutation:diff`: 67 de 99 mutantes das classes alteradas (68%, mínimo 70%), 32 sem
+cobertura de unidade. O `task mutation`, que o «Pronto quando» cobra, mede todo o `auth` e passava (73%); o recorte do
+`diff` não foi rodado em nenhum dos confrontos. O limiar não mudou: faltavam testes de unidade.
+
+### Casos
+
+| Teste | Prova |
+|---|---|
+| `CacheDeRevogadosNoRedisTest` | chave, valor e TTL exatos; nada gravado com o token vencido (0 ms e 999 999 ns não, 1 ms sim); não lança ao gravar nem ao ler; resposta nula ou falsa é «não está»; log só na mudança de estado, percebida por leitura ou por gravação, sem o `jti` |
+| `LimpezaDeTokensTest` | o expurgo roda uma vez; as três contagens saem no lugar certo; falha sobe sem anunciar contagem |
+
+O segundo fecha o buraco declarado na expectativa (a linha de log do expurgo).
+
+### Resultado
+
+| Alvo | Resultado |
+|---|---|
+| `task mutation:diff` | 79 de 99 (80%), força 100%; antes, 67 (68%) |
+| `task test` | 837 testes, 0 falhas |
+| `task lint` | Checkstyle 0, SpotBugs 0 |
+
+Os testes já nasceram verdes: o código existia. O PIT não muta chamada de log, então o `LimpezaDeTokensTest` foi conferido
+à mão numa cópia descartável: com duas contagens trocadas, falha.
+
+Seguem sem unidade os 20 mutantes de `AccessTokensRevogadosJdbc`, `RefreshTokenStoreJdbc` e `PasswordResetTokenStoreJdbc`:
+são SQL, provados pelos testes de integração, e um dublê de `JdbcTemplate` só repetiria a consulta.
