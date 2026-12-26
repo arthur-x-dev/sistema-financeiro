@@ -92,8 +92,8 @@ public class SecurityConfig {
             CorsConfiguration config = new CorsConfiguration();
             config.setAllowedOrigins(permitidas);
             config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-            config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-Id"));
-            config.setExposedHeaders(List.of("X-Correlation-Id", "Retry-After"));
+            config.setAllowedHeaders(List.of("Authorization", "Content-Type", "If-Match", "X-Correlation-Id"));
+            config.setExposedHeaders(List.of("X-Correlation-Id", "Retry-After", "ETag"));
             config.setAllowCredentials(true);
             config.setMaxAge(3600L);
             fonte.registerCorsConfiguration("/api/**", config);

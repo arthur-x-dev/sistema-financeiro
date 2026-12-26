@@ -2,8 +2,8 @@
 id: M-0012
 titulo: Editar o próprio perfil com lock otimista e trocar a própria senha encerrando as outras sessões
 origem: docs/fases/fase-1.md, seção «M-0012» e D8; ADR-0001 (seções 2, 3 e 4); ADR-0002 (M5); ADR-0004; TODO.md («Decidir na M-0012: o que sobe users.version»)
-status: expectativa
-expectativa_commit:
+status: em-execucao
+expectativa_commit: 78788f6
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/java/com/fintrack/auth/**

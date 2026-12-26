@@ -10,7 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.util.WebUtils;
 
 /**
- * A resposta do login, do refresh e do logout, e a leitura do cookie: o access token vai só no corpo e o refresh só no cookie {@code fintrack_rt}, que o
+ * A resposta do login, do refresh, da troca de senha e do logout, e a leitura do cookie: o access token vai só no corpo e o refresh só no cookie {@code fintrack_rt}, que o
  * script da página não lê e que só viaja para {@code /api/v1/auth}.
  */
 final class RespostaDeSessao {

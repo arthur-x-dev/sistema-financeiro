@@ -13,6 +13,9 @@ public interface PasswordResetTokenStore {
     /** Gasta o token e devolve o dono; vazio se ele não existe, já foi usado ou venceu. Só uma chamada o consegue. */
     Optional<UUID> consumir(byte[] hash, Instant agora);
 
+    /** Invalida o link pendente do usuário, se houver, e devolve quantas linhas mudou. */
+    int invalidar(UUID usuario, Instant quando);
+
     /** Apaga até {@code maximo} tokens que venceram até {@code ate}, inclusive, usados ou não, e devolve quantos. */
     int apagarVencidos(Instant ate, int maximo);
 }

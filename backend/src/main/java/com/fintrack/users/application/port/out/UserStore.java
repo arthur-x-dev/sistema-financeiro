@@ -35,8 +35,21 @@ public interface UserStore {
     /** Troca o hash e sobe a versão do usuário {@code ACTIVE}; vazio se não há um com esse id. */
     Optional<UserContact> trocarSenha(UUID id, String passwordHash, Instant quando);
 
-    /** Segura a linha até o fim da transação e diz se ela ainda está {@code ACTIVE} e na versão dada. */
-    boolean travarSeInalterado(UUID id, long versao);
+    /** Segura a linha até o fim da transação e diz se ela ainda está {@code ACTIVE} e com a senha desse carimbo. */
+    boolean travarSeInalterado(UUID id, String carimbo);
+
+    /** A credencial do usuário com esse id, se não foi apagado e está {@code ACTIVE}. */
+    Optional<CredencialArmazenada> buscarCredencial(UUID id);
+
+    /** Troca o hash e sobe a versão só se a conta está {@code ACTIVE} e com a senha desse carimbo; diz se trocou. */
+    boolean trocarSenhaSeInalterada(UUID id, String carimbo, String passwordHash, Instant quando);
+
+    /**
+     * Grava os campos não nulos e sobe a versão, só se a conta está {@code ACTIVE} e na versão dada; devolve o perfil
+     * gravado, ou vazio.
+     */
+    Optional<UserProfile> atualizarPerfil(UUID id, long versao, String displayName, String locale, String timezone,
+            Instant quando);
 
     void inserirConsentimento(UUID usuario, ConsentPurpose finalidade, String versaoDaPolitica, Instant concedidoEm);
 }

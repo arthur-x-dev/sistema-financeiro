@@ -33,11 +33,11 @@ public final class VerifyCredentialsService implements VerifyCredentials {
         Optional<CredencialArmazenada> achada = usuarios.buscarPorEmail(email);
         boolean confere = hasher.matches(password, achada.map(CredencialArmazenada::passwordHash).orElse(hashIsca));
         return achada.filter(c -> confere && ATIVO.equals(c.status()))
-                .map(c -> new VerifiedUser(c.id(), c.roles(), c.version()));
+                .map(c -> new VerifiedUser(c.id(), c.roles(), c.carimbo()));
     }
 
     @Override
     public boolean stillValid(VerifiedUser user) {
-        return usuarios.travarSeInalterado(user.id(), user.version());
+        return usuarios.travarSeInalterado(user.id(), user.carimbo());
     }
 }
