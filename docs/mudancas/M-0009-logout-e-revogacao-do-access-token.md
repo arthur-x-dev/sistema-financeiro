@@ -2,9 +2,9 @@
 id: M-0009
 titulo: Sair da sessão, revogando o access token com reserva no Postgres, e expurgar o que venceu
 origem: docs/fases/fase-1.md, seção «M-0009»; ADR-0001 (seções 3 e 4); ADR-0002 (M3, B10, 4.2, 4.4, R9, R11); ADR-0004; TODO.md (expurgo de `refresh_tokens` e `password_reset_tokens`)
-status: em-execucao
+status: fechada
 expectativa_commit: 553af64
-ultimo_commit: f3fef21
+ultimo_commit: fd1dfdc
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/security/**
@@ -294,16 +294,16 @@ verde. A suíte inteira não rodou de novo para esta emenda.
 
 ## Pronto quando
 
-Desmarcado pela Emenda 1: as marcas do 1º confronto valiam para `f3fef21`; o 2º confronto marca de novo.
+Marcado no 2º confronto, sobre `fd1dfdc`.
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
-- [ ] `task mutation` com 70% ou mais
-- [ ] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
-- [ ] `task smoke` verde, com o passo de logout (204; depois 401 no `/users/me` e no refresh)
-- [ ] `api.yml`, `schema.yml` (V6) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
-- [ ] A correção do 1º confronto traz a V7 (índice em `refresh_tokens (parent_id)`) e o `schema.yml` (V7 e o índice) no mesmo commit
-- [ ] Os commits de implementação não tocam `backend/src/test` nem `tests`
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [x] `task mutation` com 70% ou mais
+- [x] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
+- [x] `task smoke` verde, com o passo de logout (204; depois 401 no `/users/me` e no refresh)
+- [x] `api.yml`, `schema.yml` (V6) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [x] A correção do 1º confronto traz a V7 (índice em `refresh_tokens (parent_id)`) e o `schema.yml` (V7 e o índice) no mesmo commit
+- [x] Os commits de implementação não tocam `backend/src/test` nem `tests`
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
@@ -418,3 +418,58 @@ impede que um pai saia deixando filho.
 - Se o commit do logout valer e a confirmação se perder, a resposta é 503 «nada foi revogado» com a revogação gravada; a
   repetição dá 401. Janela estreita.
 - O Postgres que aceita a conexão e não responde não foi sondado; é o risco de timeout já declarado.
+
+### 2º confronto, 2026-12-26, commit `fd1dfdc`
+
+**CONFORME**: o índice da V7 resolve o item que divergia, e a suíte e os alvos seguem verdes.
+
+#### Mecânico e escopo
+
+`task confrontar -- M-0009` (desde `553af64` até `fd1dfdc`): 36 arquivos, todos dentro de `arquivos:`, CONFORME.
+`git diff f3fef21 fd1dfdc` traz só a V7, o `schema.yml`, o `README.md` dos artefatos, a `fase-1.md` (V7 aqui, V8 na
+M-0014), esta ficha e os dois testes da emenda. De produção, só a V7. Os testes não mudaram entre `a1e6ee6` (vermelho) e
+`fd1dfdc`. V7, `schema.yml` e `README.md` estão no mesmo commit.
+
+#### O expurgo, medido de novo
+
+`postgres:16.16-alpine` com as migrations V1 a V7, `shared_buffers` padrão (128 MB), teto de 700 MB, famílias de 10 linhas
+encadeadas por `parent_id`:
+
+| Linhas na tabela | 1 lote, sem índice (1º confronto) | 1 lote, com a V7 | Escoar os vencidos | Estado estável, nada a apagar |
+|---|---|---|---|---|
+| 10 000 | 2,0 s | 170 ms (200 famílias) | 1 lote, 134 ms | 7 ms |
+| 50 000 | 26,3 s | 440 ms | 1 000 famílias, menos de 1 s | 36 ms |
+| 500 000 | cancelado após 5 min | 672 ms | 10 000 famílias (100 000 linhas, 20 lotes) em 16 s, o maior com 1,0 s | 775 ms |
+
+O lote fica cerca de 600 vezes abaixo do `lockAtMostFor` de 10 min, e sobraram as 400 000 linhas vivas. No 1º confronto as
+linhas não tinham `parent_id` preenchido; agora têm, como na aplicação.
+
+**O que sobra do `group by`:** cresce com a tabela. Cada lote lê famílias até juntar 500 vencidas, e quando não há 500 lê
+tudo: 775 ms por hora a 500 mil linhas. No lote de 500 mil, cerca de 210 ms dos 672 ms são dele. Uma fila grande custa o
+número de lotes vezes essa leitura. Não pede mudança nesta escala; acima disso (não medi) o caminho seria escolher as
+famílias sem agrupar a tabela inteira.
+
+#### Suíte e alvos
+
+Logs da sessão principal, salvo o `secrets`.
+
+| Alvo | Resultado |
+|---|---|
+| `task cover` (`m09-cover2.log`) | 822 de unidade, 335 de IT e E2E, 0 falhas; gates cumpridos |
+| `task lint` (`m09-lint3.log`) | Checkstyle 0, SpotBugs 0 |
+| `task mutation` (`m09-mut2.log`) | 251 de 342 (73%), força 97% |
+| `task smoke` (`m09-smoke2.log`) | 37 `ok`, «tudo respondeu»; 7 migrations; logout 204 e 401 depois |
+| `task api:check` (`m09-apic2.log`) | sem quebra de contrato |
+| `task scan` (`m09-scan2.log`) | 0 vulnerabilidades HIGH/CRITICAL |
+| `task db:check` (`m09-db2.log`) | só migrations novas |
+| `task secrets` (clone do `qa-tester` em `fd1dfdc`) | 86 commits, sem vazamento |
+
+Os mutantes e as sondas do 1º confronto não foram repetidos: o código Java não mudou. O índice tem o vermelho da Emenda 1
+como prova.
+
+#### Segue aberto, sem divergir
+
+`any(array(...))` sem teste (m10 a m12); Redis pendurado sob carga e Postgres que aceita a conexão e não responde, não
+sondados; o tempo do lote não tem teste.
+
+Commits: `553af64` (expectativa), `f3fef21` (implementação), `a1e6ee6` (testes da emenda), `fd1dfdc` (correção).
