@@ -107,6 +107,21 @@ class EsquemaDocumentadoTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void deve_documentar_o_vigente_unico_de_consents_quando_a_v8_existe() {
+        // M-0013 · mata: migration sem o artefato
+        Map<String, Object> consents = (Map<String, Object>) ((Map<String, Object>) esquema.get("tabelas"))
+                .get("consents");
+        assertThat((List<Map<String, Object>>) consents.get("indices")).anySatisfy(i -> {
+            assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[user_id, purpose]");
+            assertThat(i).containsEntry("unico", true);
+            assertThat(String.valueOf(i.get("parcial"))).isEqualToIgnoringCase("revoked_at IS NULL");
+        });
+        assertThat((List<Map<String, Object>>) esquema.get("migrations"))
+                .anySatisfy(m -> assertThat(String.valueOf(m.get("arquivo"))).startsWith("V8__"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void deve_documentar_refresh_tokens_com_colunas_indices_e_referencias_quando_a_v4_existe() {
         // M-0007 · mata: migration sem o artefato
         Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
