@@ -2,8 +2,9 @@
 id: M-0029
 titulo: Validar o bearer na cadeia de segurança e abrir a primeira rota USER (GET /api/v1/users/me)
 origem: docs/fases/fase-1.md, seção «M-0029» (corte da M-0007 aprovado pelo Arthur em 2026-12-22); ADR-0001 (seções 2 e 4); ADR-0002 (4.2); ADR-0004; TODO.md (nome novo do starter)
-status: expectativa
-expectativa_commit:
+status: em-execucao
+expectativa_commit: 7e761db
+ultimo_commit: b77265d
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -229,21 +230,118 @@ Com uma **implementação de referência** (só no clone, não está no reposit�
 
 ## Pronto quando
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
-- [ ] `task mutation` com 70% ou mais
-- [ ] `task lint`, `task api:check`, `task db:check` (nenhuma migration) e `task secrets` verdes
-- [ ] `task smoke` verde, com o passo `/users/me` (200 com o token do login, 401 sem ele)
-- [ ] `task scan` verde (a dependência muda de nome)
-- [ ] `docs/artifacts/api.yml` com a rota e o esquema `bearer`, e o «Estado» do `docs/artifacts/README.md`, no mesmo commit
-- [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [x] `task mutation` com 70% ou mais
+- [x] `task lint`, `task api:check`, `task db:check` (nenhuma migration) e `task secrets` verdes
+- [x] `task smoke` verde, com o passo `/users/me` (200 com o token do login, 401 sem ele)
+- [x] `task scan` verde (a dependência muda de nome)
+- [x] `docs/artifacts/api.yml` com a rota e o esquema `bearer`, e o «Estado» do `docs/artifacts/README.md`, no mesmo commit
+- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE**
-- **Causa** (`E`/`I`/`R`/`D`/`?`, com evidência):
-- Commits:
+Sobre o HEAD `b77265d` (expectativa `7e761db`), em 2026-12-26.
+
+**Veredito: DIVERGE** — um cabeçalho JOSE `null`, sem chave nenhuma, vira 500 e linha `ERROR`, onde a ficha pede 401.
+
+### O que diverge
+
+`Authorization: Bearer bnVsbA.e30.AA` (o cabeçalho decodifica para o JSON `null`; ` null ` faz o mesmo):
+
+- `Es256AccessTokenVerifier.verify` **lança** `NullPointerException` (`com.nimbusds.jose.util.JSONObjectUtils.getGeneric`), que o
+  `catch (ParseException | JOSEException | IllegalArgumentException)` não pega;
+- contra a aplicação real: **500** `internal`, sem `WWW-Authenticate`, com `ERROR` e a pilha no log (cerca de 10 mil
+  caracteres por pedido). O token não vai ao log. O pedido não exige conta nem chave: a leitura é anterior à assinatura;
+- contraria «JWE e lixo viram recusa, nunca exceção», «token adulterado é o mesmo 401» (**O quê**) e o javadoc da própria
+  porta («texto malformado é recusa, não exceção»). O D8 reserva o 500 para falha da nossa infraestrutura.
+
+Nenhum teste da suíte cobre o caso: a lacuna é da expectativa, a regra estava escrita.
+
+### Relatório mecânico e suíte
+
+- `task confrontar -- M-0029`: `CONFORME (mecânico)`, 25 arquivos, todos em `arquivos:`.
+- `git diff 7e761db..b77265d -- backend/src/test tests`: vazio.
+- `task cover` (clone no HEAD): 776 de unidade e 291 de `*IT`/`*E2E`, 0 falhas, gates do JaCoCo cumpridos.
+- `task mutation` (clone): 77% (215 de 281; força dos testes 96%). `task lint` (clone): 0 violações, 0 do SpotBugs.
+- `task db:check` e `task secrets` (repositório principal): verdes.
+- Os itens marcados no **Pronto quando** valem para `b77265d`: a correção pede rodá-los de novo.
+- `task smoke`, `task scan` e `task api:check`: logs do implementador, lidos e não repetidos. Smoke com os três `ok` de
+  `/users/me` e «tudo respondeu»; scan com 0 vulnerabilidades; oasdiff sem quebra.
+
+### O diff contra o pedido
+
+Faz o pedido e só o pedido: portas, cadeia, `/users/me`, `bearer` no `api.yml`, «Estado» do README, starter renomeado.
+Nada de logout, revogação, claim nova, migration ou configuração. `artefatos:` confere (os dois mudaram no commit) e nada em
+`regras:` 2 e 4 foi contrariado. Escolhas que a ficha não fixava:
+
+- `ChaveEs256` e a pública derivada: emissão e validação combinam nos dois formatos de PEM (testes e E2E). Aceito.
+- `catch` de `IllegalArgumentException`: necessário (sem ele, 6 erros). Estreito demais para o que o Nimbus lança.
+- `PUBLICAS` único: cumpre «declare a lista uma vez».
+- Bearer malformado como «sem credencial» (`WWW-Authenticate: Bearer`): coerente com «só `Bearer <um token>`».
+- `LOG.error` com a pilha: sem token no log, inclusive no 500 acima.
+
+Observações, que não mudam o veredito:
+
+- com dois cabeçalhos `Authorization`, vale o primeiro;
+- o 401 da corrida (conta bloqueada entre a autenticação e a leitura do perfil, `MeController`) sai sem `WWW-Authenticate`;
+- `iat`/`nbf` gigantes (`9223372036854775807`) estouram e são aceitos; só quem tem a chave privada produz um.
+
+### Sondas (descartáveis, só no clone)
+
+Cabeçalhos e claims hostis (aninhamento fundo, `jwk` com privada, `b64`, `crit`, `x5*`, números gigantes e fracionários,
+claims repetidas) e 300 mil cabeçalhos mutados ao acaso: fora o `null`, só recusa ou aceite correto. Na aplicação real:
+`;` 400; barra final, caixa e `%xx` não abrem rota; rota pública ignora o token; HEAD exige o bearer; preflight 200; 1500
+pedidos intercalados em 16 threads sem contexto vazando (500×200, 1000×401).
+
+### Mutantes (um por vez, no clone; sha256 conferido depois de cada restauração)
+
+Unidade: `Es256AccessTokenVerifierTest`, `AuthenticateServiceTest`, `BearerWebTest`, `MeWebTest`. Banco: `MeE2E`,
+`JwtAdulteradoE2E`. Originais: verificador `53d2f325b7f8`, filtro `309991d84a22`, `SecurityConfig` `fca845259b33`, entry
+point `c1860826328c`, serviço `bbedd8150f4e`, `UserStoreJdbc` `6ecb18d4a0da`.
+
+| Mutante | sha mutado | Quem matou |
+|---|---|---|
+| sem conferir `alg` | `1e454adae54a` | **sobreviveu**, equivalente: o `ECDSAVerifier` de P-256 só aceita ES256 |
+| sem conferir `kid` | `59cac193833f` | `[kid desconhecido]`, `[sem kid]` |
+| sem conferir `typ` | `b1cffd4191b5` | `[typ de outro tipo de token]` |
+| chave do `jwk` do cabeçalho | `7a5ba0dc2279` | `[jwk do intruso no cabeçalho]` |
+| assinatura ignorada | `7983325848b4` | 9 casos (DER, zerada, um bit, outra chave…) |
+| claims lidas antes da assinatura | `e4e3dda4d469` | **sobreviveu**, sem comportamento observável; a ordem do código está certa por leitura |
+| sem a regex das três partes | `6abee5201722` | **sobreviveu, falta teste**: o Nimbus verifica o token com `=`, `~`, espaço ou `\n` |
+| teto `>` → `>=` | `d34b2abb2717` | **sobreviveu, falta teste** da fronteira |
+| sem teto | `fb9337a97ef6` | `deve_recusar_quando_o_token_passa_de_4096...` |
+| `exp` aceito em `agora == exp` | `202d07cafab5` | `[exp igual a agora]` |
+| tolerância 31 s | `88d903884853` | `[iat 31 s]`, `[nbf 31 s]` |
+| tolerância 29 s | `77bee83c6b3c` | `[iat 30 s]`, `[nbf 30 s]` |
+| UUID abreviado aceito | `348e72158ab8` | `[sub UUID abreviado]` |
+| sem `catch` de `IllegalArgumentException` | `a57b76b75414` | 6 erros |
+| filtro confere rota pública | `7df2bb4e214e` | `deve_ignorar_o_authorization_na_rota_publica` |
+| desafio sem `invalid_token` | `d9c39813e322` | `BearerWebTest:117` |
+| entry point sem `WWW-Authenticate` | `3ee010577e36` | `BearerWebTest:106` |
+| banco fora vira 401 | `9dfe5caae285` | `deve_responder_500_internal...` |
+| sem `ROLE_` | `2bb2522d3e80` | papel `ADMIN` e contexto |
+| esquema sensível à caixa | `d394475c0a06` | `...bearer_minusculo` |
+| filtro antes do CORS | `f6998498c999` | `...cabecalhos_de_cors_no_401` |
+| rotas públicas em qualquer método | `be32af41fc8c` | `...quando_o_metodo_da_rota_publica_e_outro` |
+| papéis fixos, não os do banco | `2f12cb920c42` | `AuthenticateServiceTest:47` |
+| duas leituras na autenticação | `24427f2c4b3e` | `AuthenticateServiceTest:48` e `:75` |
+| `BUSCA_ATIVO` sem status e `deleted_at` | `ba92bbf28cd1` | `MeE2E...usuario_deixa_de_valer` (3) |
+| `BUSCA_PERFIL` sem status e `deleted_at` | `ac9f40115c0b` | **sobreviveu, falta teste** |
+
+### Testes que faltam (do `qa-tester`, antes da correção)
+
+1. `Es256AccessTokenVerifierTest`: cabeçalho `null` e ` null ` devolvem vazio; `JwtAdulteradoE2E`: o mesmo token é 401
+   `invalid_token`.
+2. `Es256AccessTokenVerifierTest`: token bom com `=`, `~` ou espaço na assinatura é recusado.
+3. `Es256AccessTokenVerifierTest`: 4096 caracteres é aceito, 4097 é recusado (bem assinados).
+4. `buscarPerfil` de usuário bloqueado, em exclusão ou apagado devolve vazio (IT ou `MeE2E`).
+
+### Causa proposta (quem confirma é o Arthur)
+
+- **`I`**: a regra estava escrita na ficha; o `catch` do verificador não cobre o `NullPointerException` do parser.
+- **`E`** (secundária): a lista de «lixo» dos testes não tinha o JSON `null`, nem os casos 2 a 4; a suíte ficou verde com o
+  defeito.
+
+Commits: `7e761db` (expectativa), `b77265d` (implementação). O confronto não commitou nada.
