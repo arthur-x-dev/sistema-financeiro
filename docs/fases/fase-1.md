@@ -238,7 +238,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
   Toxiproxy). Liga o ShedLock de verdade (`@EnableSchedulerLock`, `LockProvider` JDBC) com o job de limpeza dos `jti`
   vencidos. E2E 1 verde.
 - **`arquivos:`** `backend/src/main/java/com/fintrack/{auth,security}/**`, `backend/src/main/java/com/fintrack/shared/scheduling/**`,
-  `backend/src/main/resources/db/migration/V5__*.sql`, `backend/src/main/resources/application*.yml`,
+  `backend/src/main/resources/db/migration/V6__*.sql`, `backend/src/main/resources/application*.yml`,
   `docs/artifacts/{api,schema}.yml`.
 - **Depende de:** M-0008 e M-0029.
 - **Paralelo:** com **M-0010** (se ela não estiver no mesmo trecho de `application*.yml`), **M-0013** e **M-0016**.

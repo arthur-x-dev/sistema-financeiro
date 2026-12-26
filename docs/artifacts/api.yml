@@ -360,6 +360,48 @@ paths:
                       indicado e tente de novo.
                     instance: /api/v1/auth/login
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/users/me:
+    get:
+      tags:
+      - me-controller
+      summary: Mostra o perfil de quem está autenticado
+      operationId: meuPerfil
+      responses:
+        "200":
+          description: O perfil do próprio usuário.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+              examples:
+                perfil:
+                  description: perfil
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    email: ana@exemplo.com
+                    displayName: Ana
+                    roles:
+                    - USER
+                    locale: pt-BR
+                    timezone: America/Sao_Paulo
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
 components:
   schemas:
     CadastroRequest:
@@ -536,3 +578,42 @@ components:
       required:
       - email
       - password
+    MeResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: E-mail do cadastro.
+          example: ana@exemplo.com
+        displayName:
+          type: string
+          description: Nome de exibição.
+          example: Ana
+        roles:
+          type: array
+          description: "Papéis de agora: USER e, se for o caso, ADMIN."
+          items:
+            type: string
+        locale:
+          type: string
+          description: "Idioma preferido, no formato BCP 47."
+          example: pt-BR
+        timezone:
+          type: string
+          description: "Fuso horário preferido, no formato da base IANA."
+          example: America/Sao_Paulo
+      required:
+      - displayName
+      - email
+      - id
+      - locale
+      - roles
+      - timezone
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

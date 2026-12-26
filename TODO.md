@@ -63,9 +63,10 @@
   DIVERGE e no defeito original (M-0001), confirmada pelo Arthur.
 - [x] **M-0031** (defeitos antigos do mascaramento): fechada CONFORME no 1º confronto em 2026-12-25. Cartão guardado como
   número no `details` ou escrito com ponto sai `[MASCARADO]`, e a regra de e-mail leva tempo linear.
-- [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
-  `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
-  nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
+- [x] **M-0029** (validação do bearer e `GET /users/me`): fechada CONFORME no 2º confronto em 2026-12-26. A causa proposta do 1º
+  (`I`, com `E` secundária: cabeçalho JOSE `null` virava 500) espera a confirmação do Arthur. O usuário é relido no banco
+  a cada pedido, então bloquear, excluir ou mudar papel vale na hora. A M-0009 encaixa a revogação por `jti` no
+  `AuthenticateService`, entre a conferência do token e a leitura do usuário.
 - [x] **M-0010** (rate limit e bloqueio progressivo do login e do cadastro): fechada CONFORME no 2º confronto em 2026-12-25.
   5 senhas erradas bloqueiam o e-mail por 1 min, dobrando até 15; 30 logins/min e 10 cadastros/h por IP.
 - [x] **M-0008** (refresh com rotação e detecção de reuso): fechada CONFORME no 1º confronto em 2026-12-25. Cada refresh vale

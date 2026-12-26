@@ -103,6 +103,13 @@ class FintrackArchRulesTest {
     }
 
     @Test
+    void deve_acusar_r13_quando_security_passa_da_porta_de_auth_ou_um_modulo_depende_de_security() {
+        confere(acusadas(FintrackArchRules.r13(RAIZ)),
+                List.of("SegurancaUsaPortaDeSaida", "SegurancaUsaOutroModulo", "ModuloUsaSeguranca"),
+                List.of("SegurancaLimpa"));
+    }
+
+    @Test
     void deve_acusar_r12_quando_producao_depende_de_testsupport_ou_mockito() {
         confere(acusadas(FintrackArchRules.r12(RAIZ)),
                 List.of("UsaTestSupport", "UsaMockito"), List.of("AcessaPortaPublica"));

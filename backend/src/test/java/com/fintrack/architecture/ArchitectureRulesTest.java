@@ -112,4 +112,10 @@ class ArchitectureRulesTest {
     void deve_manter_producao_sem_testsupport_junit_nem_mockito_quando_aplica_r12() {
         FintrackArchRules.r12(RAIZ).check(PRODUCAO);
     }
+
+    @Test
+    void deve_manter_security_so_com_a_porta_de_auth_e_sem_dependentes_quando_aplica_r13() {
+        // prova: M-0029 · mata: o filtro usando o verificador, o caso de uso, o FindActiveUser ou o JDBC direto
+        FintrackArchRules.r13(RAIZ).check(PRODUCAO);
+    }
 }

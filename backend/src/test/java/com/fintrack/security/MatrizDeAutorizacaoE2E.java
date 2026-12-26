@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
+import com.fintrack.testsupport.ProblemaHttp;
 import io.restassured.response.Response;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +64,31 @@ class MatrizDeAutorizacaoE2E {
                 } else {
                     assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isBetween(200, 399);
                 }
+            }
+        }
+    }
+
+    @Test
+    void deve_exigir_token_e_aceitar_o_de_usuario_em_toda_rota_nao_publica_da_matriz(ApiClient api) {
+        // prova: item (b) da 4.2 linha a linha · mata: rota USER no permitAll; rota USER que recusa o token de USER
+        ApiClient semContrato = ApiClient.semContrato(api.porta());
+        String email = Cadastros.emailUnico();
+        assertThat(semContrato.requisicao().contentType("application/json")
+                .body(Cadastros.json(Cadastros.corpo(email))).post(Cadastros.ROTA).statusCode()).isEqualTo(201);
+        String token = semContrato.requisicao().contentType("application/json")
+                .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA))).post("/api/v1/auth/login")
+                .jsonPath().getString("accessToken");
+        List<Linha> protegidas = MatrizDeAutorizacao.LINHAS.stream().filter(l -> l.nivel() != Nivel.PUBLICO).toList();
+        assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
+
+        for (Linha linha : protegidas) {
+            Response sem = semContrato.requisicao().request(linha.metodo(), linha.caminho());
+            ProblemaHttp.exige(sem, 401, "unauthenticated", linha.caminho());
+            if (linha.nivel() == Nivel.USER) {
+                Response com = semContrato.requisicao().header("Authorization", "Bearer " + token)
+                        .request(linha.metodo(), linha.caminho());
+                assertThat(com.statusCode()).as("%s %s com token de USER", linha.metodo(), linha.caminho())
+                        .isEqualTo(200);
             }
         }
     }

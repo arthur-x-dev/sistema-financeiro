@@ -8,6 +8,7 @@ import com.fintrack.users.application.VerifyCredentialsService;
 import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
+import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.RegisterUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import com.fintrack.users.application.port.out.PasswordHasher;
@@ -56,6 +57,11 @@ class UsersConfig {
         }
 
         @Bean
+        FindProfile findProfile(UserStore usuarios) {
+            return usuarios::buscarPerfil;
+        }
+
+        @Bean
         FindActiveUserByEmail findActiveUserByEmail(UserStore usuarios) {
             return usuarios::buscarContatoAtivo;
         }
@@ -83,6 +89,13 @@ class UsersConfig {
         @Bean
         RegisterUser registerUser() {
             return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        FindProfile findProfile() {
+            return id -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };
         }

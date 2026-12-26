@@ -51,6 +51,38 @@ public final class JwtForge {
         return assinavel + "." + B64.encodeToString(assinarEs256(par, assinavel));
     }
 
+    /** Assina de verdade (SHA-256 com ECDSA) um token com o cabeçalho que o teste quiser: kid, typ, jwk, jku, x5c. */
+    public static String assinadoEs256ComCabecalho(KeyPair par, Map<String, Object> cabecalho,
+            Map<String, Object> claims) {
+        String assinavel = parte(cabecalho) + "." + parte(claims);
+        return assinavel + "." + B64.encodeToString(assinarEs256(par, assinavel));
+    }
+
+    /** A assinatura certa, da chave certa, mas em DER (o formato do JDK) no lugar do R||S do JWS. */
+    public static String comAssinaturaEmDer(KeyPair par, String kid, Map<String, Object> claims) {
+        String assinavel = parte(cabecalho("ES256", kid)) + "." + parte(claims);
+        try {
+            Signature s = Signature.getInstance("SHA256withECDSA");
+            s.initSign(par.getPrivate());
+            s.update(assinavel.getBytes(StandardCharsets.US_ASCII));
+            return assinavel + "." + B64.encodeToString(s.sign());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** R = S = 0 em 64 bytes (a assinatura «psíquica» do CVE-2022-21449). */
+    public static String comAssinaturaZerada(String jwt) {
+        String[] p = jwt.split("\\.", -1);
+        return p[0] + "." + p[1] + "." + B64.encodeToString(new byte[64]);
+    }
+
+    /** Troca o corpo e mantém o cabeçalho e a assinatura do token original. */
+    public static String comCorpoTrocado(String jwt, Map<String, Object> claims) {
+        String[] p = jwt.split("\\.", -1);
+        return p[0] + "." + parte(claims) + "." + p[2];
+    }
+
     /** Ataque alg=none: cabeçalho sem algoritmo e assinatura vazia. */
     public static String algNone(Map<String, Object> claims) {
         return parte(cabecalho("none", null)) + "." + parte(claims) + ".";

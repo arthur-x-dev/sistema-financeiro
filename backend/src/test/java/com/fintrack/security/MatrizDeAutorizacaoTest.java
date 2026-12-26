@@ -88,6 +88,8 @@ class MatrizDeAutorizacaoTest {
         assertThat(publicasDeProduto).containsExactly("POST /api/v1/auth/register", "POST /api/v1/auth/login",
                 "POST /api/v1/auth/refresh", "POST /api/v1/auth/password/forgot",
                 "POST /api/v1/auth/password/reset");
+        // prova (M-0029): a rota do próprio usuário é USER · mata: a linha marcada como PUBLICO ou ADMIN
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/users/me", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

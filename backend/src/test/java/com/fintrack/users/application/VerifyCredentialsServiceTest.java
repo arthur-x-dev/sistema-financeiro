@@ -54,6 +54,11 @@ class VerifyCredentialsServiceTest {
     }
 
     private static final class Usuarios implements UserStore {
+        @Override
+        public Optional<com.fintrack.users.application.port.in.UserProfile> buscarPerfil(UUID id) {
+            throw new UnsupportedOperationException();
+        }
+
 
         private final Map<String, CredencialArmazenada> porEmail = new HashMap<>();
 

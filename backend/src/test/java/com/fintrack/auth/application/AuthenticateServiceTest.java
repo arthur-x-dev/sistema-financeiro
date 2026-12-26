@@ -1,0 +1,77 @@
+package com.fintrack.auth.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.auth.application.port.in.AuthenticatedUser;
+import com.fintrack.auth.application.port.out.AccessTokenVerifier;
+import com.fintrack.auth.application.port.out.VerifiedAccessToken;
+import com.fintrack.users.application.port.in.FindActiveUser;
+import com.fintrack.users.application.port.in.VerifiedUser;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** M-0029, quem é o dono do bearer: o token diz o id, o banco diz se ele vale e com quais papéis. */
+@Tag("seguranca")
+class AuthenticateServiceTest {
+
+    private static final UUID ANA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+    private static final UUID JTI = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-ffffffffffff");
+
+    private final Map<UUID, VerifiedUser> ativos = new HashMap<>();
+    private final List<UUID> leituras = new ArrayList<>();
+
+    private final FindActiveUser usuarios = id -> {
+        leituras.add(id);
+        return Optional.ofNullable(ativos.get(id));
+    };
+
+    private final AccessTokenVerifier verificador = token -> "test-token-bom".equals(token)
+            ? Optional.of(new VerifiedAccessToken(ANA, JTI))
+            : Optional.empty();
+
+    private final AuthenticateService caso = new AuthenticateService(verificador, usuarios);
+
+    @Test
+    void deve_devolver_o_id_do_token_e_os_papeis_do_banco_lendo_uma_vez_quando_o_token_vale() {
+        // prova: uma leitura, papéis de agora · mata: papéis do token; duas leituras
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("ADMIN", "USER"), 3));
+
+        Optional<AuthenticatedUser> quem = caso.authenticate("test-token-bom");
+
+        assertThat(quem).contains(new AuthenticatedUser(ANA, List.of("ADMIN", "USER")));
+        assertThat(leituras).containsExactly(ANA);
+    }
+
+    @Test
+    void deve_recusar_sem_ler_o_banco_quando_o_token_nao_vale() {
+        // prova: token forjado não gera consulta · mata: ler o usuário antes de conferir o token
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+
+        assertThat(caso.authenticate("test-token-ruim")).isEmpty();
+        assertThat(leituras).isEmpty();
+    }
+
+    @Test
+    void deve_recusar_quando_o_usuario_nao_esta_ativo() {
+        // prova: bloqueado ou excluído não entra · mata: aceitar o token sem olhar o usuário
+        assertThat(caso.authenticate("test-token-bom")).isEmpty();
+        assertThat(leituras).containsExactly(ANA);
+    }
+
+    @Test
+    void deve_reler_o_usuario_a_cada_pedido_quando_o_mesmo_token_volta() {
+        // prova: sem cache · mata: guardar o resultado por token ou por usuário
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+        assertThat(caso.authenticate("test-token-bom")).isPresent();
+        ativos.remove(ANA);
+
+        assertThat(caso.authenticate("test-token-bom")).isEmpty();
+        assertThat(leituras).containsExactly(ANA, ANA);
+    }
+}
