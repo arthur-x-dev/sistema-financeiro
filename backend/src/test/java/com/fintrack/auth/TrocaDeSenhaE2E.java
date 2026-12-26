@@ -97,8 +97,9 @@ class TrocaDeSenhaE2E {
 
     private Map<String, Object> linha(java.util.UUID id) {
         Map<String, Object> linha = jdbc.queryForMap("select * from users where id = ?", id);
-        // java.sql.Array só é igual a si mesmo: sem isto, comparar a linha antes e depois falha sempre
-        linha.computeIfPresent("roles", (coluna, valor) -> valor.toString());
+        // java.sql.Array só é igual a si mesmo, e o toString() dele muda quando o driver passa a ler em binário:
+        // o texto tem de vir do servidor
+        linha.put("roles", jdbc.queryForObject("select roles::text from users where id = ?", String.class, id));
         return linha;
     }
 

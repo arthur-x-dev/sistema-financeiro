@@ -53,8 +53,9 @@ class PerfilNaPortaIT {
 
     private Map<String, Object> linha(UUID id) {
         Map<String, Object> linha = jdbc.queryForMap("select * from users where id = ?", id);
-        // java.sql.Array só é igual a si mesmo: sem isto, comparar a linha antes e depois falha sempre
-        linha.computeIfPresent("roles", (coluna, valor) -> valor.toString());
+        // java.sql.Array só é igual a si mesmo, e o toString() dele muda quando o driver passa a ler em binário:
+        // o texto tem de vir do servidor
+        linha.put("roles", jdbc.queryForObject("select roles::text from users where id = ?", String.class, id));
         return linha;
     }
 
@@ -79,6 +80,21 @@ class PerfilNaPortaIT {
         assertThat(((Timestamp) l.get("updated_at")).toInstant()).isEqualTo(QUANDO);
         assertThat(usuarios.buscarPerfil(a.id())).contains(r);
         assertThat(linha(outra.id())).isEqualTo(intacta);
+    }
+
+    @Test
+    void deve_manter_nome_e_idioma_quando_so_o_fuso_vem() {
+        // prova (emenda): o nome ausente não é sobrescrito · mata: coalesce do nome ou do idioma com outro valor no
+        // lugar da coluna
+        Conta a = nova();
+        jdbc.update("update users set locale = 'en-US' where id = ?", a.id());
+
+        UserProfile r = usuarios.atualizarPerfil(a.id(), 3, null, null, "America/Recife", QUANDO).orElseThrow();
+
+        assertThat(r).isEqualTo(
+                new UserProfile(a.id(), a.email(), "Teste Ana", r.roles(), "en-US", "America/Recife", 4));
+        assertThat(linha(a.id())).containsEntry("display_name", "Teste Ana").containsEntry("locale", "en-US")
+                .containsEntry("timezone", "America/Recife");
     }
 
     @ParameterizedTest

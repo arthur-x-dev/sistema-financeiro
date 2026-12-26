@@ -2,7 +2,7 @@
 id: M-0012
 titulo: Editar o próprio perfil com lock otimista e trocar a própria senha encerrando as outras sessões
 origem: docs/fases/fase-1.md, seção «M-0012» e D8; ADR-0001 (seções 2, 3 e 4); ADR-0002 (M5); ADR-0004; TODO.md («Decidir na M-0012: o que sobe users.version»)
-status: em-execucao
+status: expectativa
 expectativa_commit: 78788f6
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
@@ -112,8 +112,8 @@ RefreshTokenStore, AccessTokenIssuer, BloqueioDeLogin, TrilhaDeAuditoria, Clock,
   `deletedAt`…), `{}`, corpo vazio, `null`, lista, texto solto, JSON truncado ou muito aninhado: 400 `validation`, sem
   gravar nada e nunca 500.
 - `displayName`: `strip()`, depois 1 a 100. Recusa controles (inclusive U+0000, quebra de linha e tabulação), controles
-  bidi, U+2028/2029, surrogate solto e nome sem nenhum caractere visível. ZWJ dentro de emoji, outros alfabetos e
-  `<b>` entram como texto.
+  bidi, U+2028/2029, surrogate solto e nome sem nenhum caractere visível (definição na decisão 11). ZWJ dentro de
+  emoji, outros alfabetos e `<b>` entram como texto.
 - `locale`: só `pt-BR`, com essa caixa.
 - `timezone`: id de `ZoneId.getAvailableZoneIds()`, com a caixa exata (inclui `UTC` e apelidos antigos). Offset
   (`+03:00`, `Z`, `GMT+3`, `UTC+3`) é 400.
@@ -159,6 +159,7 @@ Adotadas pela recomendação, sob o aval geral do Arthur de 2026-12-26; ele não
 | 8 | A troca invalida os links de redefinição pendentes | Deixar vivos | Um `forgot` concorrente pode criar link novo depois; ele vai para a caixa do dono |
 | 9 | Sem e-mail de aviso | Enviar pelo `notifications` | O dono não é avisado se outra pessoa trocar a senha com um token roubado e a senha atual |
 | 10 | A troca não libera o bloqueio de login por e-mail | Liberar | Quem estava bloqueado espera o prazo |
+| 11 | (Emenda) «Visível» é ter ao menos um caractere que não seja espaço, formato (Cf), marca (Mn, Mc, Me), uso privado (Co), não atribuído (Cn) nem preenchedor em branco (U+115F, U+1160, U+3164, U+FFA0, U+2800) | Aceitar o risco: nome em branco só aparece para o próprio dono e, na M-0016, para o admin | Esses caracteres continuam aceitos junto de um visível. Um emoji mais novo que o Unicode do JDK, sozinho, é recusado |
 
 ## Corridas
 
@@ -254,6 +255,47 @@ unidade, 368 de IT e E2E, gate do JaCoCo), `task lint`, `task api:check`, `task 
 caso de `TrocaDeSenhaConcorrenteIT`); links invalidados depois do `UPDATE` de `users` (deadlock, 500, morto pelo caso
 troca × redefinição).
 
+## Emenda
+
+2026-12-26, depois do 1º confronto (DIVERGE). O Arthur ainda **não confirmou** as causas. A decisão 11 foi adotada
+pela recomendação, sob o aval geral do Arthur de 2026-12-26; ele não a examinou.
+
+| Item | Caso | Causa proposta |
+|---|---|---|
+| 1, descrição do `ETag` sai como chave | `OpenApiCompletudeIT.deve_publicar_texto_e_nunca_chave_de_bundle_em_lugar_nenhum_do_documento` | `I`, com `E` secundária |
+| 2, exemplo do `If-Match` sem aspas | `OpenApiCompletudeIT.deve_publicar_o_exemplo_do_If_Match_na_forma_que_a_rota_aceita` | `I` |
+| 3, nome em branco aceito | `EditarPerfilWebTest.deve_recusar_o_nome_sem_nenhum_caractere_que_se_desenhe` (11) e `deve_aceitar_marca_variacao_e_preenchedor_junto_de_um_caractere_visivel` (6) | `E` |
+| `coalesce` do nome sem teste | `PerfilNaPortaIT.deve_manter_nome_e_idioma_quando_so_o_fuso_vem` | `E` |
+
+O que muda no código: `users/api/MeController.java` (descrição do `@Header` literal ou ausente; exemplo do `If-Match`
+que chegue ao `api.yml` com as aspas), `users/api/NomeDeExibicaoValidator.java` (decisão 11) e o `api.yml`
+regenerado. `arquivos:` e `testes:` não mudam: os três arquivos de teste já estavam listados.
+
+**Nasce verde** o caso do `PerfilNaPortaIT`: ele reforça a cobertura, o código está certo. Com o mutante
+`display_name = coalesce(cast(? as text), 'x')` ele falha.
+
+**Defeito meu corrigido na emenda:** `PerfilNaPortaIT`, `PerfilE2E` e `TrocaDeSenhaE2E` comparavam a coluna `roles`
+pelo `toString()` de `java.sql.Array`, que muda (`{USER}` ou `{"USER"}`) quando o driver passa a ler em binário. O
+resultado dependia da ordem dos testes. Agora comparam `roles::text`. Causa `E`.
+
+### Vermelho
+
+Sobre `44b4437` com os testes da emenda, `task test:filtro` nas três classes:
+
+```
+[ERROR] Tests run: 148, Failures: 13, Errors: 0, Skipped: 0
+
+users.api.EditarPerfilWebTest            122, falhas 11  (cada nome em branco: esperado 400, veio 200)
+contract.OpenApiCompletudeIT              16, falhas 2
+users.infrastructure.PerfilNaPortaIT      10, verde
+
+Expecting empty but was: ["…/users/me/get/responses/200/headers/ETag/description = openapi.perfil.etag",
+    "…/users/me/patch/responses/200/headers/ETag/description = openapi.perfil.etag"]
+Expecting all elements of: ["7"] to satisfy given requirements
+```
+
+Com uma correção descartável num clone, as três classes, `PerfilE2E` e `TrocaDeSenhaE2E` ficam verdes.
+
 ## Pronto quando
 
 - [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`).
@@ -262,7 +304,92 @@ troca × redefinição).
 - [ ] `task mutation:diff` com 70% ou mais (a CI cobra; `task mutation` verde não basta).
 - [ ] `docs/artifacts/api.yml` regenerado e o parágrafo «Estado» de `docs/artifacts/README.md` no mesmo commit.
 - [ ] `task smoke` passa pelo passo 7d.
+- [ ] (Emenda) Os casos novos passam; nenhum texto do `api.yml` é chave de bundle e o exemplo do `If-Match` sai com as
+  aspas.
 
 ## Confronto
 
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1º confronto, 2026-12-26, commit `44b4437`
+
+**Veredito: DIVERGE.** A segurança da troca, as corridas e o lock otimista conferem. Divergem o contrato publicado
+(itens 1 e 2) e o que conta como nome visível (item 3).
+
+#### Mecânico e escopo
+
+- `task confrontar -- M-0012`: CONFORME (mecânico).
+- `git diff 78788f6 44b4437` em testes, `.gitleaks.toml`, `backend/pom.xml` e `Taskfile.yml`: vazio. Nenhum teste mudou
+  para o diff passar.
+- A nota de 2026-12-26 na seção 4 do ADR-0001 entrou no `78788f6`, a pedido do Arthur.
+- O diff faz o **O quê** e não traz comportamento além dele.
+
+#### Suíte e alvos
+
+Números de quem pediu o confronto, sobre o mesmo commit, não repetidos aqui: `task cover` 983 + 368 verdes com gate,
+`task lint`, `mutation:diff` 81% (95/118), `mutation` 77% (279/363), `secrets`, `db:check`, `api:check`, `smoke`, `image`,
+`scan` e `image:test`.
+
+#### O que diverge
+
+| # | O que é | Evidência | Causa proposta |
+|---|---|---|---|
+| 1 | A descrição do cabeçalho `ETag` é publicada como a chave do bundle, nos 200 de `GET` e `PATCH` | `docs/artifacts/api.yml`: `description: openapi.perfil.etag` (2 vezes). O `@Header` não é traduzido pelo springdoc | `I` (a ficha pede textos nos bundles e a `ETag` documentada). `E` secundária: meu `OpenApiCompletudeIT` só confere a presença |
+| 2 | O exemplo publicado do `If-Match` perdeu as aspas e é recusado pela própria rota | `api.yml`: `example: "7"` (valor `7`). Sonda na aplicação: `If-Match` sem aspas responde 400 `validation` no campo `If-Match`. O código tem `example = "\"7\""`, que o springdoc lê como texto JSON | `I` (a ficha fixa a forma com aspas) |
+| 3 | Nome que aparece em branco é aceito | Sonda: `displayName` só com U+3164, U+115F, U+FFA0, U+2800, U+034F, U+FE0F, U+E000 ou U+0378 responde 200 | `E`: a ficha diz «nenhum caractere visível» sem definir, e meus casos só tinham NBSP, ZWSP, ZWJ e U+3000 |
+
+Para fechar:
+
+- 1 e 2 se corrigem em `users/api/MeController.java` (`shared/openapi/**` está fora do escopo): texto literal no `@Header`
+  ou sem descrição; exemplo do `If-Match` que chegue ao `api.yml` com as aspas. Regenerar o `api.yml`.
+- 3: exigir ao menos um caractere que se desenhe (marca sozinha, variação, uso privado, não atribuído e os preenchedores
+  U+115F, U+1160, U+3164, U+FFA0 e U+2800 não contam; emoji conta). Se o Arthur preferir aceitar o risco, a ficha o
+  declara e o item sai.
+- Antes da correção, emenda com os casos vermelhos, do `qa-tester`: `OpenApiCompletudeIT` (nenhum texto publicado é
+  chave de bundle; o exemplo do `If-Match` tem a forma aceita), `EditarPerfilWebTest` (os nomes do item 3) e
+  `PerfilNaPortaIT` (editar só o fuso mantém nome e `locale`).
+
+#### Buraco nos meus testes, sem mudança de código
+
+O mutante `display_name = coalesce(?, 'x')` **sobreviveu** ao `PerfilNaPortaIT`: todo teste que grava o perfil manda
+`displayName`, apesar de o caso declarar «mata: gravar null». O código está certo (sonda: `PATCH` só com `locale` manteve
+o nome). Causa `E`; o caso entra na emenda acima.
+
+#### Mutantes
+
+Num clone de `44b4437`, um de cada vez, cada arquivo restaurado e conferido por sha256. **32 de 33 mortos.**
+
+- `ChangeOwnPasswordServiceTest`: sem encerrar sessões; sem invalidar links; `replace` falso ignorado; sem `liberar`;
+  chave sem o prefixo; sem a trilha de bloqueio; sem o limite.
+- `TrocaDeSenhaWebTest`: nova igual à atual aceita; sem `@Valid`; mínimo 1.
+- `EditarPerfilWebTest`: nome com coerção; `null` aceito; sem `strip`; `{}` aceito; `If-Match` frouxo; bidi aceito; nome
+  invisível aceito; máximo 101; surrogate aceito; offset como fuso; `locale` sem olhar a caixa.
+- `UpdateProfileServiceTest`, `OwnPasswordServiceTest`, `CorsPorAmbienteWebTest`: sempre 409; trilha com campo não
+  enviado; `check` sem o hash; CORS sem `ETag`.
+- IT: sem a condição de versão; sem subir a versão; `PATCH` em conta inativa; carimbo trocado pela versão; `UPDATE` da
+  senha incondicional; links invalidados depois de `users` (deadlock); `invalidar` sem efeito.
+- Sobreviveu: o `coalesce` do nome.
+
+#### Sondas contra a aplicação real (teste descartável, no clone)
+
+- **Travas:** 40 rodadas com duas trocas, redefinição, `forgot`, refresh, login, `PATCH` e logout juntos, em ordem
+  sorteada: 0 deadlock (`pg_stat_database`), 0 resposta 500 e nenhuma sessão anterior renovando depois de a senha mudar.
+- **Redis** recusando, pendurado ou caindo no meio do pedido: 200 com o cookie, em 1,4 a 1,9 s. O `liberar` depois do
+  commit não vira 500.
+- **Log:** sem senha (certa, errada ou em corpo malformado), hash, carimbo, access token, refresh nem e-mail.
+- **Chave do bloqueio:** login com `troca-de-senha:<id>` como e-mail é 400.
+- `If-Match` repetido ou em lista: 400. `GET` com `Cache-Control: no-store`.
+- `CampoInvalidoException` só devolve nomes de campo e chaves fixos.
+- **`api.yml`:** comparado por estrutura com o da expectativa, 0 chaves removidas e 0 alteradas; as linhas «removidas»
+  do diff são reordenação.
+
+#### Observações, sem pedir mudança
+
+- Chave JSON repetida no corpo: vale a última (a ficha não fixava).
+- Quando `replace` devolve falso (corrida), não há `PASSWORD_CHANGE_FAILED` na trilha e a tentativa segue contada.
+- O Argon2 da senha nova roda dentro da transação, com a linha do link travada.
+
+#### Sem verificar
+
+Suítes completas, imagem e varreduras (usei os números acima); log em nível `DEBUG`; CORS num navegador; o
+comportamento do front (M-0019).
