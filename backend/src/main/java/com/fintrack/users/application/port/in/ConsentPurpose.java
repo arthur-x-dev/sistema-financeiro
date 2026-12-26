@@ -1,7 +1,21 @@
 package com.fintrack.users.application.port.in;
 
-/** Finalidades que o cadastro aceita; {@code BANK_SHARING} entra com os consentimentos bancários (M-0013). */
+/**
+ * As finalidades de consentimento, na ordem em que o usuário as vê. Sem as obrigatórias a conta não existe; as outras se
+ * concedem e se revogam à parte, nunca no cadastro.
+ */
 public enum ConsentPurpose {
-    TERMS,
-    DATA_PROCESSING
+    TERMS(true),
+    DATA_PROCESSING(true),
+    BANK_SHARING(false);
+
+    private final boolean mandatory;
+
+    ConsentPurpose(boolean mandatory) {
+        this.mandatory = mandatory;
+    }
+
+    public boolean mandatory() {
+        return mandatory;
+    }
 }

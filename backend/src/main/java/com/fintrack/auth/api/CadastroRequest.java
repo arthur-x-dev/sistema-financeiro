@@ -1,6 +1,7 @@
 package com.fintrack.auth.api;
 
 import com.fintrack.users.application.port.in.ConsentPurpose;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -24,7 +25,8 @@ record CadastroRequest(
                 example = "Ana")
         String displayName,
         @NotNull @ConsentimentosObrigatorios
-        @Schema(description = "openapi.cadastro.consents",
-                requiredMode = Schema.RequiredMode.REQUIRED)
+        @ArraySchema(uniqueItems = true, arraySchema = @Schema(description = "openapi.cadastro.consents",
+                requiredMode = Schema.RequiredMode.REQUIRED),
+                schema = @Schema(type = "string", allowableValues = {"TERMS", "DATA_PROCESSING"}))
         Set<ConsentPurpose> consents) {
 }

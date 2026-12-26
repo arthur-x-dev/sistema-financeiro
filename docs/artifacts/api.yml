@@ -99,6 +99,162 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/users/me/consents:
+    get:
+      tags:
+      - consent-controller
+      summary: Mostra os consentimentos de quem está autenticado
+      description: "Traz sempre todas as finalidades, na mesma ordem, com a situaç\
+        ão atual de cada uma."
+      operationId: listarConsentimentos
+      responses:
+        "200":
+          description: A situação de cada finalidade e a versão vigente da política.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentsResponse"
+              examples:
+                consentimentos:
+                  description: consentimentos
+                  value:
+                    currentPolicyVersion: v1
+                    consents:
+                    - purpose: TERMS
+                      status: GRANTED
+                      mandatory: true
+                      policyVersion: v1
+                      grantedAt: 2026-01-15T12:00:00Z
+                    - purpose: DATA_PROCESSING
+                      status: GRANTED
+                      mandatory: true
+                      policyVersion: v1
+                      grantedAt: 2026-01-15T12:00:00Z
+                    - purpose: BANK_SHARING
+                      status: NOT_GRANTED
+                      mandatory: false
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - consent-controller
+      summary: Concede um consentimento
+      description: "Repetir um consentimento que já vale não muda nada. Aceitar uma\
+        \ versão nova da política encerra o anterior, que fica no histórico."
+      operationId: concederConsentimento
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantConsentRequest"
+            examples:
+              concessao:
+                description: concessao
+                value:
+                  purpose: BANK_SHARING
+                  policyVersion: v1
+        required: true
+      responses:
+        "200":
+          description: O consentimento já valia; nada foi gravado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentResponse"
+              examples:
+                consentimento:
+                  description: consentimento
+                  value:
+                    purpose: BANK_SHARING
+                    status: GRANTED
+                    mandatory: false
+                    policyVersion: v1
+                    grantedAt: 2026-01-15T12:00:00Z
+        "201":
+          description: Consentimento registrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentResponse"
+              examples:
+                consentimento:
+                  description: consentimento
+                  value:
+                    purpose: BANK_SHARING
+                    status: GRANTED
+                    mandatory: false
+                    policyVersion: v1
+                    grantedAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "A versão enviada não é a vigente. Leia os consentimentos de\
+            \ novo, mostre o texto atual e repita."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/auth/register:
     post:
       tags:
@@ -655,6 +811,97 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/users/me/consents/{purpose}:
+    delete:
+      tags:
+      - consent-controller
+      summary: Revoga um consentimento
+      description: "Só os que não são obrigatórios: a conta não existe sem TERMS e\
+        \ DATA_PROCESSING."
+      operationId: revogarConsentimento
+      parameters:
+      - name: purpose
+        in: path
+        description: "Finalidade do consentimento, com a grafia exata."
+        required: true
+        schema:
+          type: string
+          enum:
+          - TERMS
+          - DATA_PROCESSING
+          - BANK_SHARING
+        example: BANK_SHARING
+      responses:
+        "204":
+          description: Consentimento revogado.
+        "400":
+          description: Finalidade desconhecida.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há consentimento vigente dessa finalidade.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O consentimento é obrigatório e não pode ser revogado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
 components:
   schemas:
     ChangePasswordRequest:
@@ -742,6 +989,66 @@ components:
       - status
       - title
       - type
+    GrantConsentRequest:
+      type: object
+      properties:
+        purpose:
+          type: string
+          description: "Finalidade do consentimento, com a grafia exata."
+          enum:
+          - TERMS
+          - DATA_PROCESSING
+          - BANK_SHARING
+          example: BANK_SHARING
+        policyVersion:
+          type: string
+          description: Versão da política que foi mostrada à pessoa; tem de ser a
+            vigente.
+          example: v1
+          maxLength: 100
+          minLength: 1
+      required:
+      - policyVersion
+      - purpose
+    ConsentResponse:
+      type: object
+      properties:
+        purpose:
+          type: string
+          description: "Finalidade do consentimento, com a grafia exata."
+          enum:
+          - TERMS
+          - DATA_PROCESSING
+          - BANK_SHARING
+        status:
+          type: string
+          description: "GRANTED se está vigente, REVOKED se foi retirado, NOT_GRANTED\
+            \ se nunca foi dado."
+          enum:
+          - GRANTED
+          - REVOKED
+          - NOT_GRANTED
+        mandatory:
+          type: boolean
+          description: "Se a conta depende deste consentimento; quando sim, ele nã\
+            o pode ser revogado."
+        policyVersion:
+          type: string
+          description: Versão da política que a pessoa aceitou. Ausente se nunca aceitou.
+          example: v1
+        grantedAt:
+          type: string
+          format: date-time
+          description: Quando foi dado. Ausente se nunca foi.
+        revokedAt:
+          type: string
+          format: date-time
+          description: Quando deixou de valer. Ausente se está vigente ou se nunca
+            foi dado.
+      required:
+      - mandatory
+      - purpose
+      - status
     CadastroRequest:
       type: object
       properties:
@@ -766,7 +1073,7 @@ components:
           minLength: 1
         consents:
           type: array
-          description: Consentimentos dados; precisa conter TERMS e DATA_PROCESSING.
+          description: "Consentimentos dados: exatamente TERMS e DATA_PROCESSING."
           items:
             type: string
             enum:
@@ -906,6 +1213,20 @@ components:
       - locale
       - roles
       - timezone
+    ConsentsResponse:
+      type: object
+      properties:
+        currentPolicyVersion:
+          type: string
+          description: "Versão vigente da política, a que se manda ao conceder."
+          example: v1
+        consents:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConsentResponse"
+      required:
+      - consents
+      - currentPolicyVersion
   securitySchemes:
     bearer:
       type: http

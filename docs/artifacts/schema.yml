@@ -1,9 +1,9 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V7 (M-0009, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V8 (M-0013, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
-# índice que o expurgo dos refresh tokens usa (V7).
-versao_do_esquema: 7
+# índice que o expurgo dos refresh tokens usa (V7) e o de um consentimento vigente por finalidade (V8).
+versao_do_esquema: 8
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -19,6 +19,8 @@ migrations:
     arquivo: V6__access_tokens_revogados.sql
   - versao: 7
     arquivo: V7__indice_do_pai_do_refresh_token.sql
+  - versao: 8
+    arquivo: V8__um_consentimento_vigente_por_finalidade.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -96,8 +98,8 @@ tabelas:
   consents:
     descricao: >-
       Consentimentos de um usuário por finalidade (TERMS, DATA_PROCESSING, BANK_SHARING) e versão da política. A chave
-      estrangeira para users é ON DELETE RESTRICT (a exclusão é lógica). Sem exclusão lógica: revogar é preencher
-      revoked_at.
+      estrangeira para users é ON DELETE RESTRICT (a exclusão é lógica). Sem exclusão lógica: revogar, ou
+      aceitar uma versão nova da política, é preencher revoked_at. Só há um vigente (revoked_at nulo) por usuário e finalidade.
     colunas:
       id: {tipo: uuid, nulo: false}
       user_id: {tipo: uuid, nulo: false, referencia: users.id}
@@ -113,6 +115,10 @@ tabelas:
     indices:
       - nome: ix_consents_user
         colunas: [user_id]
+      - nome: ux_consents_vigente
+        colunas: [user_id, purpose]
+        unico: true
+        parcial: revoked_at IS NULL
   refresh_tokens:
     descricao: >-
       Refresh tokens (ADR-0001 seção 3): só o SHA-256 do token, nunca o token. family_id é novo a cada login; parent_id,

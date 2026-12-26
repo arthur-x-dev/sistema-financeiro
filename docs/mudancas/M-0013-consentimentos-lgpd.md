@@ -2,8 +2,8 @@
 id: M-0013
 titulo: Listar, conceder e revogar os próprios consentimentos, com um só vigente por finalidade
 origem: docs/fases/fase-1.md, seção «M-0013»; ADR-0001 (seções 2, 3 e 4); ADR-0002 (M5, B16); ADR-0004
-status: expectativa
-expectativa_commit:
+status: em-execucao
+expectativa_commit: 28da0d0
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/java/com/fintrack/auth/api/CadastroRequest.java
