@@ -10,4 +10,10 @@ public interface VerifyCredentials {
      * da senha roda uma vez em todo caminho, para que o tempo tampouco diga.
      */
     Optional<VerifiedUser> verify(String email, String password);
+
+    /**
+     * Confirma que a credencial conferida ainda é a atual e a segura até o fim da transação de quem chama. Quem abre uma
+     * sessão chama isto antes de gravá-la: a senha pode ter mudado enquanto o hash rodava.
+     */
+    boolean stillValid(VerifiedUser user);
 }

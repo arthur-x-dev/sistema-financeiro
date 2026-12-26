@@ -4,16 +4,25 @@ import com.fintrack.auth.application.port.out.Cota;
 import io.github.bucket4j.Bandwidth;
 import java.time.Duration;
 
-/** Os tetos por IP (D6), com reposição contínua. Zero fecharia a rota para todo mundo: derruba a partida. */
-record TetosPorIp(int loginPorMinuto, int cadastroPorHora) {
+/** Os tetos de cada cota (D6), com reposição contínua. Zero fecharia a rota para todo mundo: derruba a partida. */
+record TetosDasCotas(int loginPorMinuto, int cadastroPorHora, int esqueciPorHora) {
 
-    TetosPorIp {
+    /** Fixo, como o bloqueio do login: protege a caixa de entrada de quem nem está pedindo. */
+    private static final int ESQUECI_POR_HORA_POR_EMAIL = 3;
+
+    TetosDasCotas {
         exigirPositivo(loginPorMinuto, "FINTRACK_LOGIN_LIMIT_PER_IP");
         exigirPositivo(cadastroPorHora, "FINTRACK_SIGNUP_LIMIT_PER_IP");
+        exigirPositivo(esqueciPorHora, "FINTRACK_FORGOT_LIMIT_PER_IP");
     }
 
     int de(Cota cota) {
-        return cota == Cota.LOGIN_POR_IP ? loginPorMinuto : cadastroPorHora;
+        return switch (cota) {
+            case LOGIN_POR_IP -> loginPorMinuto;
+            case CADASTRO_POR_IP -> cadastroPorHora;
+            case ESQUECI_POR_IP -> esqueciPorHora;
+            case ESQUECI_POR_EMAIL -> ESQUECI_POR_HORA_POR_EMAIL;
+        };
     }
 
     Bandwidth banda(Cota cota) {

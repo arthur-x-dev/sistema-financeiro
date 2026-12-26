@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** O que o armazenamento devolve para conferir a senha; o hash fica fora do {@code toString()}. */
-public record CredencialArmazenada(UUID id, String passwordHash, String status, List<String> roles) {
+public record CredencialArmazenada(UUID id, String passwordHash, String status, List<String> roles, long version) {
 
     public CredencialArmazenada {
         roles = List.copyOf(roles);

@@ -37,6 +37,14 @@ class RefreshTokenStoreJdbc implements RefreshTokenStore {
     private static final String REVOGAR = "update refresh_tokens set revoked_at = ?, "
             + "revoked_reason = 'REUSE_DETECTED' where family_id = ? and revoked_at is null";
 
+    /** As raízes de todas as famílias do usuário, sempre na mesma ordem para duas chamadas não se travarem. */
+    private static final String TRAVA_DO_USUARIO = "select id from refresh_tokens where user_id = ? "
+            + "and parent_id is null order by id for update";
+
+    // separado da trava pelo mesmo motivo de ESTADO: aqui já aparece o sucessor de uma rotação que estava em curso
+    private static final String ENCERRAR = "update refresh_tokens set revoked_at = ?, revoked_reason = 'LOGOUT' "
+            + "where user_id = ? and revoked_at is null";
+
     private final JdbcTemplate jdbc;
 
     RefreshTokenStoreJdbc(JdbcTemplate jdbc) {
@@ -69,6 +77,12 @@ class RefreshTokenStoreJdbc implements RefreshTokenStore {
     @Override
     public int revogarFamilia(UUID familia, Instant quando) {
         return jdbc.update(REVOGAR, Timestamp.from(quando), familia);
+    }
+
+    @Override
+    public int encerrarSessoes(UUID usuario, Instant quando) {
+        jdbc.queryForList(TRAVA_DO_USUARIO, UUID.class, usuario);
+        return jdbc.update(ENCERRAR, Timestamp.from(quando), usuario);
     }
 
     private void gravar(NovoRefreshToken token, UUID pai) {

@@ -20,7 +20,8 @@ import org.springframework.test.context.TestPropertySource;
 @IntegrationTest
 @TestPropertySource(properties = {
     "fintrack.rate-limit.login-por-minuto-por-ip=30",
-    "fintrack.rate-limit.cadastro-por-hora-por-ip=10"})
+    "fintrack.rate-limit.cadastro-por-hora-por-ip=10",
+    "fintrack.rate-limit.esqueci-por-hora-por-ip=10"})
 class LimiteDeTaxaNoRedisIT extends LimiteDeTaxaContrato {
 
     @Autowired
@@ -74,5 +75,22 @@ class LimiteDeTaxaNoRedisIT extends LimiteDeTaxaContrato {
         Set<String> novas = new HashSet<>(redis.keys("*"));
         novas.removeAll(antes);
         assertThat(novas).isNotEmpty().allSatisfy(chave -> assertThat(chave).doesNotContain(ipHashDaAuditoria));
+    }
+
+    @Test
+    void deve_guardar_o_balde_do_email_com_ttl_e_sem_o_email_em_claro() {
+        // prova: M-0011, LGPD no Redis · mata: e-mail na chave; chave sem TTL; balde local
+        String email = "test-" + java.util.UUID.randomUUID() + "@exemplo.com";
+        Set<String> antes = new HashSet<>(redis.keys("*"));
+
+        doContexto.consumir(Cota.ESQUECI_POR_EMAIL, email);
+
+        Set<String> novas = new HashSet<>(redis.keys("*"));
+        novas.removeAll(antes);
+        assertThat(novas).isNotEmpty().allSatisfy(chave -> {
+            assertThat(chave).doesNotContain(email).doesNotContain("@")
+                    .doesNotContain(HexFormat.of().formatHex(hmac.de(email)));
+            assertThat(redis.getExpire(chave)).isBetween(1L, Duration.ofHours(2).toSeconds());
+        });
     }
 }

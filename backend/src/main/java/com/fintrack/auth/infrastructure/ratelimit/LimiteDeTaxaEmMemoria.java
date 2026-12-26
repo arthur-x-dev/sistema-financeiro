@@ -7,22 +7,23 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 
-/** A reserva do limite por IP para quando o Redis está fora (ADR-0002 M3): vale só nesta instância. */
+/** A reserva do limite para quando o Redis está fora (ADR-0002 M3): vale só nesta instância. */
 final class LimiteDeTaxaEmMemoria implements LimiteDeTaxa {
 
     private final RelogioDoBalde relogio;
-    private final TetosPorIp tetos;
+    private final TetosDasCotas tetos;
     private final MemoriaLimitada<Bucket> baldes;
 
-    LimiteDeTaxaEmMemoria(Clock clock, int loginPorMinuto, int cadastroPorHora, int maxChaves) {
+    LimiteDeTaxaEmMemoria(Clock clock, int loginPorMinuto, int cadastroPorHora, int esqueciPorHora,
+            int maxChaves) {
         this.relogio = new RelogioDoBalde(clock);
-        this.tetos = new TetosPorIp(loginPorMinuto, cadastroPorHora);
+        this.tetos = new TetosDasCotas(loginPorMinuto, cadastroPorHora, esqueciPorHora);
         this.baldes = new MemoriaLimitada<>(maxChaves);
     }
 
     @Override
-    public Optional<Duration> consumir(Cota cota, String ip) {
-        Bucket balde = baldes.atualizar(cota + ":" + ip, atual -> atual != null ? atual
+    public Optional<Duration> consumir(Cota cota, String chave) {
+        Bucket balde = baldes.atualizar(cota + ":" + ChavesDoLimite.canonica(cota, chave), atual -> atual != null ? atual
                 : Bucket.builder().addLimit(tetos.banda(cota)).withCustomTimePrecision(relogio).build());
         return EsperaDoBalde.de(balde.tryConsumeAndReturnRemaining(1));
     }

@@ -88,6 +88,11 @@ class LoginServiceTest {
         public int revogarFamilia(UUID familia, Instant quando) {
             throw new AssertionError("o login não revoga");
         }
+
+        @Override
+        public int encerrarSessoes(UUID usuario, Instant quando) {
+            throw new AssertionError("o login não encerra sessões");
+        }
     };
 
     private final AccessTokenIssuer emissor = (sub, roles, jti, emitido, expira) -> {
@@ -125,12 +130,26 @@ class LoginServiceTest {
         }
     };
 
+    private boolean credencialInalterada = true;
+    private final List<Boolean> confirmadoNaTransacao = new ArrayList<>();
+    private final List<Integer> gravadosAoConfirmar = new ArrayList<>();
+
     private LoginService servico(Optional<VerifiedUser> resposta) {
-        VerifyCredentials credenciais = (email, senha) -> {
-            assertThat(email).isEqualTo(EMAIL);
-            assertThat(senha).isEqualTo(SENHA);
-            passos.add("verificar");
-            return resposta;
+        VerifyCredentials credenciais = new VerifyCredentials() {
+            @Override
+            public Optional<VerifiedUser> verify(String email, String senha) {
+                assertThat(email).isEqualTo(EMAIL);
+                assertThat(senha).isEqualTo(SENHA);
+                passos.add("verificar");
+                return resposta;
+            }
+
+            @Override
+            public boolean stillValid(VerifiedUser usuario) {
+                confirmadoNaTransacao.add(emTransacao);
+                gravadosAoConfirmar.add(gravados.size());
+                return credencialInalterada;
+            }
         };
         return new LoginService(credenciais, tokens, emissor, trilha, relogio, transacao, limite, bloqueio);
     }
@@ -140,7 +159,7 @@ class LoginServiceTest {
     }
 
     private static Optional<VerifiedUser> aceito() {
-        return Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN")));
+        return Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), 0));
     }
 
     private static byte[] sha256(String texto) throws Exception {
@@ -323,5 +342,30 @@ class LoginServiceTest {
 
         assertThat(auditados).extracting(EventoDeAuditoria::acao).containsExactly("LOGIN_SUCCEEDED");
         assertThat(passos).endsWith(LIBERACAO);
+    }
+
+    // ---- M-0011: a senha pode mudar entre a conferência e a sessão --------------------------------------------
+
+    @Test
+    void deve_confirmar_a_credencial_dentro_da_transacao_e_antes_de_gravar_a_sessao() {
+        // prova: a trava vale até o commit da sessão · mata: confirmar fora da transação ou depois de gravar
+        servico(aceito()).login(comando()).orElseThrow();
+
+        assertThat(confirmadoNaTransacao).containsExactly(true);
+        assertThat(gravadosAoConfirmar).containsExactly(0);
+    }
+
+    @Test
+    void deve_recusar_sem_gravar_sessao_nem_zerar_o_bloqueio_quando_a_senha_mudou_no_meio_do_login() {
+        // prova: quem entrou com a senha antiga durante um reset não ganha sessão · mata: não olhar o stillValid;
+        // liberar o bloqueio antes de saber; registrar LOGIN_SUCCEEDED
+        credencialInalterada = false;
+
+        Optional<LoginResult> r = servico(aceito()).login(comando());
+
+        assertThat(r).isEmpty();
+        assertThat(gravados).isEmpty();
+        assertThat(passos).doesNotContain(LIBERACAO);
+        assertThat(auditados).extracting(EventoDeAuditoria::acao).containsExactly("LOGIN_FAILED");
     }
 }

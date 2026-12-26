@@ -91,6 +91,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
+    <!-- SMTP do e-mail de redefinição de senha (M-0011) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
     <!-- Limite por IP no login e no cadastro (ADR-0001 seção 1; M-0010); usa o Lettuce do Boot -->
     <dependency>
       <groupId>com.bucket4j</groupId>

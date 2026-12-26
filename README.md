@@ -62,6 +62,12 @@ Cada IP pode fazer 30 logins por minuto (`FINTRACK_LOGIN_LIMIT_PER_IP`) e 10 cad
 Cinco senhas erradas bloqueiam o e-mail por 1 minuto, dobrando a cada nova falha até 15; esses números são fixos. O
 estado vive no Redis e, com ele fora, na memória da instância (métrica `fintrack_ratelimit_fallback_total`).
 
+«Esqueci minha senha» manda por e-mail (`SPRING_MAIL_*`, remetente `FINTRACK_MAIL_FROM`) um link que vale 30 minutos,
+montado com `FINTRACK_APP_BASE_URL`: em produção ela e `SPRING_MAIL_HOST` não têm valor padrão, e sem elas a aplicação
+não sobe. São 10 pedidos por hora por IP (`FINTRACK_FORGOT_LIMIT_PER_IP`) e 3 por e-mail (fixo). O envio não tem fila
+durável: se o servidor de e-mail estiver fora, o pedido se perde, a trilha guarda `PASSWORD_RESET_EMAIL_FAILED` e a
+pessoa pede de novo. No compose, o e-mail aparece no Mailpit.
+
 ## Compose, imagem, CI e scans
 
 | Comando | O que faz |

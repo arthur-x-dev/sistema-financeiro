@@ -27,7 +27,7 @@ class LoginNoPerfilOpenApiIT {
                 .profiles("openapi")
                 .web(WebApplicationType.SERVLET)
                 .run("--server.port=0", "--management.server.port=0", "--fintrack.jwt.private-key=",
-                        "--fintrack.jwt.key-id=")) {
+                        "--fintrack.jwt.key-id=", "--spring.mail.host=", "--fintrack.app.base-url=")) {
             String porta = app.getEnvironment().getProperty("local.server.port");
 
             HttpResponse<String> r = HttpClient.newHttpClient().send(
@@ -35,7 +35,8 @@ class LoginNoPerfilOpenApiIT {
                     HttpResponse.BodyHandlers.ofString());
 
             assertThat(r.statusCode()).isEqualTo(200);
-            assertThat(r.body()).contains("/api/v1/auth/login", "/api/v1/auth/refresh");
+            assertThat(r.body()).contains("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/password/forgot",
+                    "/api/v1/auth/password/reset");
         }
     }
 }

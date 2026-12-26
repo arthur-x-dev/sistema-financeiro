@@ -21,8 +21,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login e o refresh
- * são públicos; todo o resto responde 401. A validação do bearer (M-0029) e a matriz USER/ADMIN ainda não entraram.
+ * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o
+ * refresh e a redefinição de senha são públicos; todo o resto responde 401. A validação do bearer (M-0029) e a matriz USER/ADMIN ainda não entraram.
  *
  * <p>{@code /actuator/**} e {@code /error} ficam liberados na porta da aplicação para que o que não existe lá
  * responda 404 (o Actuator real vive na porta de gestão); o {@code /error} negado viraria 401 no lugar do 404.
@@ -53,9 +53,10 @@ public class SecurityConfig {
                         .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**",
                                 "/actuator/**", "/error").permitAll()
-                        // cadastro, login e refresh são públicos só por método e rota (nada de /auth/**)
+                        // estas rotas são públicas só por método e rota (nada de /auth/**)
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/refresh").permitAll()
+                                "/api/v1/auth/refresh", "/api/v1/auth/password/forgot",
+                                "/api/v1/auth/password/reset").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(new NaoAutenticadoEntryPoint(json, fabrica))

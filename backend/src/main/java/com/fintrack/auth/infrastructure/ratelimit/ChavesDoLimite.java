@@ -21,8 +21,14 @@ final class ChavesDoLimite {
     }
 
     /** O teto entra na chave: mudar a configuração começa um balde novo, em vez de herdar o antigo. */
-    String doIp(Cota cota, int teto, String ip) {
-        return "fintrack:limite:" + cota + ":" + teto + ":" + hex("limite-ip:" + ip);
+    String daCota(Cota cota, int teto, String chave) {
+        String dominio = cota == Cota.ESQUECI_POR_EMAIL ? "limite-email:" : "limite-ip:";
+        return "fintrack:limite:" + cota + ":" + teto + ":" + hex(dominio + canonica(cota, chave));
+    }
+
+    /** O e-mail conta igual em qualquer caixa; o IP fica como veio. */
+    static String canonica(Cota cota, String chave) {
+        return cota == Cota.ESQUECI_POR_EMAIL ? normalizar(chave) : chave;
     }
 
     /**

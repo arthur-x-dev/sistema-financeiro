@@ -2,11 +2,14 @@ package com.fintrack.users.infrastructure;
 
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.users.application.port.in.ConsentPurpose;
+import com.fintrack.users.application.port.in.UserContact;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import com.fintrack.users.application.port.out.CredencialArmazenada;
 import com.fintrack.users.application.port.out.NovoUsuario;
 import com.fintrack.users.application.port.out.UserStore;
 import com.github.f4b6a3.uuid.UuidCreator;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -30,11 +33,22 @@ class UserStoreJdbc implements UserStore {
             + "values (?, ?, ?, ?, ?, null, ?, ?, null, 0)";
 
     // o cast é o que faz a comparação ser a do citext: com o parâmetro como varchar o Postgres compararia como texto
-    private static final String BUSCA_POR_EMAIL = "select id, password_hash, status, roles from users "
+    private static final String BUSCA_POR_EMAIL = "select id, password_hash, status, roles, version from users "
             + "where email = cast(? as citext) and deleted_at is null";
 
-    private static final String BUSCA_ATIVO = "select id, roles from users where id = ? and status = 'ACTIVE' "
-            + "and deleted_at is null";
+    private static final String BUSCA_ATIVO = "select id, roles, version from users where id = ? "
+            + "and status = 'ACTIVE' and deleted_at is null";
+
+    private static final String BUSCA_CONTATO = "select id, email from users where email = cast(? as citext) "
+            + "and status = 'ACTIVE' and deleted_at is null";
+
+    private static final String TROCA_SENHA = "update users set password_hash = ?, updated_at = ?, "
+            + "version = version + 1 where id = ? and status = 'ACTIVE' and deleted_at is null returning id, email";
+
+    // FOR SHARE barra a troca de senha até o commit, mas não a chave estrangeira de quem insere; FOR UPDATE barraria as
+    // duas e daria deadlock com a rotação do refresh
+    private static final String TRAVA_INALTERADO = "select id from users where id = ? and version = ? "
+            + "and status = 'ACTIVE' and deleted_at is null for share";
 
     private final JdbcTemplate jdbc;
 
@@ -77,13 +91,33 @@ class UserStoreJdbc implements UserStore {
     public Optional<CredencialArmazenada> buscarPorEmail(String email) {
         return jdbc.query(BUSCA_POR_EMAIL, (rs, linha) -> new CredencialArmazenada(rs.getObject("id", UUID.class),
                 rs.getString("password_hash"), rs.getString("status"),
-                List.of((String[]) rs.getArray("roles").getArray())), email).stream().findFirst();
+                List.of((String[]) rs.getArray("roles").getArray()), rs.getLong("version")), email).stream().findFirst();
     }
 
     @Override
     public Optional<VerifiedUser> buscarAtivo(UUID id) {
         return jdbc.query(BUSCA_ATIVO, (rs, linha) -> new VerifiedUser(rs.getObject("id", UUID.class),
-                List.of((String[]) rs.getArray("roles").getArray())), id).stream().findFirst();
+                List.of((String[]) rs.getArray("roles").getArray()), rs.getLong("version")), id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UserContact> buscarContatoAtivo(String email) {
+        return jdbc.query(BUSCA_CONTATO, UserStoreJdbc::contato, email).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UserContact> trocarSenha(UUID id, String passwordHash, Instant quando) {
+        return jdbc.query(TROCA_SENHA, UserStoreJdbc::contato, passwordHash, Timestamp.from(quando), id).stream()
+                .findFirst();
+    }
+
+    @Override
+    public boolean travarSeInalterado(UUID id, long versao) {
+        return !jdbc.queryForList(TRAVA_INALTERADO, UUID.class, id, versao).isEmpty();
+    }
+
+    private static UserContact contato(ResultSet rs, int linha) throws SQLException {
+        return new UserContact(rs.getObject("id", UUID.class), rs.getString("email"));
     }
 
     @Override

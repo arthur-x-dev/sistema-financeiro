@@ -122,6 +122,11 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         return validacao(req, List.of(new ErroDeCampo(ex.campo(), texto("validation.paginacao"))));
     }
 
+    @ExceptionHandler(TokenDeRedefinicaoInvalidoException.class)
+    ResponseEntity<Object> tokenDeRedefinicao(TokenDeRedefinicaoInvalidoException ex, HttpServletRequest req) {
+        return validacao(req, List.of(new ErroDeCampo("token", texto("validation.reset-token"))));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> inesperado(Exception ex, HttpServletRequest req) {
         LOG.error("Erro inesperado em {}", req.getRequestURI(), ex);

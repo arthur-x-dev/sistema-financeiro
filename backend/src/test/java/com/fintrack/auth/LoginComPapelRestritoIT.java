@@ -2,6 +2,7 @@ package com.fintrack.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fintrack.testsupport.CaixaDeEmail;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.ChavesDeTeste;
 import com.fintrack.testsupport.DoisPapeis;
@@ -93,5 +94,25 @@ class LoginComPapelRestritoIT {
         assertThat(reuso.asString()).contains("urn:fintrack:problem:token-reused");
         assertThat(comoDono("select count(*) from refresh_tokens t join users u on u.id = t.user_id where u.email = '"
                 + email + "' and t.revoked_at is null")).isEqualTo("0");
+    }
+
+    @Test
+    void deve_redefinir_a_senha_pelo_papel_restrito_quando_a_aplicacao_e_fintrack_app() throws SQLException {
+        // prova: M-0011 com o papel da aplicação (V5 sem GRANT, travas e trilha) · mata: V5 que revoga DML; trava que
+        // exige privilégio de dono
+        String email = Cadastros.emailUnico();
+        postar(Cadastros.ROTA, Cadastros.corpo(email)).then().statusCode(201);
+        postar("/api/v1/auth/login", Map.of("email", email, "password", Cadastros.SENHA)).then().statusCode(200);
+
+        postar("/api/v1/auth/password/forgot", Map.of("email", email)).then().statusCode(202);
+        String token = CaixaDeEmail.aguardar(email, 1).get(0).token();
+        Response r = postar("/api/v1/auth/password/reset",
+                Map.of("token", token, "password", "test-senha-nova-de-teste-123"));
+
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(204);
+        assertThat(comoDono("select count(*) from refresh_tokens t join users u on u.id = t.user_id where u.email = '"
+                + email + "' and t.revoked_at is null")).isEqualTo("0");
+        assertThat(comoDono("select has_table_privilege('fintrack_app', 'password_reset_tokens', 'TRUNCATE')"))
+                .isEqualTo("f");
     }
 }

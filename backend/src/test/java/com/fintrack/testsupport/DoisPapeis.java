@@ -94,6 +94,8 @@ public final class DoisPapeis {
         r.add("spring.rabbitmq.port", () -> Containers.rabbitmq().getAmqpPort());
         r.add("spring.rabbitmq.username", () -> Containers.rabbitmq().getAdminUsername());
         r.add("spring.rabbitmq.password", () -> Containers.rabbitmq().getAdminPassword());
+        r.add("spring.mail.host", () -> Containers.mailpit().getHost());
+        r.add("spring.mail.port", () -> Containers.mailpit().getMappedPort(1025));
     }
 
     private static PGSimpleDataSource fonte(String usuario, String senha) {

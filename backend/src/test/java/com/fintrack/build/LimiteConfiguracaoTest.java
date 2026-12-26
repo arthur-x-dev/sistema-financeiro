@@ -38,7 +38,8 @@ class LimiteConfiguracaoTest {
 
         assertThat(limites)
                 .containsEntry("login-por-minuto-por-ip", "${FINTRACK_LOGIN_LIMIT_PER_IP:30}")
-                .containsEntry("cadastro-por-hora-por-ip", "${FINTRACK_SIGNUP_LIMIT_PER_IP:10}");
+                .containsEntry("cadastro-por-hora-por-ip", "${FINTRACK_SIGNUP_LIMIT_PER_IP:10}")
+                .containsEntry("esqueci-por-hora-por-ip", "${FINTRACK_FORGOT_LIMIT_PER_IP:10}");
     }
 
     @ParameterizedTest
@@ -59,7 +60,8 @@ class LimiteConfiguracaoTest {
 
         assertThat(ambiente)
                 .containsEntry("FINTRACK_LOGIN_LIMIT_PER_IP", "${FINTRACK_LOGIN_LIMIT_PER_IP:-30}")
-                .containsEntry("FINTRACK_SIGNUP_LIMIT_PER_IP", "${FINTRACK_SIGNUP_LIMIT_PER_IP:-10}");
+                .containsEntry("FINTRACK_SIGNUP_LIMIT_PER_IP", "${FINTRACK_SIGNUP_LIMIT_PER_IP:-10}")
+                .containsEntry("FINTRACK_FORGOT_LIMIT_PER_IP", "${FINTRACK_FORGOT_LIMIT_PER_IP:-10}");
     }
 
     @Test
@@ -67,7 +69,8 @@ class LimiteConfiguracaoTest {
         // prova: quem monta o .env sabe que pode subir o teto · mata: nome ausente ou com valor
         List<String> linhas = Repo.ler(Repo.doRepositorio(".env.example")).lines().toList();
 
-        assertThat(linhas).contains("FINTRACK_LOGIN_LIMIT_PER_IP=", "FINTRACK_SIGNUP_LIMIT_PER_IP=");
+        assertThat(linhas).contains("FINTRACK_LOGIN_LIMIT_PER_IP=", "FINTRACK_SIGNUP_LIMIT_PER_IP=",
+                "FINTRACK_FORGOT_LIMIT_PER_IP=");
     }
 
     @Test

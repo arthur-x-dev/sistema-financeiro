@@ -8,6 +8,10 @@ import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginCommand;
 import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.in.RefreshCommand;
+import com.fintrack.auth.application.port.in.ForgotPasswordCommand;
+import com.fintrack.auth.application.port.in.RequestPasswordReset;
+import com.fintrack.auth.application.port.in.ResetPassword;
+import com.fintrack.auth.application.port.in.ResetPasswordCommand;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
@@ -99,6 +103,19 @@ class AuthConfigTest {
 
         assertThat(login).isNotNull();
         assertThatThrownBy(() -> login.login(new LoginCommand("test@exemplo.com", "test-senha", "203.0.113.7")))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void deve_entregar_redefinicao_que_so_lanca_quando_o_perfil_e_o_do_contrato() {
+        // prova: M-0011, no openapi o controller existe e o caso de uso não funciona · mata: fábrica nula; stub que aceita
+        RequestPasswordReset pedido = new AuthConfig.SemBanco().requestPasswordReset();
+        ResetPassword redefinicao = new AuthConfig.SemBanco().resetPassword();
+
+        assertThatThrownBy(() -> pedido.request(new ForgotPasswordCommand("test@exemplo.com", "203.0.113.7")))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> redefinicao.reset(
+                new ResetPasswordCommand("test-token", "test-senha-nova-123", "203.0.113.7")))
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 }

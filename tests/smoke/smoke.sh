@@ -3,11 +3,11 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
 #       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
-#       (Redis inalcançável pelo app).
+#       (Redis inalcançável pelo app); app sem SMTP ou sem a base do link no compose.
 # Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -129,6 +129,31 @@ quedas="$(curl -s --max-time 10 "http://localhost:${MGMT_PORT}/actuator/promethe
 [ "$quedas" = "0.0" ] && ok "limite sobre o Redis (fallback_total = 0)" || falha "limite caiu para a memória ou sem métrica: fallback_total = '$quedas'"
 rm -f "$trabalho/cabecalhos"
 rmdir "$trabalho"
+
+# 9. M-0011: esqueci minha senha contra o compose, com o e-mail lido no Mailpit. O usuário é o do passo 7; o token não é
+#    impresso. Gasta 1 dos 10 pedidos por hora do IP (quem roda em laço pode subir FINTRACK_FORGOT_LIMIT_PER_IP).
+nova="test-senha-nova-do-smoke-${RANDOM}${RANDOM}"
+pedido="$(printf '{"email":"%s"}' "$email")"
+codigo="$(printf '%s' "$pedido" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/password/forgot" 2>/dev/null)"
+[ "$codigo" = "202" ] && ok "esqueci minha senha: 202" || falha "esqueci minha senha: $codigo (esperado 202)"
+mailpit="http://localhost:${MAILPIT_PORT}/api/v1"
+mensagem=""
+for _ in $(seq 1 20); do
+  mensagem="$(curl -s --max-time 10 -G --data-urlencode "query=to:\"$email\"" "$mailpit/search" | json "d['messages'][0]['ID']")"
+  [ -n "$mensagem" ] && break
+  sleep 1
+done
+token=""
+[ -n "$mensagem" ] && token="$(curl -s --max-time 10 "$mailpit/message/$mensagem" | json "d['Text'].split('/redefinir-senha#token=')[1].split()[0]")"
+[ -n "$token" ] && ok "Mailpit: e-mail com o link de redefinição" || falha "Mailpit: nenhum e-mail com o link em 20 s"
+pedido="$(printf '{"token":"%s","password":"%s"}' "$token" "$nova")"
+codigo="$(printf '%s' "$pedido" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/password/reset" 2>/dev/null)"
+[ "$codigo" = "204" ] && ok "redefinição: 204" || falha "redefinição: $codigo (esperado 204)"
+for par in "$senha:401" "$nova:200"; do
+  pedido="$(printf '{"email":"%s","password":"%s"}' "$email" "${par%:*}")"
+  codigo="$(printf '%s' "$pedido" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/login" 2>/dev/null)"
+  [ "$codigo" = "${par##*:}" ] && ok "login depois da redefinição: $codigo" || falha "login depois da redefinição: $codigo (esperado ${par##*:})"
+done
 
 if [ "$falhas" -gt 0 ]; then
   echo "$falhas verificação(ões) falharam"
