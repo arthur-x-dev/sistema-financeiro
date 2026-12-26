@@ -92,6 +92,28 @@ paths:
                       estado que não permite esta ação. Atualize e tente de novo.
                     instance: /api/v1/auth/register
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "429":
+          description: Muitos cadastros deste IP na última hora.
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
+                    instance: /api/v1/auth/register
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
   /api/v1/auth/login:
     post:
       tags:
@@ -157,6 +179,29 @@ paths:
                     title: Não autenticado
                     status: 401
                     detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/auth/login
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "429":
+          description: "Muitas tentativas deste IP ou para este e-mail. Durante o\
+            \ bloqueio, nem a senha certa entra."
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
                     instance: /api/v1/auth/login
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
 components:

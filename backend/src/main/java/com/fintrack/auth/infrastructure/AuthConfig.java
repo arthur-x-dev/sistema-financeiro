@@ -3,6 +3,8 @@ package com.fintrack.auth.infrastructure;
 import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
+import com.fintrack.auth.application.port.out.BloqueioDeLogin;
+import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.port.in.VerifyCredentials;
@@ -40,8 +42,10 @@ class AuthConfig {
 
         @Bean
         Login login(VerifyCredentials credenciais, RefreshTokenStore tokens, AccessTokenIssuer emissor,
-                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
-            return new LoginService(credenciais, tokens, emissor, trilha, clock, new TransactionTemplate(transacoes));
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes, LimiteDeTaxa limite,
+                BloqueioDeLogin bloqueio) {
+            return new LoginService(credenciais, tokens, emissor, trilha, clock, new TransactionTemplate(transacoes),
+                    limite, bloqueio);
         }
     }
 

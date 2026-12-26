@@ -57,6 +57,11 @@ O access token é um JWT ES256. `FINTRACK_JWT_PRIVATE_KEY` (o PEM PKCS#8 inteiro
 `task dev`. O `task up` gera os dois no `.env` (usa o `openssl`) e nunca os regrava. No compose o cadastro fica aberto
 (`FINTRACK_SIGNUP_MODE=OPEN`, sobrescrevível).
 
+Cada IP pode fazer 30 logins por minuto (`FINTRACK_LOGIN_LIMIT_PER_IP`) e 10 cadastros por hora
+(`FINTRACK_SIGNUP_LIMIT_PER_IP`); acima disso a resposta é 429 com `Retry-After`, e zero ou negativo impede a partida.
+Cinco senhas erradas bloqueiam o e-mail por 1 minuto, dobrando a cada nova falha até 15; esses números são fixos. O
+estado vive no Redis e, com ele fora, na memória da instância (métrica `fintrack_ratelimit_fallback_total`).
+
 ## Compose, imagem, CI e scans
 
 | Comando | O que faz |
