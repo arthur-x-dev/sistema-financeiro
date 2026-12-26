@@ -10,6 +10,7 @@ import com.fintrack.testsupport.Containers;
 import com.fintrack.testsupport.PostgresAtrasDoProxy;
 import com.fintrack.testsupport.RedisAtrasDoProxy;
 import com.fintrack.testsupport.RelogioDeTeste;
+import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -73,9 +74,13 @@ class RevogacaoComDependenciaForaIT {
     @Autowired
     JdbcTemplate jdbc;
 
-    /** O caso anterior pode ter derrubado o Redis: nenhum começa antes de o cliente ter reconectado. */
+    @Autowired
+    HikariDataSource pool;
+
+    /** O caso anterior pode ter derrubado um dos dois: nenhum começa antes de a aplicação voltar a falar com eles. */
     @BeforeEach
     void esperarORedis() {
+        bancoDeVolta();
         redisDeVolta();
     }
 
@@ -129,6 +134,18 @@ class RevogacaoComDependenciaForaIT {
 
     private HttpResponse<String> sair(Sessao s) {
         return mandar("POST", SAIR, null, s.access(), s.refresh());
+    }
+
+    /**
+     * Religar o proxy não basta: o pool ainda guarda as conexões cortadas, e o Hikari entrega sem conferir a que foi
+     * usada há menos de 500 ms, o que fazia o primeiro pedido seguinte levar 500. Descarta todas e espera uma nova
+     * atender.
+     */
+    private void bancoDeVolta() {
+        PostgresAtrasDoProxy.devolver();
+        pool.getHikariPoolMXBean().softEvictConnections();
+        Awaits.com(Duration.ofSeconds(60)).ignoreExceptions()
+                .until(() -> jdbc.queryForObject("select 1", Integer.class) == 1);
     }
 
     private void redisDeVolta() {
@@ -211,6 +228,7 @@ class RevogacaoComDependenciaForaIT {
         assertThat(eu(s)).isEqualTo(503);
 
         devolver();
+        bancoDeVolta();
         Awaits.com(Duration.ofSeconds(60)).until(() -> eu(s) == 200);
         assertThat(sair(s).statusCode()).isEqualTo(204);
         assertThat(eu(s)).isEqualTo(401);

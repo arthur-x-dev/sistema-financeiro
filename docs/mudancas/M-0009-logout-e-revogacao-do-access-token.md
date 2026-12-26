@@ -504,3 +504,7 @@ Os testes já nasceram verdes: o código existia. O PIT não muta chamada de log
 
 Seguem sem unidade os 20 mutantes de `AccessTokensRevogadosJdbc`, `RefreshTokenStoreJdbc` e `PasswordResetTokenStoreJdbc`:
 são SQL, provados pelos testes de integração, e um dublê de `JdbcTemplate` só repetiria a consulta.
+
+A CI do PR #20 reprovou em `task cover` por um teste instável, `RevogacaoComDependenciaForaIT`: religado o proxy, o pool
+ainda entregava conexão cortada usada há menos de 500 ms e o cadastro da preparação do caso seguinte levava 500. A
+preparação agora descarta as conexões e espera o banco atender. Causa proposta `E`, sem confirmação do Arthur.
