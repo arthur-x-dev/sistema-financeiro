@@ -6,6 +6,8 @@ import static org.mockito.Mockito.mock;
 
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginCommand;
+import com.fintrack.auth.application.port.in.Logout;
+import com.fintrack.auth.application.port.in.LogoutCommand;
 import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.in.RefreshCommand;
 import com.fintrack.auth.application.port.in.ForgotPasswordCommand;
@@ -117,5 +119,14 @@ class AuthConfigTest {
         assertThatThrownBy(() -> redefinicao.reset(
                 new ResetPasswordCommand("test-token", "test-senha-nova-123", "203.0.113.7")))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void deve_entregar_um_logout_que_so_lanca_quando_o_perfil_e_o_do_contrato() {
+        // prova: M-0009, no openapi o controller existe e o caso de uso não funciona · mata: fábrica nula; stub que aceita
+        Logout logout = new AuthConfig.SemBanco().logout();
+
+        assertThatThrownBy(() -> logout.logout(new LogoutCommand(UUID.randomUUID(), UUID.randomUUID(), Instant.EPOCH,
+                "test-refresh", "203.0.113.7"))).isInstanceOf(UnsupportedOperationException.class);
     }
 }

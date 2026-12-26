@@ -44,6 +44,9 @@ class LoginComPapelRestritoIT {
     @Value("${local.server.port}")
     int porta;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    com.fintrack.auth.application.port.in.PurgeExpiredTokens limpeza;
+
     private Response postar(String rota, Map<String, Object> corpo) {
         return RestAssured.given().baseUri("http://localhost").port(porta).contentType("application/json")
                 .body(Cadastros.json(corpo)).post(rota);
@@ -113,6 +116,33 @@ class LoginComPapelRestritoIT {
         assertThat(comoDono("select count(*) from refresh_tokens t join users u on u.id = t.user_id where u.email = '"
                 + email + "' and t.revoked_at is null")).isEqualTo("0");
         assertThat(comoDono("select has_table_privilege('fintrack_app', 'password_reset_tokens', 'TRUNCATE')"))
+                .isEqualTo("f");
+    }
+
+    @Test
+    void deve_sair_e_expurgar_pelo_papel_restrito_quando_a_aplicacao_e_fintrack_app() throws SQLException {
+        // prova: M-0009 com o papel da aplicação (V6 sem GRANT; DELETE nas três tabelas; lock do ShedLock) · mata: V6 que
+        // revoga DML ou concede TRUNCATE; expurgo que exige o dono
+        String email = Cadastros.emailUnico();
+        postar(Cadastros.ROTA, Cadastros.corpo(email)).then().statusCode(201);
+        Response login = postar("/api/v1/auth/login", Map.of("email", email, "password", Cadastros.SENHA));
+        String cookie = login.header("Set-Cookie").split(";")[0];
+        String access = login.jsonPath().getString("accessToken");
+
+        Response saida = RestAssured.given().baseUri("http://localhost").port(porta).header("Cookie", cookie)
+                .header("Authorization", "Bearer " + access).post("/api/v1/auth/logout");
+
+        assertThat(saida.statusCode()).as(saida.asString()).isEqualTo(204);
+        assertThat(comoDono("select count(*) from refresh_tokens t join users u on u.id = t.user_id where u.email = '"
+                + email + "' and t.revoked_at is null")).isEqualTo("0");
+        String jti = String.valueOf(com.fintrack.testsupport.ChaveJwtDeTeste.claims(access).get("jti"));
+        assertThat(comoDono("select count(*) from revoked_access_tokens where jti = '" + jti + "'")).isEqualTo("1");
+
+        comoDono("update revoked_access_tokens set expires_at = '1990-01-01Z' where jti = '" + jti + "' returning 1");
+        limpeza.purge();
+
+        assertThat(comoDono("select count(*) from revoked_access_tokens where jti = '" + jti + "'")).isEqualTo("0");
+        assertThat(comoDono("select has_table_privilege('fintrack_app', 'revoked_access_tokens', 'TRUNCATE')"))
                 .isEqualTo("f");
     }
 }

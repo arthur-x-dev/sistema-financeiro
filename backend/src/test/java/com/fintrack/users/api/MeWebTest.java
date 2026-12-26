@@ -16,6 +16,7 @@ import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.UserProfile;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,7 +57,8 @@ class MeWebTest {
     FindProfile perfis;
 
     private void anaEntrou() {
-        when(autenticar.authenticate(BOM)).thenReturn(Optional.of(new AuthenticatedUser(ANA, List.of("USER"))));
+        when(autenticar.authenticate(BOM)).thenReturn(Optional.of(new AuthenticatedUser(ANA, List.of("USER"),
+                UUID.randomUUID(), Instant.parse("2026-01-15T12:15:00Z"))));
     }
 
     @Test

@@ -137,4 +137,19 @@ class EsquemaDocumentadoTest {
         assertThat(colunas.keySet()).containsExactly("id", "user_id", "token_hash", "expires_at", "used_at");
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_revoked_access_tokens_quando_a_v6_existe() {
+        // prova: M-0009, o artefato mostra a tabela nova · mata: migration sem o schema.yml
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("revoked_access_tokens");
+        Map<String, Object> tabela = (Map<String, Object>) tabelas.get("revoked_access_tokens");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) tabela.get("colunas");
+
+        assertThat(colunas.keySet()).containsExactly("jti", "expires_at");
+        assertThat((List<String>) tabela.get("chave_primaria")).containsExactly("jti");
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
+        assertThat(indices).extracting(i -> String.valueOf(i.get("colunas"))).containsExactly("[expires_at]");
+    }
 }

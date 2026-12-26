@@ -75,9 +75,6 @@ class MatrizDeAutorizacaoE2E {
         String email = Cadastros.emailUnico();
         assertThat(semContrato.requisicao().contentType("application/json")
                 .body(Cadastros.json(Cadastros.corpo(email))).post(Cadastros.ROTA).statusCode()).isEqualTo(201);
-        String token = semContrato.requisicao().contentType("application/json")
-                .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA))).post("/api/v1/auth/login")
-                .jsonPath().getString("accessToken");
         List<Linha> protegidas = MatrizDeAutorizacao.LINHAS.stream().filter(l -> l.nivel() != Nivel.PUBLICO).toList();
         assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
 
@@ -85,10 +82,14 @@ class MatrizDeAutorizacaoE2E {
             Response sem = semContrato.requisicao().request(linha.metodo(), linha.caminho());
             ProblemaHttp.exige(sem, 401, "unauthenticated", linha.caminho());
             if (linha.nivel() == Nivel.USER) {
+                // um token por linha: a partir da M-0009 há rota que o revoga (o logout)
+                String token = semContrato.requisicao().contentType("application/json")
+                        .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA)))
+                        .post("/api/v1/auth/login").jsonPath().getString("accessToken");
                 Response com = semContrato.requisicao().header("Authorization", "Bearer " + token)
                         .request(linha.metodo(), linha.caminho());
                 assertThat(com.statusCode()).as("%s %s com token de USER", linha.metodo(), linha.caminho())
-                        .isEqualTo(200);
+                        .isIn(200, 204);
             }
         }
     }

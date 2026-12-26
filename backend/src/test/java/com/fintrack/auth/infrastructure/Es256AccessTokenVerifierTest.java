@@ -120,7 +120,8 @@ class Es256AccessTokenVerifierTest {
             String jwt = new Es256AccessTokenIssuer(chave, KID)
                     .issue(SUB, List.of("USER"), JTI, AGORA, AGORA.plusSeconds(900));
 
-            assertThat(verificador(chave).verify(jwt)).contains(new VerifiedAccessToken(SUB, JTI));
+            assertThat(verificador(chave).verify(jwt))
+                    .contains(new VerifiedAccessToken(SUB, JTI, AGORA.plusSeconds(900)));
         }
     }
 
@@ -140,7 +141,9 @@ class Es256AccessTokenVerifierTest {
     @MethodSource("aceitos")
     void deve_aceitar_quando_a_diferenca_e_permitida(String caso, String jwt) {
         // prova: as fronteiras pelo lado de dentro · mata: tolerância menor que 30 s; exigir roles ou typ
-        assertThat(verificador.verify(jwt)).as(caso).contains(new VerifiedAccessToken(SUB, JTI));
+        // M-0009: a validade sai junto, a do próprio token: é ela que diz até quando guardar a revogação
+        Instant exp = caso.startsWith("exp um segundo") ? AGORA.plusSeconds(1) : AGORA.plusSeconds(840);
+        assertThat(verificador.verify(jwt)).as(caso).contains(new VerifiedAccessToken(SUB, JTI, exp));
     }
 
     // ---- o que não vale ------------------------------------------------------------------------------------
@@ -291,7 +294,8 @@ class Es256AccessTokenVerifierTest {
 
         assertThat(noTeto).hasSize(4096);
         assertThat(acima).hasSize(4097);
-        assertThat(verificador.verify(noTeto)).contains(new VerifiedAccessToken(SUB, JTI));
+        assertThat(verificador.verify(noTeto))
+                .contains(new VerifiedAccessToken(SUB, JTI, AGORA.plusSeconds(840)));
         assertThat(verificador.verify(acima)).isEmpty();
     }
 

@@ -66,6 +66,11 @@ class ResetPasswordServiceTest {
         }
 
         @Override
+        public int apagarVencidos(Instant ate, int maximo) {
+            throw new AssertionError("a redefinição não expurga");
+        }
+
+        @Override
         public Optional<UUID> consumir(byte[] hash, Instant agora) {
             passos.add("consumir" + marca());
             consumidos.add(hash);

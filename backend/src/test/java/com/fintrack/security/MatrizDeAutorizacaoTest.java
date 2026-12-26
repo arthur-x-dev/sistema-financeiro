@@ -90,6 +90,8 @@ class MatrizDeAutorizacaoTest {
                 "POST /api/v1/auth/password/reset");
         // prova (M-0029): a rota do próprio usuário é USER · mata: a linha marcada como PUBLICO ou ADMIN
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/users/me", Nivel.USER));
+        // prova (M-0009): o logout exige token · mata: a rota no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("POST", "/api/v1/auth/logout", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

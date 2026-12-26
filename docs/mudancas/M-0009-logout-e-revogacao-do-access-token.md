@@ -1,0 +1,261 @@
+---
+id: M-0009
+titulo: Sair da sessão, revogando o access token com reserva no Postgres, e expurgar o que venceu
+origem: docs/fases/fase-1.md, seção «M-0009»; ADR-0001 (seções 3 e 4); ADR-0002 (M3, B10, 4.2, 4.4, R9, R11); ADR-0004; TODO.md (expurgo de `refresh_tokens` e `password_reset_tokens`)
+status: expectativa
+expectativa_commit:
+arquivos:
+  - backend/src/main/java/com/fintrack/auth/**
+  - backend/src/main/java/com/fintrack/security/**
+  - backend/src/main/java/com/fintrack/shared/problem/**
+  - backend/src/main/java/com/fintrack/shared/scheduling/**
+  - backend/src/main/resources/db/migration/V6__*.sql
+  - backend/src/main/resources/application.yml
+  - backend/src/main/resources/application-test.yml
+  - backend/src/main/resources/messages*.properties
+  - docs/artifacts/api.yml
+  - docs/artifacts/schema.yml
+  - docs/artifacts/README.md   # SÓ o parágrafo «Estado»
+fora_do_escopo:
+  - "Sair de todos os aparelhos, lista de sessões e revogar o access token na redefinição de senha (D8 da fase: segue vivendo até expirar)."
+  - "Claim nova no JWT (`fam`, `sid`) e coluna em tabela existente: nenhuma."
+  - "503 para banco fora nas demais rotas (login, refresh, cadastro, redefinição): seguem em 500."
+  - "Timeout do pool do banco (`hikari.connection-timeout`), limite de taxa no logout, disjuntor para o Redis."
+  - "`users/**`, `shared/openapi/**`, `shared/audit/**`, `backend/pom.xml` (ShedLock e Redis já estão lá), `Taskfile.yml`, compose, `.env.example` (nenhuma variável nova), CI."
+  - "`TODO.md`: quem registra a dívida paga é a sessão principal."
+testes:
+  - backend/src/test/java/com/fintrack/auth/application/LogoutServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/PurgeExpiredTokensServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/AuthenticateServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/LoginServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/RefreshServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/ResetPasswordServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/application/ForgotPasswordServiceTest.java
+  - backend/src/test/java/com/fintrack/auth/api/LogoutWebTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/AuthConfigTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/Es256AccessTokenVerifierTest.java
+  - backend/src/test/java/com/fintrack/auth/LogoutE2E.java
+  - backend/src/test/java/com/fintrack/auth/LogoutConcorrenteIT.java
+  - backend/src/test/java/com/fintrack/auth/RevogacaoComDependenciaForaIT.java
+  - backend/src/test/java/com/fintrack/auth/LimpezaDeTokensIT.java
+  - backend/src/test/java/com/fintrack/auth/LimpezaAgendadaIT.java
+  - backend/src/test/java/com/fintrack/auth/LoginComPapelRestritoIT.java
+  - backend/src/test/java/com/fintrack/auth/LoginNoPerfilOpenApiIT.java
+  - backend/src/test/java/com/fintrack/build/LimpezaConfiguracaoTest.java
+  - backend/src/test/java/com/fintrack/build/EsquemaDocumentadoTest.java
+  - backend/src/test/java/com/fintrack/contract/OpenApiCompletudeIT.java
+  - backend/src/test/java/com/fintrack/migration/IndicesERestricoesIT.java
+  - backend/src/test/java/com/fintrack/security/BearerWebTest.java
+  - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacao.java
+  - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacaoTest.java
+  - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacaoE2E.java
+  - backend/src/test/java/com/fintrack/users/MeE2E.java
+  - backend/src/test/java/com/fintrack/users/api/MeWebTest.java
+  - backend/src/test/java/com/fintrack/testsupport/PostgresAtrasDoProxy.java
+  - backend/src/test/java/com/fintrack/testsupport/RedisAtrasDoProxy.java
+  - tests/smoke/smoke.sh
+artefatos:
+  - docs/artifacts/api.yml
+  - docs/artifacts/schema.yml
+  - docs/artifacts/README.md
+regras: [2, 4]
+---
+
+## O quê
+
+`POST /api/v1/auth/logout`, com o access token no `Authorization`, responde 204, encerra a sessão do cookie
+`fintrack_rt`, apaga o cookie e faz aquele access token passar a dar 401, mesmo com o Redis fora, reiniciado ou vazio. Sem
+conseguir gravar a revogação no Postgres, responde 503 e nada muda. Um job de hora em hora, sob o ShedLock, apaga as
+revogações e os tokens vencidos.
+
+## Por quê
+
+Hoje não há como sair: o refresh vale 14 dias e o access token 15 minutos, sem revogação (`AuthenticateService.java`
+só confere o token e lê o usuário). É o fluxo E2E 1 e o «access token após logout» da lista 4.2. `refresh_tokens` e
+`password_reset_tokens` só crescem (`TODO.md`), e a tabela `shedlock` existe desde a V1 sem uso.
+
+## Como
+
+### Nomes que os testes usam
+
+- `auth.application.port.in`: `interface Logout { void logout(LogoutCommand comando); }`,
+  `record LogoutCommand(UUID usuario, UUID jti, Instant expiraEm, String refreshToken, String ip)` (`refreshToken` nulo
+  quando não há cookie ou ele vem vazio; `toString` sem token e sem IP);
+  `interface PurgeExpiredTokens { Expurgo purge(); record Expurgo(int acessosRevogados, int refreshTokens, int tokensDeSenha) {} }`.
+- `AuthenticatedUser(id, roles, jti, expiraEm)` e `VerifiedAccessToken(sub, jti, expiraEm)` (o `exp` do token).
+- `auth.application.port.out`:
+  - `AccessTokensRevogados { boolean gravar(UUID jti, Instant expiraEm); boolean existe(UUID jti); int apagarVencidos(Instant ate, int maximo); }`
+    (`gravar` falso se o `jti` já estava; `apagarVencidos` apaga `expires_at <= ate`);
+  - `CacheDeRevogados { void marcar(UUID jti, Instant expiraEm); boolean marcado(UUID jti); }`, que **nunca lança**;
+  - `RefreshTokenStore` ganha `int encerrarFamilia(UUID familia, Instant quando)` (motivo `LOGOUT`, só linhas com
+    `revoked_at` nulo) e `int apagarFamiliasVencidas(Instant ate, int maximoDeFamilias)` (devolve linhas);
+  - `PasswordResetTokenStore` ganha `int apagarVencidos(Instant ate, int maximo)`.
+- `auth.application`: `LogoutService(RefreshTokenStore, AccessTokensRevogados, CacheDeRevogados, TrilhaDeAuditoria, Clock,
+  TransactionOperations)`; `PurgeExpiredTokensService(AccessTokensRevogados, RefreshTokenStore, PasswordResetTokenStore,
+  Clock)`; `AuthenticateService(AccessTokenVerifier, CacheDeRevogados, AccessTokensRevogados, FindActiveUser)`.
+- `auth.api.LogoutController`; `auth.infrastructure.LimpezaDeTokens` com `public void limpar()`.
+- `shared.problem.ServicoIndisponivelException(Throwable causa)` → 503 `provider-unavailable` no `ManipuladorDeProblemas`.
+- `AuthConfig.SemBanco` ganha `logout()`, que lança. Job e agendamento só em `!openapi`.
+
+### A rota
+
+- Protegida (fora do `PUBLICAS`): o `SecurityConfig` não muda. Sem corpo nem parâmetro; o que vier no corpo é ignorado.
+- 204 sem corpo, com `Set-Cookie: fintrack_rt=; Max-Age=0; Path=/api/v1/auth; Secure; HttpOnly; SameSite=Strict` (os
+  atributos da criação, sem `Domain`), **venha ou não o cookie**. 401 e 503 não mandam `Set-Cookie`.
+- Numa transação: trava a família pelo hash do cookie (a linha raiz, como no refresh), encerra só se ela for do usuário
+  do bearer, grava o `jti`, audita. Depois do commit, marca no Redis.
+- Auditoria: `LOGOUT`, ator e entidade o usuário (`user`), IP como HMAC, sem detalhes; uma linha só quando algo foi
+  revogado (`jti` novo ou linhas encerradas).
+- Contrato: respostas 204, 401 e 503, `security: bearer`, chaves `openapi.logout.*`.
+
+### A leitura, em todo pedido autenticado
+
+`verify` → Redis diz «revogado»? 401, sem tocar no banco → senão `existe(jti)` no Postgres → senão `findActive(sub)`.
+São duas leituras no banco (três em `/users/me`), com o Redis no ar ou fora.
+
+No filtro, `DataAccessResourceFailureException`, `TransientDataAccessException` e `TransactionException` viram 503
+`provider-unavailable`; qualquer outra `RuntimeException` segue 500 `internal`. O logout faz o mesmo recorte. O
+`problem.provider-unavailable.detail` deixa de falar em «serviço de terceiros».
+
+### Redis
+
+Chave `fintrack:revogado:<jti>`, valor `1`, TTL = `expiraEm - clock.instant()` (nada se já venceu). O `jti` não é o
+token. Falha do Redis: log sem o `jti` e segue.
+
+### Migration V6
+
+`revoked_access_tokens (jti uuid PK, expires_at timestamptz not null)` e índice em `expires_at`. Sem `user_id`, sem FK,
+sem `GRANT` nem `REVOKE`: `fintrack_app` recebe o DML pelo privilégio padrão (e nunca `TRUNCATE`); na `shedlock` já tem.
+
+### O job
+
+- `shared.scheduling`: `@EnableScheduling`, `@EnableSchedulerLock` e `LockProvider` JDBC sobre a `shedlock`.
+  **Cuidado medido:** `usingDbTime()` sobre as colunas `timestamptz` da V1 grava o `lock_until` deslocado pelo fuso da
+  sessão (na suíte, +05:45), e o `LimpezaDeTokensIT` acusa. Use o provider com `withTimeZone(UTC)`.
+- `@Scheduled(cron = "${fintrack.limpeza.cron}", zone = "UTC")` com
+  `@SchedulerLock(name = "limpeza-de-tokens", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")`.
+- `application.yml`: `fintrack.limpeza.cron: "0 7 * * * *"`; `application-test.yml`: `"-"` (desligado).
+- Limite `ate = agora (Clock) - 1 min`; lotes de 500, um comando por lote, até devolver 0.
+- Apaga: revogações vencidas; **famílias inteiras** de refresh em que todas as linhas venceram (num `DELETE` só, por
+  causa da FK `parent_id`); tokens de redefinição vencidos, usados ou não.
+- Registra uma linha `INFO` com as três contagens, sem id nem hash.
+
+## Decisões
+
+**Adotadas pela recomendação, sob o aval geral do Arthur de 2026-12-26; ele não as examinou uma a uma.**
+
+| # | Pergunta | Adotada | Alternativa | Consequência |
+|---|---|---|---|---|
+| D1 | O que o logout exige | O bearer (o ADR-0001 seção 4 não marca a rota como «público»); o cookie é opcional | Só o cookie, ou qualquer um dos dois | Com o access vencido (volta horas depois), o front renova e sai; o interceptor da M-0019 já faz isso no 401. Se o refresh também morreu, não há o que revogar. Sem CSRF: o cabeçalho não viaja sozinho. As alternativas pedem rota pública (mudança no ADR, do `tech-lead`) e deixam um formulário de outro site apagar o cookie |
+| D2 | O que se revoga | A sessão do cookie e o `jti` apresentado | Todas as sessões do usuário | Sair no celular não sai no computador. Sem cookie, o refresh daquela sessão segue vivo até vencer |
+| D3 | Access tokens anteriores da mesma família | Seguem até expirar (15 min no máximo) | Claim de sessão no JWT, ou guardar o `jti` por linha de refresh | Quem roubou um access token anterior a um refresh o usa até o fim dele, mesmo depois do logout. A alternativa mexe nas claims do ADR ou numa tabela existente |
+| D4 | Cookie de outro usuário, desconhecido, já trocado ou revogado | 204 e apaga o cookie; só encerra família do próprio usuário, ainda que o token dela já não renove | 403/404 no alheio | Nada revela de quem é o cookie; o refresh alheio continua valendo para quem o tiver |
+| D5 | O Redis diz «não está»: basta? | Não: confirma no Postgres pela PK | Confiar no Redis, ou marcador de «Redis sincronizado» com reidratação | Uma consulta a mais por pedido autenticado, e o Redis vira só o atalho do «revogado». Confiar nele ressuscita token depois de reinício vazio ou de logout com o Redis fora, contra a 4.4 do ADR-0002; o marcador é complexo e ainda falha se a instância que perdeu a gravação cair |
+| D6 | Banco fora | 503 `provider-unavailable` na autenticação e no logout | Manter o 500 do D8 da M-0029 | Substitui o D8 da M-0029. Revogado continua 401 com o Redis no ar. As outras rotas seguem em 500 |
+| D7 | Ordem e falha na gravação | Postgres primeiro, numa transação; Redis depois do commit; Redis falhou, 204 | Redis primeiro; ou 503 quando só o Redis falha | O 204 só sai com gravação durável |
+| D8 | Repetição do logout | 401 (o token já está revogado) | 204 sempre | A alternativa exige aceitar token revogado nesta rota. Duas chamadas juntas podem dar 204 nas duas: uma linha, uma auditoria |
+| D9 | Tabela da revogação | Só `jti` e `expires_at` (M3) | Com `user_id` | Nada de pessoal; não serve para «encerrar todos os access tokens de alguém» |
+| D10 | Retenção do histórico de sessão | Apagar a família assim que toda ela venceu | Guardar mais 30 dias | Menos dado (LGPD). Reapresentar um token de família apagada dá `unauthenticated`, não `token-reused`; o reuso já visto fica na trilha |
+| D11 | O expurgo de `refresh_tokens` e `password_reset_tokens` entra | Sim, no mesmo job | Outra ficha | O job já nasce aqui; são duas consultas |
+| D12 | Agenda | De hora em hora, lock mínimo de 1 min, folga de 1 min no limite | Diária; sem folga | Uma revogação vive até cerca de 1 h 15 min. A folga cobre relógios tortos entre instâncias |
+| D13 | Cortar a ficha | Não | (a) logout e revogação; (b) job e ShedLock | O corte pede mais uma ficha e um gate por cerca de 6 arquivos, e a M-0014 depende do ShedLock ligado |
+
+## Corridas
+
+- **Logout × refresh em curso:** os dois travam a raiz da família; o `UPDATE` do logout é um comando separado, depois
+  da trava, e enxerga o sucessor (`LogoutConcorrenteIT`).
+- **Logout × pedido autenticado:** um pedido já autenticado termina; depois do 204 nenhum passa (a leitura confirma no
+  Postgres, sem janela até o Redis ser marcado).
+- **Dois logouts:** `on conflict do nothing` no `jti` e a trava da família.
+- **Logout × redefinição de senha:** o logout trava **uma** raiz e não toca em `users`; a redefinição trava `users` e
+  depois as raízes em ordem de id. Sem ciclo possível. **Sem teste próprio** (buraco declarado).
+
+## O que as fichas seguintes precisam saber
+
+- **M-0011 (redefinição) e um futuro «sair de todos»:** esta tabela **não** facilita. Ela só revoga `jti` conhecido.
+  Encerrar os access tokens de alguém pede um corte por usuário (por exemplo «válido desde», comparado ao `iat`): decisão
+  própria.
+- **M-0014 (exportação):** `revoked_access_tokens` não tem `user_id`, não entra na enumeração e não leva dado pessoal. As
+  famílias e os tokens de redefinição expurgados deixam de aparecer no export. `shedlock` não é dado de ninguém.
+- **M-0015 (exclusão):** nada a apagar na tabela nova nem nas chaves `fintrack:revogado:*` (somem em 15 min). O expurgo não
+  substitui a exclusão: linhas vivas de `refresh_tokens` e `password_reset_tokens` ainda têm de sair antes de `users`. A
+  linha `LOGOUT` fica na trilha.
+
+## Tamanho
+
+**Acima de M.** Na implementação de referência: **31 arquivos de produção** (15 novos, 16 alterados) e cerca de 550
+linhas, mais três artefatos; 30 arquivos de teste. A maior parte é porta, adaptador pequeno e fiação. **Recomendo não
+cortar** (D13).
+
+## Riscos declarados
+
+- Com o banco fora, cada pedido espera o timeout do pool (padrão de 30 s) antes do 503. O ADR-0002 4.4 pede «sem thread
+  presa» na Fase 3; reduzir é configuração própria.
+- Com o Redis pendurado, cada pedido autenticado paga 500 ms.
+- O provider do lock usa o relógio da JVM de cada instância.
+- Com dois cookies `fintrack_rt` no pedido vale o primeiro, como no refresh.
+- Usuário bloqueado não consegue sair (401); o refresh também o recusa, e a família vence sozinha.
+- O expurgo que falhar numa tabela não tenta as seguintes; roda de novo na hora seguinte.
+- `RevogacaoComDependenciaForaIT` sobe um Postgres e um Toxiproxy a mais.
+
+## Varredura do raio
+
+Comandos, na raiz (`G='grep -rnI --exclude-dir=target --exclude-dir=.git --exclude-dir=node_modules'`):
+
+| Comando | Achado | Destino |
+|---|---|---|
+| `$G 'implements RefreshTokenStore\|implements PasswordResetTokenStore\|new RefreshTokenStore\|new PasswordResetTokenStore' backend/src` (e as classes anônimas e mocks das portas) | os dublês de `LoginServiceTest`, `RefreshServiceTest`, `ResetPasswordServiceTest`, `ForgotPasswordServiceTest`; o mock do `ResetPasswordServiceTest` não muda | em `testes:` (métodos novos que lançam) |
+| `$G 'new AuthenticatedUser\|new VerifiedAccessToken\|new AuthenticateService' backend/src` | `AuthenticateServiceTest`, `Es256AccessTokenVerifierTest`, `BearerWebTest`, `MeWebTest`; `AuthConfig`, `AuthenticateService`, o verificador | em `testes:` e `arquivos:` |
+| quantas leituras o bearer custa (`MeE2E`) | contava 1 e 2 | `MeE2E` passa a 2 e 3 |
+| quem lista rotas (`LINHAS`, `permitAll`, `LoginNoPerfilOpenApiIT`) | `MatrizDeAutorizacao*`, `LoginNoPerfilOpenApiIT`, `OpenApiCompletudeIT` | em `testes:`; a E2E da matriz passa a pedir um token por linha |
+| `$G 'provider-unavailable\|terceiros' backend/src docs/artifacts` | só os bundles trazem o texto antigo; nenhum teste compara o `detail` | bundles em `arquivos:` |
+| `$G -i 'logout' backend/src/main docs/artifacts README.md tests/smoke` | `schema.yml` («ainda não escritos») | em `arquivos:` |
+| `$G 'M-0009' backend/src/main docs/artifacts README.md` | nada | — |
+
+## Vermelho e conferência dos casos
+
+No repositório o vermelho é de compilação (2026-12-26): `task test:filtro -- LogoutServiceTest` sai com
+`COMPILATION ERROR`, com os símbolos que esta ficha cria.
+
+O motivo de cada caso foi conferido num clone descartável **com um esqueleto** (só os tipos, corpos vazios, sem rota,
+sem V6):
+
+```
+unidade e web: Tests run: 821, Failures: 32, Errors: 0
+  LogoutServiceTest 12, LogoutWebTest 11, BearerWebTest 3 (500 em vez de 503), AuthenticateServiceTest 2,
+  AuthConfigTest 1, PurgeExpiredTokensServiceTest 1, EsquemaDocumentadoTest 1, LimpezaConfiguracaoTest 1
+
+classes da ficha com contêiner: Tests run: 92, Failures: 33, Errors: 8
+  LogoutE2E 18 (404 na rota; 7 pelo validador do contrato), LimpezaDeTokensIT 8, RevogacaoComDependenciaForaIT 5,
+  IndicesERestricoesIT 2, MatrizDeAutorizacaoE2E 2, LimpezaAgendadaIT 1 (tabela inexistente), LogoutConcorrenteIT 1,
+  LoginComPapelRestritoIT 1, LoginNoPerfilOpenApiIT 1, MeE2E 1, OpenApiCompletudeIT 1
+```
+
+Um único caso novo já passa no esqueleto, porque a cadeia de segurança o garante:
+`LogoutWebTest.deve_responder_401_sem_tocar_no_cookie_quando_so_o_cookie_vem` (guarda contra tornar a rota pública).
+
+Com uma **implementação de referência** (só no clone):
+
+| Alvo (no clone) | Resultado |
+|---|---|
+| `task cover` | 822 de unidade e 333 de integração e E2E, 0 falhas; gates do JaCoCo cumpridos |
+| `task mutation` | 251 de 336 mutantes mortos (75%); força dos testes 96% |
+| `task lint` | verde (Checkstyle 0, SpotBugs 0) |
+| `task api:check`, `task db:check`, `task secrets` | verdes |
+
+O passo novo do `smoke.sh` rodou contra um servidor de mentira (3 `ok`); **`task smoke` de verdade e `task scan` não
+rodaram**. O caso do `toString` do `LogoutCommand` entrou depois do vermelho acima, quando o gate acusou a linha sem
+teste.
+
+## Pronto quando
+
+- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [ ] `task mutation` com 70% ou mais
+- [ ] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
+- [ ] `task smoke` verde, com o passo de logout (204; depois 401 no `/users/me` e no refresh)
+- [ ] `api.yml`, `schema.yml` (V6) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [ ] Os commits de implementação não tocam `backend/src/test` nem `tests`
+
+## Confronto
+_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._

@@ -410,4 +410,21 @@ class OpenApiCompletudeIT {
                 .containsEntry("maxLength", 128);
         assertThat(mapa(mapa(corpo.get("properties")).get("token"))).containsEntry("maxLength", 128);
     }
+
+    @Test
+    void deve_documentar_o_logout_sem_corpo_nem_parametro_com_204_401_e_503_quando_e_a_m_0009() throws Exception {
+        // prova: o cliente sabe que o 503 quer dizer «não saiu» · mata: cookie documentado como parâmetro; corpo no 204;
+        // rota sem o 503
+        Map<String, Object> doc = documento();
+        Operacao logout = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals("/api/v1/auth/logout") && o.metodo().equals("post")).findFirst()
+                .orElseThrow(() -> new AssertionError("POST /api/v1/auth/logout não está no contrato"));
+
+        assertThat(logout.respostas().keySet()).containsExactlyInAnyOrder("204", "401", "503");
+        assertThat(logout.corpo()).doesNotContainKey("requestBody").doesNotContainKey("parameters");
+        assertThat(mapa(logout.respostas().get("204"))).doesNotContainKey("content");
+        assertThat(exemplos(mapa(mapa(mapa(logout.respostas().get("503")).get("content"))
+                .get("application/problem+json")))).extracting(e -> String.valueOf(mapa(e).get("type")))
+                        .containsExactly("urn:fintrack:problem:provider-unavailable");
+    }
 }

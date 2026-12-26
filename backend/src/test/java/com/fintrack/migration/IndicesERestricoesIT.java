@@ -414,4 +414,24 @@ class IndicesERestricoesIT {
         recusado(reset(dono, hash, "now()"), "23505");
         recusado(reset(UUID.randomUUID(), hashNovo(), "null"), "23503");
     }
+
+    // ---- M-0009: revoked_access_tokens (V6) ----------------------------------------------------------------------
+
+    @Test
+    void deve_ter_so_o_jti_e_a_validade_quando_revoked_access_tokens_e_criada() throws SQLException {
+        // prova: M3 do ADR-0002: `jti` PK e `expires_at`, sem usuário, IP nem token · mata: coluna a mais; jti em texto;
+        // validade opcional; sem PK (o logout repetido duplicaria)
+        assertThat(colunas("revoked_access_tokens", "")).containsExactly(
+                Map.entry("jti", "uuid NOT NULL"),
+                Map.entry("expires_at", "timestamp with time zone NOT NULL"));
+        assertThat(colunasDaChavePrimaria("revoked_access_tokens")).containsExactly("jti");
+    }
+
+    @Test
+    void deve_ter_o_indice_da_validade_quando_revoked_access_tokens_e_criada() throws SQLException {
+        // prova: o expurgo não varre a tabela · mata: índice faltando
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'revoked_access_tokens'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(expires_at)"));
+    }
 }

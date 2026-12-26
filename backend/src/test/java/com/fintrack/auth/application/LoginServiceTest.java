@@ -90,6 +90,16 @@ class LoginServiceTest {
         }
 
         @Override
+        public int encerrarFamilia(UUID familia, Instant quando) {
+            throw new AssertionError("o login não encerra por logout");
+        }
+
+        @Override
+        public int apagarFamiliasVencidas(Instant ate, int maximoDeFamilias) {
+            throw new AssertionError("o login não expurga");
+        }
+
+        @Override
         public int encerrarSessoes(UUID usuario, Instant quando) {
             throw new AssertionError("o login não encerra sessões");
         }

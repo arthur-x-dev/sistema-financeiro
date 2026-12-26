@@ -71,6 +71,11 @@ class ForgotPasswordServiceTest {
 
     private final PasswordResetTokenStore tokens = new PasswordResetTokenStore() {
         @Override
+        public int apagarVencidos(Instant ate, int maximo) {
+            throw new AssertionError("o pedido de redefinição não expurga");
+        }
+
+        @Override
         public void substituir(NovoTokenDeReset token) {
             passos.add("gravar" + (emTransacao ? " na transacao" : ""));
             gravados.add(token);

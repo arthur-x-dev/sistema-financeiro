@@ -63,8 +63,8 @@
   DIVERGE e no defeito original (M-0001), confirmada pelo Arthur.
 - [x] **M-0031** (defeitos antigos do mascaramento): fechada CONFORME no 1º confronto em 2026-12-25. Cartão guardado como
   número no `details` ou escrito com ponto sai `[MASCARADO]`, e a regra de e-mail leva tempo linear.
-- [x] **M-0029** (validação do bearer e `GET /users/me`): fechada CONFORME no 2º confronto em 2026-12-26. A causa proposta do 1º
-  (`I`, com `E` secundária: cabeçalho JOSE `null` virava 500) espera a confirmação do Arthur. O usuário é relido no banco
+- [x] **M-0029** (validação do bearer e `GET /users/me`): fechada CONFORME no 2º confronto em 2026-12-26. Causa do 1º,
+  confirmada pelo Arthur em 2026-12-26: `I`, com `E` secundária (cabeçalho JOSE `null` virava 500 e nenhum teste o cobria). O usuário é relido no banco
   a cada pedido, então bloquear, excluir ou mudar papel vale na hora. A M-0009 encaixa a revogação por `jti` no
   `AuthenticateService`, entre a conferência do token e a leitura do usuário.
 - [x] **M-0010** (rate limit e bloqueio progressivo do login e do cadastro): fechada CONFORME no 2º confronto em 2026-12-25.
