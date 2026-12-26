@@ -2,9 +2,9 @@
 id: M-0029
 titulo: Validar o bearer na cadeia de segurança e abrir a primeira rota USER (GET /api/v1/users/me)
 origem: docs/fases/fase-1.md, seção «M-0029» (corte da M-0007 aprovado pelo Arthur em 2026-12-22); ADR-0001 (seções 2 e 4); ADR-0002 (4.2); ADR-0004; TODO.md (nome novo do starter)
-status: expectativa
+status: fechada
 expectativa_commit: 7e761db
-ultimo_commit: b77265d
+ultimo_commit: 720b135
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -347,6 +347,43 @@ point `c1860826328c`, serviço `bbedd8150f4e`, `UserStoreJdbc` `6ecb18d4a0da`.
 
 Commits: `7e761db` (expectativa), `b77265d` (implementação). O confronto não commitou nada.
 
+### 2ª rodada (HEAD `720b135`, em 2026-12-26)
+
+**Veredito: CONFORME** — o defeito fechou, os casos 1 a 4 da emenda estão verdes e nenhum outro apareceu.
+
+- **Correção** (`720b135`, um arquivo): o `catch` de `verify` passa de `IllegalArgumentException` a `RuntimeException`.
+- **Testes:** `dfd16ea` tem as mesmas linhas do patch da emenda; `b77265d` e `720b135` não tocam `backend/src/test` nem
+  `tests`.
+- **`task confrontar -- M-0029`:** `CONFORME (mecânico)`, 25 arquivos, de `7e761db` a `720b135`.
+- **Rodados aqui:** `task cover` (clone) com 788 de unidade e 296 de `*IT`/`*E2E`, 0 falhas, gates cumpridos; `task lint`
+  (clone) com 0 violações e 0 do SpotBugs; `task db:check` e `task secrets` (principal) verdes.
+- **Logs do implementador, lidos:** `task mutation` 77% (216 de 281; força 96%); `task smoke` com os três `ok` de
+  `/users/me` e «tudo respondeu»; `task api:check` sem quebra; `task scan` com 0 vulnerabilidades.
+- **Mutante** (clone): o `catch` de volta ao anterior morre em `...cabecalho_jose_nao_e_um_objeto_json` (`null` e
+  ` null `). sha `53ea2e0b6034` → `86750ca171e6` → `53ea2e0b6034`. Os outros 26 não foram repetidos.
+
+**O que o `catch` largo pode esconder.** Dentro do `try` só há leitura do texto, conferência de assinatura, claims e o
+`Clock`. Banco e rede ficam fora: a falha deles continua 500 com `ERROR` no filtro. Um erro de programação ali (um `kid` ou
+`Clock` nulo, um defeito novo na leitura) viraria 401 **sem linha de log**. Não passa calado na suíte, que exige token bom
+aceito, e a configuração recusa `kid` e chave em branco na subida. Aceito.
+
+**`Throwable` que um cliente sem chave provoque.** Nenhum encontrado. Aninhamento de `[` e de `{` até o teto de 4096, no
+cabeçalho e em `jwk`, `crit` e `x5c`, é recusado mesmo numa thread com 128 KiB de pilha (o leitor JSON limita a
+profundidade). 450 mil cabeçalhos mutados ao acaso não lançaram nada.
+
+**Sondas repetidas** (descartáveis, no clone): cabeçalhos, corpos e `exp` hostis são recusados. Na aplicação real, `null`,
+aninhados e bearer de até 7600 caracteres dão 401 `invalid_token`, sem `ERROR` no log; acima do limite de cabeçalho do
+Tomcat, 400 (anterior a esta mudança, item de `/error` no `TODO.md`); rotas, HEAD, OPTIONS, preflight e os dois cabeçalhos
+`Authorization` como na 1ª rodada; 1500 pedidos concorrentes sem contexto vazando (500×200, 1000×401); token fora do log.
+
+**Ficam como observação**, sem mudar o veredito: as três da 1ª rodada (primeiro `Authorization` vale; 401 da corrida sem
+`WWW-Authenticate`; `iat`/`nbf` gigantes aceitos só com a chave privada). Os itens do **Pronto quando** foram reconfirmados
+em `720b135`.
+
+**Causa da 1ª rodada** (`I`, com `E` secundária): segue proposta, à espera do Arthur.
+
+Commits: `dfd16ea` (testes da emenda), `720b135` (correção). O confronto não commitou nada.
+
 ## Emenda (casos do 1º confronto)
 
 **Testes escritos e provados num clone em `0d51097`** pelo `qa-tester` e aplicados aqui, sem alteração, num commit próprio
@@ -376,3 +413,5 @@ Mutantes dos casos 2 a 4 (no clone, um por vez, sha256 restaurado):
 | sem a regex das três partes | `53d2f325b7f8` → `6abee5201722` | caso 2, 5 de 5 |
 | teto `>` → `>=` | `53d2f325b7f8` → `d34b2abb2717` | caso 3 |
 | `BUSCA_PERFIL` sem status e `deleted_at` | `6ecb18d4a0da` → `ac9f40115c0b` | caso 4, 3 de 3 |
+
+Commits: `7e761db` (expectativa), `b77265d` (implementação), `dfd16ea` (testes da emenda), `720b135` (correção).
