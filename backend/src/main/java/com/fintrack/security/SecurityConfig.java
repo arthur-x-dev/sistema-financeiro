@@ -1,7 +1,9 @@
 package com.fintrack.security;
 
+import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.shared.problem.FabricaDeProblemas;
 import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,15 +16,20 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o
- * refresh e a redefinição de senha são públicos; todo o resto responde 401. A validação do bearer (M-0029) e a matriz USER/ADMIN ainda não entraram.
+ * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o refresh e a
+ * redefinição de senha são públicos; todo o resto exige o access token no {@code Authorization: Bearer}. A matriz
+ * USER/ADMIN ainda não entrou.
  *
  * <p>{@code /actuator/**} e {@code /error} ficam liberados na porta da aplicação para que o que não existe lá
  * responda 404 (o Actuator real vive na porta de gestão); o {@code /error} negado viraria 401 no lugar do 404.
@@ -30,9 +37,21 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
+    /**
+     * O que não exige autenticação, num lugar só: a autorização libera e o {@link FiltroDoBearer} não olha a credencial. As
+     * rotas de produto são por método e caminho exatos (nada de {@code /auth/**}).
+     */
+    private static final RequestMatcher PUBLICAS = new OrRequestMatcher(Stream.concat(
+            Stream.of("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/**",
+                    "/actuator/**", "/error").map(PathPatternRequestMatcher.withDefaults()::matcher),
+            Stream.of("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh",
+                    "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset")
+                    .map(rota -> PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, rota)))
+            .toArray(RequestMatcher[]::new));
+
     @Bean
     SecurityFilterChain filtros(HttpSecurity http, JsonMapper json, FabricaDeProblemas fabrica,
-            CorsConfigurationSource cors, Environment ambiente) throws Exception {
+            CorsConfigurationSource cors, Authenticate autenticar, Environment ambiente) throws Exception {
         boolean prod = ambiente.acceptsProfiles(Profiles.of("prod"));
         http
                 .cors(c -> c.configurationSource(cors))
@@ -50,14 +69,10 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
-                                "/swagger-ui.html", "/swagger-ui/**",
-                                "/actuator/**", "/error").permitAll()
-                        // estas rotas são públicas só por método e rota (nada de /auth/**)
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/refresh", "/api/v1/auth/password/forgot",
-                                "/api/v1/auth/password/reset").permitAll()
+                        .requestMatchers(PUBLICAS).permitAll()
                         .anyRequest().authenticated())
+                .addFilterBefore(new FiltroDoBearer(autenticar, PUBLICAS, json, fabrica),
+                        AnonymousAuthenticationFilter.class)
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(new NaoAutenticadoEntryPoint(json, fabrica))
                         .accessDeniedHandler(new AcessoNegadoHandler(json, fabrica)));

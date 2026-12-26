@@ -1,14 +1,17 @@
 package com.fintrack.auth.infrastructure;
 
+import com.fintrack.auth.application.AuthenticateService;
 import com.fintrack.auth.application.ForgotPasswordService;
 import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.RefreshService;
 import com.fintrack.auth.application.ResetPasswordService;
+import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
+import com.fintrack.auth.application.port.out.AccessTokenVerifier;
 import com.fintrack.auth.application.port.out.AvisoDeRedefinicao;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
@@ -21,6 +24,7 @@ import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
@@ -46,6 +50,17 @@ class AuthConfig {
         AccessTokenIssuer accessTokenIssuer(@Value("${fintrack.jwt.private-key:}") String chave,
                 @Value("${fintrack.jwt.key-id:}") String kid) {
             return emissor(chave, kid);
+        }
+
+        @Bean
+        AccessTokenVerifier accessTokenVerifier(@Value("${fintrack.jwt.private-key:}") String chave,
+                @Value("${fintrack.jwt.key-id:}") String kid, Clock clock) {
+            return comChave(kid, () -> new Es256AccessTokenVerifier(chave, kid, clock));
+        }
+
+        @Bean
+        Authenticate authenticate(AccessTokenVerifier verificador, FindActiveUser usuarios) {
+            return new AuthenticateService(verificador, usuarios);
         }
 
         @Bean
@@ -127,6 +142,13 @@ class AuthConfig {
         }
 
         @Bean
+        Authenticate authenticate() {
+            return token -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
         ResetPassword resetPassword() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
@@ -135,11 +157,15 @@ class AuthConfig {
     }
 
     static AccessTokenIssuer emissor(String chave, String kid) {
+        return comChave(kid, () -> new Es256AccessTokenIssuer(chave, kid));
+    }
+
+    private static <T> T comChave(String kid, Supplier<T> fabrica) {
         if (kid == null || kid.isBlank()) {
             throw new IllegalStateException("FINTRACK_JWT_KEY_ID nao pode ficar em branco");
         }
         try {
-            return new Es256AccessTokenIssuer(chave, kid);
+            return fabrica.get();
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("FINTRACK_JWT_PRIVATE_KEY ausente ou invalida: use o PEM PKCS#8 de uma "
                     + "chave EC P-256 em base64", e);

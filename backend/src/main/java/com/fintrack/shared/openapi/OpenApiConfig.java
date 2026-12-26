@@ -1,10 +1,12 @@
 package com.fintrack.shared.openapi;
 
 import com.fintrack.shared.problem.FabricaDeProblemas;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +38,10 @@ public class OpenApiConfig {
 
     @Bean
     OpenAPI fintrackOpenApi() {
-        return new OpenAPI().info(new Info().title("FinTrack API").version("v1"));
+        // só o esquema: quem o exige é cada operação, para as públicas não pedirem token
+        return new OpenAPI().info(new Info().title("FinTrack API").version("v1"))
+                .components(new Components().addSecuritySchemes("bearer", new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));
     }
 
     @Bean

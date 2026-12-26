@@ -2,6 +2,7 @@ package com.fintrack.users.application.port.out;
 
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import com.fintrack.users.application.port.in.UserContact;
+import com.fintrack.users.application.port.in.UserProfile;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import java.time.Instant;
 import java.util.Optional;
@@ -24,6 +25,9 @@ public interface UserStore {
 
     /** O usuário com esse id, se não foi apagado e está {@code ACTIVE}, com os papéis de agora. */
     Optional<VerifiedUser> buscarAtivo(UUID id);
+
+    /** O perfil do usuário com esse id, se não foi apagado e está {@code ACTIVE}. */
+    Optional<UserProfile> buscarPerfil(UUID id);
 
     /** O usuário não apagado e {@code ACTIVE} com esse e-mail, sem olhar a caixa. */
     Optional<UserContact> buscarContatoAtivo(String email);

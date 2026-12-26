@@ -3,6 +3,7 @@ package com.fintrack.users.infrastructure;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import com.fintrack.users.application.port.in.UserContact;
+import com.fintrack.users.application.port.in.UserProfile;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import com.fintrack.users.application.port.out.CredencialArmazenada;
 import com.fintrack.users.application.port.out.NovoUsuario;
@@ -38,6 +39,9 @@ class UserStoreJdbc implements UserStore {
 
     private static final String BUSCA_ATIVO = "select id, roles, version from users where id = ? "
             + "and status = 'ACTIVE' and deleted_at is null";
+
+    private static final String BUSCA_PERFIL = "select id, email, display_name, roles, locale, timezone from users "
+            + "where id = ? and status = 'ACTIVE' and deleted_at is null";
 
     private static final String BUSCA_CONTATO = "select id, email from users where email = cast(? as citext) "
             + "and status = 'ACTIVE' and deleted_at is null";
@@ -98,6 +102,14 @@ class UserStoreJdbc implements UserStore {
     public Optional<VerifiedUser> buscarAtivo(UUID id) {
         return jdbc.query(BUSCA_ATIVO, (rs, linha) -> new VerifiedUser(rs.getObject("id", UUID.class),
                 List.of((String[]) rs.getArray("roles").getArray()), rs.getLong("version")), id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UserProfile> buscarPerfil(UUID id) {
+        return jdbc.query(BUSCA_PERFIL, (rs, linha) -> new UserProfile(rs.getObject("id", UUID.class),
+                rs.getString("email"), rs.getString("display_name"),
+                List.of((String[]) rs.getArray("roles").getArray()), rs.getString("locale"),
+                rs.getString("timezone")), id).stream().findFirst();
     }
 
     @Override
