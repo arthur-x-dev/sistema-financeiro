@@ -235,6 +235,66 @@ class Es256AccessTokenVerifierTest {
         assertThat(verificador.verify(jwt)).as(caso).isEmpty();
     }
 
+    static Stream<Arguments> cabecalhosQueNaoSaoObjeto() {
+        return Stream.of("null", " null ", "[]", "1", "\"test\"", "true")
+                .map(json -> Arguments.of("cabeçalho «" + json + "»", Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(json.getBytes(StandardCharsets.UTF_8)) + ".e30.AA"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cabecalhosQueNaoSaoObjeto")
+    void deve_recusar_sem_lancar_quando_o_cabecalho_jose_nao_e_um_objeto_json(String caso, String jwt) {
+        // prova: sem chave nenhuma não se chega a um 500 · mata: tratar só as exceções que o parser declara (o
+        // cabeçalho «null» faz o Nimbus lançar NullPointerException)
+        assertThat(verificador.verify(jwt)).as(caso).isEmpty();
+    }
+
+    static Stream<Arguments> assinaturaComCaractereDeFora() {
+        String valido = assinado(claims());
+        int meio = valido.lastIndexOf('.') + 5;
+        return Stream.of(
+                Arguments.of("= no fim", valido + "="),
+                Arguments.of("~ no fim", valido + "~"),
+                Arguments.of("~ no meio", valido.substring(0, meio) + "~" + valido.substring(meio)),
+                Arguments.of("espaço no meio", valido.substring(0, meio) + " " + valido.substring(meio)),
+                Arguments.of("quebra de linha no fim", valido + "\n"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("assinaturaComCaractereDeFora")
+    void deve_recusar_quando_a_assinatura_boa_leva_um_caractere_que_nao_e_base64url(String caso, String jwt) {
+        // prova: um token só tem uma grafia · mata: deixar a forma por conta do Nimbus, que pula o caractere e confere
+        assertThat(verificador.verify(jwt)).as(caso).isEmpty();
+    }
+
+    /** Token bem assinado com exatamente {@code tamanho} caracteres, esticado no cabeçalho e nas claims. */
+    private static String assinadoComTamanho(int tamanho) {
+        // base64 sem preenchimento não tem todo comprimento: o enchimento do cabeçalho cobre os que faltam
+        for (int noCabecalho = 0; noCabecalho < 3; noCabecalho++) {
+            Map<String, Object> cabecalho = cabecalhoCom("test", "a".repeat(noCabecalho));
+            for (int nasClaims = 2500; nasClaims < 3100; nasClaims++) {
+                String jwt = JwtForge.assinadoEs256ComCabecalho(PAR, cabecalho,
+                        claimsCom("test", "a".repeat(nasClaims)));
+                if (jwt.length() == tamanho) {
+                    return jwt;
+                }
+            }
+        }
+        throw new AssertionError("não há token de " + tamanho + " caracteres");
+    }
+
+    @Test
+    void deve_aceitar_4096_caracteres_e_recusar_4097_quando_os_dois_sao_bem_assinados() {
+        // prova: a fronteira do teto, dos dois lados · mata: >= no lugar de >; teto um a mais ou a menos
+        String noTeto = assinadoComTamanho(4096);
+        String acima = assinadoComTamanho(4097);
+
+        assertThat(noTeto).hasSize(4096);
+        assertThat(acima).hasSize(4097);
+        assertThat(verificador.verify(noTeto)).contains(new VerifiedAccessToken(SUB, JTI));
+        assertThat(verificador.verify(acima)).isEmpty();
+    }
+
     @Test
     void deve_recusar_quando_o_token_passa_de_4096_caracteres_mesmo_bem_assinado() {
         // prova: teto antes de decodificar · mata: sem teto

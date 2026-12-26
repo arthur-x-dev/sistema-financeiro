@@ -10,6 +10,7 @@ import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.ProblemaHttp;
+import com.fintrack.users.application.port.in.FindProfile;
 import io.restassured.response.Response;
 import java.util.List;
 import java.util.Locale;
@@ -40,6 +41,9 @@ class MeE2E {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    FindProfile perfis;
 
     private record Sessao(UUID usuario, String email, String access, String refresh) {
     }
@@ -116,6 +120,19 @@ class MeE2E {
 
         jdbc.update("update users set status = 'ACTIVE', deleted_at = null where id = ?", s.usuario());
         assertThat(eu(api, s.access()).statusCode()).as("reativado, o token volta a valer").isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"status = 'LOCKED'", "status = 'PENDING_DELETION'", "deleted_at = now()"})
+    void deve_nao_achar_o_perfil_quando_o_usuario_deixa_de_valer(String mudanca, ApiClient api) {
+        // prova: a leitura do perfil filtra por si, para quem deixa de valer entre a autenticação e ela · mata:
+        // buscarPerfil sem status ou sem deleted_at (pela rota, a autenticação barra antes e esconde o defeito)
+        Sessao s = entrar(api);
+        assertThat(perfis.find(s.usuario())).isPresent();
+
+        jdbc.update("update users set " + mudanca + " where id = ?", s.usuario());
+
+        assertThat(perfis.find(s.usuario())).isEmpty();
     }
 
     @Test

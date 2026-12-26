@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -88,6 +90,18 @@ class JwtAdulteradoE2E {
             ProblemaHttp.exige(r, 401, "unauthenticated", ROTA);
             assertThat(r.header("WWW-Authenticate")).as(caso).isEqualTo("Bearer error=\"invalid_token\"");
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bnVsbA.e30.AA", "IG51bGwg.e30.AA"})
+    void deve_responder_401_e_nunca_500_quando_o_cabecalho_jose_e_null(String token, ApiClient api) {
+        // prova: quem não tem conta nem chave não provoca erro interno · mata: exceção do parser escapando do
+        // verificador («null» e « null » em base64url)
+        Response r = eu(api, token);
+
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(401);
+        ProblemaHttp.exige(r, 401, "unauthenticated", ROTA);
+        assertThat(r.header("WWW-Authenticate")).isEqualTo("Bearer error=\"invalid_token\"");
     }
 
     @Test

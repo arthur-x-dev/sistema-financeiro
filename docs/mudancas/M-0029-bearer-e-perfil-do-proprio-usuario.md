@@ -2,7 +2,7 @@
 id: M-0029
 titulo: Validar o bearer na cadeia de segurança e abrir a primeira rota USER (GET /api/v1/users/me)
 origem: docs/fases/fase-1.md, seção «M-0029» (corte da M-0007 aprovado pelo Arthur em 2026-12-22); ADR-0001 (seções 2 e 4); ADR-0002 (4.2); ADR-0004; TODO.md (nome novo do starter)
-status: em-execucao
+status: expectativa
 expectativa_commit: 7e761db
 ultimo_commit: b77265d
 arquivos:
@@ -237,7 +237,8 @@ Com uma **implementação de referência** (só no clone, não está no reposit�
 - [x] `task smoke` verde, com o passo `/users/me` (200 com o token do login, 401 sem ele)
 - [x] `task scan` verde (a dependência muda de nome)
 - [x] `docs/artifacts/api.yml` com a rota e o esquema `bearer`, e o «Estado» do `docs/artifacts/README.md`, no mesmo commit
-- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] Os commits de implementação não tocam `backend/src/test` nem `tests` (teste só muda em commit do `qa-tester`: a
+      expectativa e a emenda)
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
@@ -345,3 +346,33 @@ point `c1860826328c`, serviço `bbedd8150f4e`, `UserStoreJdbc` `6ecb18d4a0da`.
   defeito.
 
 Commits: `7e761db` (expectativa), `b77265d` (implementação). O confronto não commitou nada.
+
+## Emenda (casos do 1º confronto)
+
+**Testes escritos e provados num clone em `0d51097`** pelo `qa-tester` e aplicados aqui, sem alteração, num commit próprio
+antes da correção. A ficha voltou a `expectativa` para isso, como na Emenda 1 da M-0010: reaberta como `em-execucao`, o
+hook de escopo os recusava, com razão. Nenhum arquivo de teste novo.
+
+| Caso | Teste | Situação contra o código atual |
+|---|---|---|
+| 1. cabeçalho JOSE que não é objeto | `Es256AccessTokenVerifierTest.deve_recusar_sem_lancar_quando_o_cabecalho_jose_nao_e_um_objeto_json` e `JwtAdulteradoE2E.deve_responder_401_e_nunca_500_quando_o_cabecalho_jose_e_null` | **vermelho** em `null` e ` null `; `[]`, `1`, `"test"` e `true` já são recusados (guardas) |
+| 2. caractere de fora na assinatura boa | `...deve_recusar_quando_a_assinatura_boa_leva_um_caractere_que_nao_e_base64url` | verde |
+| 3. fronteira do teto | `...deve_aceitar_4096_caracteres_e_recusar_4097_quando_os_dois_sao_bem_assinados` | verde |
+| 4. perfil de quem deixou de valer | `MeE2E.deve_nao_achar_o_perfil_quando_o_usuario_deixa_de_valer` (pela porta `FindProfile`) | verde |
+
+Saída vermelha do caso 1:
+
+```
+Es256AccessTokenVerifierTest...nao_e_um_objeto_json:249 » NullPointer Cannot invoke "java.util.Map.get(Object)" because "o" is null   (2x)
+Tests run: 66, Failures: 0, Errors: 2
+JwtAdulteradoE2E.deve_responder_401_e_nunca_500...:102  status 500 "urn:fintrack:problem:internal", expected: 401                    (2x)
+Tests run: 16, Failures: 2, Errors: 0   (JwtAdulteradoE2E e MeE2E)
+```
+
+Mutantes dos casos 2 a 4 (no clone, um por vez, sha256 restaurado):
+
+| Mutante | sha original → mutado | Quem matou |
+|---|---|---|
+| sem a regex das três partes | `53d2f325b7f8` → `6abee5201722` | caso 2, 5 de 5 |
+| teto `>` → `>=` | `53d2f325b7f8` → `d34b2abb2717` | caso 3 |
+| `BUSCA_PERFIL` sem status e `deleted_at` | `6ecb18d4a0da` → `ac9f40115c0b` | caso 4, 3 de 3 |
