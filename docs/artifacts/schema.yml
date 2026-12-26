@@ -1,8 +1,9 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V6 (M-0009, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
-# refresh tokens (V4), os tokens de redefinição de senha (V5) e os access tokens revogados (V6).
-versao_do_esquema: 6
+# Estado: V7 (M-0009, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
+# índice que o expurgo dos refresh tokens usa (V7).
+versao_do_esquema: 7
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -16,6 +17,8 @@ migrations:
     arquivo: V5__tokens_de_redefinicao_de_senha.sql
   - versao: 6
     arquivo: V6__access_tokens_revogados.sql
+  - versao: 7
+    arquivo: V7__indice_do_pai_do_refresh_token.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -134,6 +137,8 @@ tabelas:
         unico: true
       - nome: ix_refresh_tokens_familia
         colunas: [family_id]
+      - nome: ix_refresh_tokens_pai
+        colunas: [parent_id]
       - nome: ix_refresh_tokens_usuario_expiracao
         colunas: [user_id, expires_at]
   revoked_access_tokens:
