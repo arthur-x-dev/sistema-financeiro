@@ -80,9 +80,11 @@
   minutos e uma vez, e redefinir encerra todas as sessões. Usou a migration V5; a M-0009 passa a V6.
 - [ ] **Reforço dos testes da M-0011**, do `qa-tester` (6 mutantes sobreviventes, sem defeito no código): fronteira exata da
   validade no banco; exceção do envio e da falha de banco fora do log; cota por e-mail com «İ»; `FilaDeEnvio` cheia recusa.
-- [ ] **Decidir na M-0012: o que sobe `users.version`** (confronto da M-0011): o login em curso confere essa versão, então editar
-  o perfil no meio dele daria 401 e contaria no bloqueio. A M-0012 também invalida os links de redefinição pendentes ao
-  trocar a senha.
+- [x] **M-0012** (editar o próprio perfil e trocar a própria senha): fechada CONFORME no 2º confronto em 2026-12-26. O que sobe
+  `users.version`: o perfil e a senha; o login passou a conferir um carimbo do hash, então editar o perfil não derruba quem
+  está entrando. A rota da senha mora em `auth` (nota no ADR-0001, decisão do Arthur). Causas propostas do 1º, à espera da
+  confirmação do Arthur: `I` (chave crua e exemplo de `If-Match` errado no `api.yml`) e `E` (a ficha não dizia o que é um nome
+  visível; três testes comparavam `roles` de um jeito que dependia da ordem).
 - [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
   Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
@@ -112,6 +114,8 @@
 - **Logout, riscos aceitos** (M-0009, aval geral de 2026-12-26): access tokens anteriores da mesma sessão valem até expirar (15 min);
   com o banco fora, cada pedido espera o timeout do pool (30 s) antes do 503; com o Redis pendurado, cada pedido autenticado
   paga 500 ms; se a confirmação do commit se perder, o 503 diz que nada foi revogado, mas foi.
+- **Troca de senha e perfil, riscos aceitos** (M-0012, aval geral de 2026-12-26): a troca não avisa por e-mail; os access tokens já
+  emitidos valem até expirar (15 min); quem tem um access token roubado bloqueia a troca do dono, mas não o login.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
   deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` pede

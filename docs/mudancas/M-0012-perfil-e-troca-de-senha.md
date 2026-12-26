@@ -2,8 +2,9 @@
 id: M-0012
 titulo: Editar o próprio perfil com lock otimista e trocar a própria senha encerrando as outras sessões
 origem: docs/fases/fase-1.md, seção «M-0012» e D8; ADR-0001 (seções 2, 3 e 4); ADR-0002 (M5); ADR-0004; TODO.md («Decidir na M-0012: o que sobe users.version»)
-status: expectativa
+status: fechada
 expectativa_commit: 78788f6
+ultimo_commit: 1f2bf16
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/java/com/fintrack/auth/**
@@ -393,3 +394,39 @@ Num clone de `44b4437`, um de cada vez, cada arquivo restaurado e conferido por 
 
 Suítes completas, imagem e varreduras (usei os números acima); log em nível `DEBUG`; CORS num navegador; o
 comportamento do front (M-0019).
+
+### 2º confronto, 2026-12-26, commit `1f2bf16`
+
+**Veredito: CONFORME.** Os três achados do 1º confronto fecharam e a correção não abriu divergência. Vale se o
+`task lint` e o `task mutation:diff`, que rodavam fora deste confronto, terminarem verdes.
+
+#### Mecânico e escopo
+
+- `task confrontar -- M-0012`: CONFORME (mecânico), de `78788f6` a `1f2bf16`.
+- A correção toca `MeController`, `NomeDeExibicaoValidator`, os dois bundles e o `api.yml`. Entre a emenda (`23c6248`) e
+  ela, nenhum teste, `pom.xml` ou `Taskfile.yml` mudou.
+- `task cover`, rodado por quem pediu o confronto: 1000 + 371 verdes, com gate.
+
+#### Os achados
+
+| # | Estado | Evidência |
+|---|---|---|
+| 1, chave crua no `ETag` | Fechado | No `api.yml`, por estrutura, saíram só as duas `description` cruas; a explicação foi para a descrição dos 200. Nenhuma referência a `openapi.perfil.etag` sobrou |
+| 2, exemplo do `If-Match` | Fechado | `example: '"7"'`, valor `"7"` com as aspas |
+| 3, nome em branco | Fechado | Varredura de U+0000 a U+10FFFF, um caractere por nome: 146.542 aceitos, 0 divergências da decisão 11. Seguem aceitos ❤️, 1️⃣, bandeiras, emoji com ZWJ, acento decomposto, devanágari, tailandês, Hangul e ideogramas |
+
+#### Mutantes sobre `NomeDeExibicaoValidator`
+
+Contra o `EditarPerfilWebTest`, um de cada vez, restaurado e conferido por sha256. **14 de 14 mortos:** sem cada um dos
+cinco preenchedores; sem cada uma das sete categorias; todo caractere visível; exigir que todos sejam visíveis.
+
+#### Observações, sem pedir mudança
+
+- A `ETag` segue declarada como cabeçalho, agora sem `description` própria.
+- U+1D159 (cabeça de nota musical vazia) se desenha em branco e é aceito: não está na decisão 11.
+
+#### Sem verificar
+
+`task lint`, `task mutation:diff` e `task cover` (de quem pediu o confronto); `task smoke` depois desta correção, que o
+**Pronto quando** pede; as sondas de travas, Redis e log do 1º confronto não foram repetidas, porque a correção não toca
+nesse código.
