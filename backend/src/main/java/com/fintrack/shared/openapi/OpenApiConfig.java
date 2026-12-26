@@ -28,6 +28,9 @@ public class OpenApiConfig {
             400, "validation", 401, "unauthenticated", 403, "forbidden", 404, "not-found", 409, "conflict",
             429, "rate-limited", 503, "provider-unavailable");
 
+    /** Rotas em que o mesmo status tem um segundo código: o cliente precisa saber distinguir os dois. */
+    private static final Map<String, String> SEGUNDO_CODIGO = Map.of("/api/v1/auth/refresh 401", "token-reused");
+
     @Bean
     OpenAPI fintrackOpenApi() {
         return new OpenAPI().info(new Info().title("FinTrack API").version("v1"));
@@ -49,6 +52,11 @@ public class OpenApiConfig {
                     if (midia != null && codigo != null && midia.getExample() == null
                             && (midia.getExamples() == null || midia.getExamples().isEmpty())) {
                         midia.addExamples(codigo, new Example().value(exemplo(fabrica, status, codigo, caminho)));
+                        String segundo = SEGUNDO_CODIGO.get(caminho + " " + status);
+                        if (segundo != null) {
+                            midia.addExamples(segundo,
+                                    new Example().value(exemplo(fabrica, status, segundo, caminho)));
+                        }
                     }
                 });
             }));

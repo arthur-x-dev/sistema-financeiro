@@ -7,7 +7,6 @@ import com.fintrack.auth.application.port.out.AccessTokenIssuer;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.Cota;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
-import com.fintrack.auth.application.port.out.NovoRefreshToken;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.auth.application.port.out.Reserva;
 import com.fintrack.shared.audit.EventoDeAuditoria;
@@ -15,15 +14,8 @@ import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
-import com.github.f4b6a3.uuid.UuidCreator;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,9 +36,6 @@ public final class LoginService implements Login {
     static final String ACAO_RECUSA = "LOGIN_FAILED";
     static final String ACAO_BLOQUEIO = "LOGIN_BLOCKED";
     static final String TIPO_DA_ENTIDADE = "user";
-    static final Duration VALIDADE_DO_ACCESS = Duration.ofMinutes(15);
-    static final Duration VALIDADE_DO_REFRESH = Duration.ofDays(14);
-    private static final int BYTES_DO_REFRESH = 32;
 
     private final VerifyCredentials credenciais;
     private final RefreshTokenStore tokens;
@@ -56,7 +45,6 @@ public final class LoginService implements Login {
     private final TransactionOperations transacao;
     private final LimiteDeTaxa limite;
     private final BloqueioDeLogin bloqueio;
-    private final SecureRandom aleatorio = new SecureRandom();
 
     public LoginService(VerifyCredentials credenciais, RefreshTokenStore tokens, AccessTokenIssuer emissor,
             TrilhaDeAuditoria trilha, Clock clock, TransactionOperations transacao, LimiteDeTaxa limite,
@@ -98,28 +86,12 @@ public final class LoginService implements Login {
 
     private LoginResult abrirSessao(VerifiedUser usuario, String ip) {
         Instant agora = clock.instant();
-        String refresh = novoRefresh();
-        NovoRefreshToken registro = new NovoRefreshToken(UuidCreator.getTimeOrderedEpoch(agora), usuario.id(),
-                UUID.randomUUID(), sha256(refresh), agora, agora.plus(VALIDADE_DO_REFRESH));
-        String access = emissor.issue(usuario.id(), usuario.roles(), UUID.randomUUID(), agora,
-                agora.plus(VALIDADE_DO_ACCESS));
+        SessaoEmitida nova = SessaoEmitida.para(usuario, UUID.randomUUID(), agora, agora, emissor);
         transacao.executeWithoutResult(status -> {
-            tokens.inserir(registro);
+            tokens.inserir(nova.registro());
             trilha.registrar(new EventoDeAuditoria(usuario.id(), ACAO_SUCESSO, TIPO_DA_ENTIDADE, usuario.id(), ip,
                     null));
         });
-        return new LoginResult(access, VALIDADE_DO_ACCESS, refresh, VALIDADE_DO_REFRESH);
-    }
-
-    private String novoRefresh() {
-        byte[] bytes = new byte[BYTES_DO_REFRESH];
-        aleatorio.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    private static byte[] sha256(String texto) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(texto.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        return nova.resultado();
     }
 }

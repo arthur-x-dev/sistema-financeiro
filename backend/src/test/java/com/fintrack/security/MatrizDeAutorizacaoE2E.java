@@ -50,7 +50,11 @@ class MatrizDeAutorizacaoE2E {
                     requisicao = requisicao.contentType("application/json").body("{}");
                 }
                 int status = requisicao.request(linha.metodo(), linha.caminho()).statusCode();
-                if (deProduto) {
+                if (linha.caminho().equals("/api/v1/auth/refresh")) {
+                    // M-0008: a credencial é o cookie; sem ele é 401 da própria rota. Que o bearer não é exigido está
+                    // provado no RefreshE2E e no RefreshWebTest.
+                    assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isEqualTo(401);
+                } else if (deProduto) {
                     // M-0006: rota pública de produto com corpo vazio de propósito: chega à validação (400), nunca ao
                     // 401/403 da segurança. O sucesso dela é provado em CadastroE2E.
                     assertThat(status).as("%s %s", linha.metodo(), linha.caminho()).isEqualTo(400);

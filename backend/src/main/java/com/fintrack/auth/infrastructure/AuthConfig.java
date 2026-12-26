@@ -1,12 +1,15 @@
 package com.fintrack.auth.infrastructure;
 
 import com.fintrack.auth.application.LoginService;
+import com.fintrack.auth.application.RefreshService;
 import com.fintrack.auth.application.port.in.Login;
+import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,6 +50,12 @@ class AuthConfig {
             return new LoginService(credenciais, tokens, emissor, trilha, clock, new TransactionTemplate(transacoes),
                     limite, bloqueio);
         }
+
+        @Bean
+        Refresh refresh(FindActiveUser usuarios, RefreshTokenStore tokens, AccessTokenIssuer emissor,
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
+            return new RefreshService(usuarios, tokens, emissor, trilha, clock, new TransactionTemplate(transacoes));
+        }
     }
 
     /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
@@ -56,6 +65,13 @@ class AuthConfig {
 
         @Bean
         Login login() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        Refresh refresh() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

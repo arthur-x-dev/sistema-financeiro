@@ -74,4 +74,24 @@ class LoginComPapelRestritoIT {
         assertThat(comoDono("select has_table_privilege('fintrack_app', 'refresh_tokens', 'TRUNCATE')"))
                 .isEqualTo("f");
     }
+
+    @Test
+    void deve_rotacionar_e_revogar_pelo_papel_restrito_quando_a_aplicacao_e_fintrack_app() throws SQLException {
+        // prova: M-0008 com o papel da aplicação (UPDATE, trava e trilha) · mata: trava que exige privilégio de dono
+        String email = Cadastros.emailUnico();
+        postar(Cadastros.ROTA, Cadastros.corpo(email)).then().statusCode(201);
+        Response login = postar("/api/v1/auth/login", Map.of("email", email, "password", Cadastros.SENHA));
+        String cookie = login.header("Set-Cookie").split(";")[0];
+
+        Response renovado = RestAssured.given().baseUri("http://localhost").port(porta).header("Cookie", cookie)
+                .post("/api/v1/auth/refresh");
+        Response reuso = RestAssured.given().baseUri("http://localhost").port(porta).header("Cookie", cookie)
+                .post("/api/v1/auth/refresh");
+
+        assertThat(renovado.statusCode()).as(renovado.asString()).isEqualTo(200);
+        assertThat(reuso.statusCode()).as(reuso.asString()).isEqualTo(401);
+        assertThat(reuso.asString()).contains("urn:fintrack:problem:token-reused");
+        assertThat(comoDono("select count(*) from refresh_tokens t join users u on u.id = t.user_id where u.email = '"
+                + email + "' and t.revoked_at is null")).isEqualTo("0");
+    }
 }

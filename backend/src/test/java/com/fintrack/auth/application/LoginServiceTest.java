@@ -10,6 +10,7 @@ import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.Cota;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.NovoRefreshToken;
+import com.fintrack.auth.application.port.out.RefreshGravado;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.auth.application.port.out.Reserva;
 import com.fintrack.shared.audit.EventoDeAuditoria;
@@ -66,9 +67,27 @@ class LoginServiceTest {
         }
     };
 
-    private final RefreshTokenStore tokens = novo -> {
-        gravados.add(novo);
-        gravadoNaTransacao.add(emTransacao);
+    private final RefreshTokenStore tokens = new RefreshTokenStore() {
+        @Override
+        public void inserir(NovoRefreshToken novo) {
+            gravados.add(novo);
+            gravadoNaTransacao.add(emTransacao);
+        }
+
+        @Override
+        public Optional<RefreshGravado> travarFamilia(byte[] hash) {
+            throw new AssertionError("o login não lê token");
+        }
+
+        @Override
+        public void rotacionar(UUID usado, NovoRefreshToken sucessor) {
+            throw new AssertionError("o login não rotaciona");
+        }
+
+        @Override
+        public int revogarFamilia(UUID familia, Instant quando) {
+            throw new AssertionError("o login não revoga");
+        }
     };
 
     private final AccessTokenIssuer emissor = (sub, roles, jti, emitido, expira) -> {

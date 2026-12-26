@@ -4,6 +4,7 @@ import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
 import com.fintrack.users.application.VerifyCredentialsService;
+import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.RegisterUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import com.fintrack.users.application.port.out.PasswordHasher;
@@ -44,6 +45,11 @@ class UsersConfig {
         @Bean
         VerifyCredentials verifyCredentials(UserStore usuarios, PasswordHasher hasher) {
             return new VerifyCredentialsService(usuarios, hasher);
+        }
+
+        @Bean
+        FindActiveUser findActiveUser(UserStore usuarios) {
+            return usuarios::buscarAtivo;
         }
 
         @Bean

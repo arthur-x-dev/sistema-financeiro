@@ -14,9 +14,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,8 +30,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 public class LoginController {
 
-    static final String COOKIE = "fintrack_rt";
-    private static final String CAMINHO_DO_COOKIE = "/api/v1/auth";
     private static final String PROBLEMA = "application/problem+json";
 
     private final Login login;
@@ -65,21 +61,12 @@ public class LoginController {
     ResponseEntity<LoginResponse> entrar(@Valid @RequestBody LoginRequest pedido, HttpServletRequest http) {
         LoginResult sessao = login.login(new LoginCommand(pedido.email(), pedido.password(), http.getRemoteAddr()))
                 .orElseThrow(NaoAutenticadoException::new);
-        ResponseCookie cookie = ResponseCookie.from(COOKIE, sessao.refreshToken())
-                .path(CAMINHO_DO_COOKIE)
-                .maxAge(sessao.refreshTokenTtl())
-                .secure(true)
-                .httpOnly(true)
-                .sameSite("Strict")
-                .build();
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(new LoginResponse(sessao.accessToken(), "Bearer", sessao.accessTokenTtl().toSeconds()));
+        return RespostaDeSessao.de(sessao);
     }
 
     private static final String EXEMPLO_PEDIDO = """
             {"email": "ana@exemplo.com", "password": "exemplo-senha-longa-123"}""";
 
-    private static final String EXEMPLO_SUCESSO = """
+    static final String EXEMPLO_SUCESSO = """
             {"accessToken": "exemplo-access-token", "tokenType": "Bearer", "expiresIn": 900}""";
 }

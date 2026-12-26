@@ -35,7 +35,7 @@ class LoginNoPerfilOpenApiIT {
                     HttpResponse.BodyHandlers.ofString());
 
             assertThat(r.statusCode()).isEqualTo(200);
-            assertThat(r.body()).contains("/api/v1/auth/login");
+            assertThat(r.body()).contains("/api/v1/auth/login", "/api/v1/auth/refresh");
         }
     }
 }

@@ -12,8 +12,8 @@ acompanha a sua fonte **no mesmo commit**: mudou a rota, muda o `api.yml`; mudou
 | `api.yml` | controllers (OpenAPI gerado pelo springdoc, sem o campo `servers`) | `task api:export` | `OpenApiSnapshotIT` (`task test:it`, `task api:check`) |
 | `schema.yml` | `backend/src/main/resources/db/migration/V*.sql` | à mão, no mesmo commit da migration | `artifact-reminder.py` (avisa, não bloqueia) |
 
-Desde a M-0006 o `api.yml` tem rota de produto (`POST /api/v1/auth/register` e, desde a M-0007,
-`POST /api/v1/auth/login`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
+Desde a M-0006 o `api.yml` tem rota de produto (`POST /api/v1/auth/register`; desde a M-0007,
+`POST /api/v1/auth/login`; e, desde a M-0008, `POST /api/v1/auth/refresh`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
 descreve até a V4 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents` e `refresh_tokens`).
 
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de

@@ -62,6 +62,11 @@ class VerifyCredentialsServiceTest {
         }
 
         @Override
+        public Optional<VerifiedUser> buscarAtivo(UUID id) {
+            throw new AssertionError("o login não busca por id");
+        }
+
+        @Override
         public void travarCadastro() {
             throw new AssertionError("o login não cadastra");
         }
