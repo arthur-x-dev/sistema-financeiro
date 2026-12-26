@@ -2,8 +2,9 @@
 id: M-0008
 titulo: Renovar a sessão com rotação do refresh e revogar a família quando um token usado volta (POST /api/v1/auth/refresh)
 origem: docs/fases/fase-1.md, seção «M-0008»; D7 aprovada em 2026-12-20; ADR-0001 (seções 2, 3 e 4); ADR-0002 (4.2, 4.3 B9, M4, E2E 2 do pedido); ADR-0004 (nota da M-0008)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 94decf5
+ultimo_commit: 869e358
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -185,13 +186,62 @@ ficam na recomendação; ele não as examinou uma a uma.
 
 ## Pronto quando
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
-- [ ] `task mutation` com 70% ou mais
-- [ ] `task lint`, `task api:check`, `task db:check` (nenhuma migration) e `task secrets` verdes
-- [ ] `docs/artifacts/api.yml` com a rota (200 e os dois 401) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
-- [ ] E2E 2: cadastro, login, refresh, reuso do token antigo dá 401 `token-reused` e o mais novo passa a dar 401
-- [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [x] `task mutation` com 70% ou mais
+- [x] `task lint`, `task api:check`, `task db:check` (nenhuma migration) e `task secrets` verdes
+- [x] `docs/artifacts/api.yml` com a rota (200 e os dois 401) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [x] E2E 2: cadastro, login, refresh, reuso do token antigo dá 401 `token-reused` e o mais novo passa a dar 401
+- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME** (2026-12-25, implementação ainda não commitada, sobre `94decf5`). O diff faz o «O quê», e só ele.
+
+- `task confrontar -- M-0008`: CONFORME (mecânico), 24 arquivos no escopo; `api.yml` e `docs/artifacts/README.md` mudaram.
+- `git diff 94decf5 -- backend/src/test tests`: vazio.
+- Suíte, rodada num clone do estado final: `task cover` verde (242 `*IT`/`*E2E`, gates do JaCoCo cumpridos); `task lint`,
+  `task api:check` e `task db:check` verdes; `task mutation` 79% (145 de 183).
+- `RefreshConcorrenteIT` repetido 8 vezes, com sementes diferentes: 8 verdes (mais a do `cover`).
+- `api.yml` comparado por estrutura com o de `94decf5`: só entrou o caminho do refresh; o resto é igual (o `LoginRequest`
+  mudou de posição no texto).
+
+**Mutantes** (em clones no scratchpad, um de cada vez; `sha256sum` igual antes e depois em todos; o repositório não foi mutado):
+
+- Unidade, 16 de 16 mortos: exceção lançada dentro da transação; validade conferida antes do uso; `revogadoEm` ignorado;
+  fronteira da validade; auditoria sem olhar o retorno; ator na linha do reuso; sem teto de 30 dias; `Max-Age` fixo; teto
+  contado de agora; token no `toString`; cookie vazio aceito; IP do `X-Forwarded-For`; `permitAll` sem método;
+  `token-reused` virando `unauthenticated`; cookie sem `Secure`; login com família antiga.
+- Integração, 8 de 9 mortos: sem `FOR UPDATE` (os 3 casos de corrida); trava só na linha apresentada (o caso do sucessor em
+  voo); estado lido antes da trava; revogar linha já revogada; rotação sem `revoked_at`; busca do usuário sem `status`; sem
+  `deleted_at`; sem o segundo exemplo de 401.
+- Sobrevivente, equivalente: `FOR UPDATE` também na consulta do estado. A trava continua sendo tomada antes, então o
+  comportamento não muda.
+
+**Pontos conferidos:**
+
+- Trava em READ COMMITTED com o token apresentado sendo a raiz: quem espera recebe a versão nova da linha, que continua
+  com `parent_id` nulo, e o estado sai de um comando posterior. É o primeiro caso do `RefreshConcorrenteIT`.
+- Deadlock: não achei caminho. Só a raiz é travada com `FOR UPDATE`; a FK do sucessor pede `KEY SHARE` no pai, na mesma
+  transação; o login só insere famílias novas. `findActive` e a trilha usam a conexão da própria transação.
+- Login depois da extração de `SessaoEmitida` e `RespostaDeSessao`: mesmos 14 dias, 15 minutos, atributos do cookie e
+  ordem das gravações.
+- Cookie malformado, repetido ou enorme, por socket cru (sonda temporária, fora do repositório): nunca 500 nem 200. 401,
+  ou 400 do próprio conector para byte de controle e cabeçalho acima do limite.
+- Log: nenhum `toString` novo leva token; o 401 não é logado.
+
+**Observações, sem pedir mudança nesta ficha:**
+
+- **Para a M-0009, a M-0011 e a M-0015:** quem revogar famílias (logout, reset de senha, exclusão) precisa travar a linha
+  raiz de cada uma antes do `UPDATE`. Um `UPDATE` sozinho deixa vivo o sucessor de uma rotação em voo (o mutante da trava
+  mostrou isso).
+- A linha do reuso vai na mesma transação da revogação, como o «Como» pede: se a trilha falhar, a revogação desfaz junto.
+- `Accept: text/html` rotaciona e responde 406. O `Set-Cookie` vai junto, então o navegador não perde a sessão.
+- O `task secrets` só varre o histórico do git: repetir depois do commit.
+- `task scan` e `task smoke` não rodaram (nada de dependência, compose ou smoke mudou; não estão no «Pronto quando»).
+- Commits: nenhum da implementação ainda.
+
+### Fechamento
+
+- Commits: `94decf5` (expectativa), `869e358` (implementação).
