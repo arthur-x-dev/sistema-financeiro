@@ -14,6 +14,7 @@ import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.AuthenticatedUser;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.users.application.port.in.FindProfile;
+import com.fintrack.users.application.port.in.UpdateProfile;
 import com.fintrack.users.application.port.in.UserProfile;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
@@ -45,7 +46,7 @@ class MeWebTest {
     private static final UUID ANA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
     private static final UUID BIA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-000000000002");
     private static final UserProfile PERFIL = new UserProfile(ANA, "test-ana@exemplo.com", "Teste Ana",
-            List.of("USER"), "pt-BR", "America/Sao_Paulo");
+            List.of("USER"), "pt-BR", "America/Sao_Paulo", 7);
 
     @Autowired
     MockMvc mvc;
@@ -56,9 +57,23 @@ class MeWebTest {
     @MockitoBean
     FindProfile perfis;
 
+    @MockitoBean
+    UpdateProfile edicao;
+
     private void anaEntrou() {
         when(autenticar.authenticate(BOM)).thenReturn(Optional.of(new AuthenticatedUser(ANA, List.of("USER"),
                 UUID.randomUUID(), Instant.parse("2026-01-15T12:15:00Z"))));
+    }
+
+    @Test
+    void deve_mandar_a_versao_como_ETag_forte_no_get() throws Exception {
+        // prova: o cliente tem o que pôr no If-Match (M-0012) · mata: sem ETag; ETag fraca; versão no corpo
+        anaEntrou();
+        when(perfis.find(any())).thenReturn(Optional.of(PERFIL));
+
+        mvc.perform(get(ROTA).header("Authorization", "Bearer " + BOM))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"7\""));
     }
 
     @Test

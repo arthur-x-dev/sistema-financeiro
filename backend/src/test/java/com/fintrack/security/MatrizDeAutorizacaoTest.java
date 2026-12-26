@@ -92,6 +92,9 @@ class MatrizDeAutorizacaoTest {
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/users/me", Nivel.USER));
         // prova (M-0009): o logout exige token · mata: a rota no permitAll
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("POST", "/api/v1/auth/logout", Nivel.USER));
+        // prova (M-0012): editar o perfil e trocar a senha exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("PATCH", "/api/v1/users/me", Nivel.USER),
+                new Linha("PUT", "/api/v1/users/me/password", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

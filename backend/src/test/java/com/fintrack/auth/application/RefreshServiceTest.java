@@ -79,7 +79,7 @@ class RefreshServiceTest {
     private final List<Boolean> auditadoNaTransacao = new ArrayList<>();
 
     private Optional<RefreshGravado> gravado = Optional.empty();
-    private Optional<VerifiedUser> usuario = Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), 0));
+    private Optional<VerifiedUser> usuario = Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), "test-carimbo"));
     private int linhasVivas = 1;
 
     private final RefreshTokenStore tokens = new RefreshTokenStore() {

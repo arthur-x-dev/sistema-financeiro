@@ -66,6 +66,11 @@ class ResetPasswordServiceTest {
         }
 
         @Override
+        public int invalidar(UUID usuario, Instant quando) {
+            throw new AssertionError("a redefinição não invalida por usuário");
+        }
+
+        @Override
         public int apagarVencidos(Instant ate, int maximo) {
             throw new AssertionError("a redefinição não expurga");
         }

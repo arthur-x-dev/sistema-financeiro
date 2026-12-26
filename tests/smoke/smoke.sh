@@ -3,7 +3,7 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: bearer recusado no compose ou /users/me aberto; logout que não revoga (Redis ou V6 fora do ar no compose); serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
 #       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
@@ -135,6 +135,31 @@ codigo="$(printf 'header = "Authorization: Bearer %s"\n' "$access" | curl -s -o 
 [ "$codigo" = "401" ] && ok "/users/me depois do logout: 401" || falha "/users/me depois do logout: $codigo (esperado 401)"
 codigo="$(printf 'header = "Cookie: fintrack_rt=%s"\n' "$refresh" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST --config - "$base/refresh" 2>/dev/null)"
 [ "$codigo" = "401" ] && ok "refresh depois do logout: 401" || falha "refresh depois do logout: $codigo (esperado 401)"
+
+# 7d. M-0012: editar o perfil com a ETag do GET (a velha é 409) e trocar a senha, num usuário próprio do passo 7: a sessão
+#     antiga cai, a nova vem na resposta. Nada de token impresso; os dois vão por --config na entrada padrão.
+codigo="$(printf '%s' "$pedido" | curl -s -D "$trabalho/sessao" -o "$trabalho/eu" -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/login" 2>/dev/null)"
+access="$(json "d['accessToken']" < "$trabalho/eu")"
+refresh="$(sed -n 's/^[Ss]et-[Cc]ookie: fintrack_rt=\([^;]*\).*/\1/p' "$trabalho/sessao" | head -n 1)"
+printf 'header = "Authorization: Bearer %s"\n' "$access" | curl -s -D "$trabalho/sessao" -o /dev/null --max-time 10 --config - "$eu" 2>/dev/null
+etag="$(sed -n 's/^[Ee][Tt]ag: "\([0-9]*\)".*/\1/p' "$trabalho/sessao" | head -n 1)"
+[ -n "$etag" ] && ok "/users/me: ETag" || falha "/users/me: sem ETag"
+for esperado in 200 409; do
+  codigo="$(printf 'header = "Authorization: Bearer %s"\nheader = "If-Match: \\"%s\\""\n' "$access" "$etag" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X PATCH -H 'Content-Type: application/json' --data-binary '{"displayName":"Smoke Editado"}' --config - "$eu" 2>/dev/null)"
+  [ "$codigo" = "$esperado" ] && ok "editar o perfil: $codigo" || falha "editar o perfil: $codigo (esperado $esperado)"
+done
+trocada="test-senha-trocada-do-smoke-${RANDOM}${RANDOM}"
+corpo_da_troca="$(printf '{"currentPassword":"%s","newPassword":"%s"}' "$senha" "$trocada")"
+printf '%s' "$corpo_da_troca" > "$trabalho/troca"
+codigo="$(printf 'header = "Authorization: Bearer %s"\n' "$access" | curl -s -D "$trabalho/sessao" -o /dev/null -w '%{http_code}' --max-time 10 -X PUT -H 'Content-Type: application/json' --data-binary "@$trabalho/troca" --config - "$eu/password" 2>/dev/null)"
+[ "$codigo" = "200" ] && ok "trocar a senha: 200" || falha "trocar a senha: $codigo (esperado 200)"
+novo="$(sed -n 's/^[Ss]et-[Cc]ookie: fintrack_rt=\([^;]*\).*/\1/p' "$trabalho/sessao" | head -n 1)"
+for par in "$refresh:401" "$novo:200"; do
+  codigo="$(printf 'header = "Cookie: fintrack_rt=%s"\n' "${par%:*}" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST --config - "$base/refresh" 2>/dev/null)"
+  [ "$codigo" = "${par##*:}" ] && ok "refresh depois da troca: $codigo" || falha "refresh depois da troca: $codigo (esperado ${par##*:})"
+done
+senha="$trocada"
+rm -f "$trabalho/troca"
 rm -f "$trabalho/sessao"
 rm -f "$trabalho/eu"
 rm -f "$trabalho/corpo" "$trabalho/cabecalhos"

@@ -36,7 +36,8 @@ class LoginNoPerfilOpenApiIT {
 
             assertThat(r.statusCode()).isEqualTo(200);
             assertThat(r.body()).contains("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/password/forgot",
-                    "/api/v1/auth/password/reset", "/api/v1/users/me", "/api/v1/auth/logout");
+                    "/api/v1/auth/password/reset", "/api/v1/users/me", "/api/v1/auth/logout",
+                    "/api/v1/users/me/password");
         }
     }
 }

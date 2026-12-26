@@ -9,6 +9,7 @@ import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.ProblemaHttp;
 import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,9 +73,6 @@ class MatrizDeAutorizacaoE2E {
     void deve_exigir_token_e_aceitar_o_de_usuario_em_toda_rota_nao_publica_da_matriz(ApiClient api) {
         // prova: item (b) da 4.2 linha a linha · mata: rota USER no permitAll; rota USER que recusa o token de USER
         ApiClient semContrato = ApiClient.semContrato(api.porta());
-        String email = Cadastros.emailUnico();
-        assertThat(semContrato.requisicao().contentType("application/json")
-                .body(Cadastros.json(Cadastros.corpo(email))).post(Cadastros.ROTA).statusCode()).isEqualTo(201);
         List<Linha> protegidas = MatrizDeAutorizacao.LINHAS.stream().filter(l -> l.nivel() != Nivel.PUBLICO).toList();
         assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
 
@@ -82,16 +80,40 @@ class MatrizDeAutorizacaoE2E {
             Response sem = semContrato.requisicao().request(linha.metodo(), linha.caminho());
             ProblemaHttp.exige(sem, 401, "unauthenticated", linha.caminho());
             if (linha.nivel() == Nivel.USER) {
-                // um token por linha: a partir da M-0009 há rota que o revoga (o logout)
-                String token = semContrato.requisicao().contentType("application/json")
-                        .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA)))
-                        .post("/api/v1/auth/login").jsonPath().getString("accessToken");
-                Response com = semContrato.requisicao().header("Authorization", "Bearer " + token)
-                        .request(linha.metodo(), linha.caminho());
-                assertThat(com.statusCode()).as("%s %s com token de USER", linha.metodo(), linha.caminho())
-                        .isIn(200, 204);
+                // um usuário e um token por linha: há rota que revoga o token (logout) e rota que troca a senha
+                String token = tokenDeUsuarioNovo(semContrato);
+                Response com = fixture(semContrato, linha, token).request(linha.metodo(), linha.caminho());
+                assertThat(com.statusCode()).as("%s %s com token de USER: %s", linha.metodo(), linha.caminho(),
+                        com.asString()).isIn(200, 204);
             }
         }
+    }
+
+    private static String tokenDeUsuarioNovo(ApiClient api) {
+        String email = Cadastros.emailUnico();
+        assertThat(api.requisicao().contentType("application/json")
+                .body(Cadastros.json(Cadastros.corpo(email))).post(Cadastros.ROTA).statusCode()).isEqualTo(201);
+        return api.requisicao().contentType("application/json")
+                .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA)))
+                .post("/api/v1/auth/login").jsonPath().getString("accessToken");
+    }
+
+    /** O pedido válido mínimo de cada rota que precisa de corpo ou cabeçalho (M-0012). */
+    private static RequestSpecification fixture(ApiClient api, Linha linha, String token) {
+        RequestSpecification pedido = api.requisicao().header("Authorization", "Bearer " + token);
+        String rota = linha.metodo() + " " + linha.caminho();
+        if (rota.equals("PATCH /api/v1/users/me")) {
+            String etag = api.requisicao().header("Authorization", "Bearer " + token).get(linha.caminho())
+                    .header("ETag");
+            assertThat(etag).as("ETag do GET").isNotBlank();
+            return pedido.header("If-Match", etag).contentType("application/json")
+                    .body(Cadastros.json(Map.of("displayName", "Teste Matriz")));
+        }
+        if (rota.equals("PUT /api/v1/users/me/password")) {
+            return pedido.contentType("application/json").body(Cadastros.json(Map.of("currentPassword",
+                    Cadastros.SENHA, "newPassword", "test-senha-nova-da-matriz-123")));
+        }
+        return pedido;
     }
 
     @Test

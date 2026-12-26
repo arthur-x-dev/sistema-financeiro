@@ -71,6 +71,11 @@ class ForgotPasswordServiceTest {
 
     private final PasswordResetTokenStore tokens = new PasswordResetTokenStore() {
         @Override
+        public int invalidar(UUID usuario, Instant quando) {
+            throw new AssertionError("o pedido não invalida por usuário");
+        }
+
+        @Override
         public int apagarVencidos(Instant ate, int maximo) {
             throw new AssertionError("o pedido de redefinição não expurga");
         }

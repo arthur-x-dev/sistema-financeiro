@@ -427,7 +427,7 @@ Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrad
 | POST | `/api/v1/auth/password/forgot` «público», sempre 202 | auth | 1 |
 | POST | `/api/v1/auth/password/reset` «público» | auth | 1 |
 | GET, PATCH | `/api/v1/users/me` | users | 1 |
-| PUT | `/api/v1/users/me/password` | users | 1 |
+| PUT | `/api/v1/users/me/password` | auth (era users; ver nota de 2026-12-26) | 1 |
 | GET, POST | `/api/v1/users/me/consents`; DELETE `/api/v1/users/me/consents/{purpose}` | users | 1 |
 | POST | `/api/v1/users/me/data-exports` (202); GET `/api/v1/users/me/data-exports/{id}` | users | 1 |
 | DELETE | `/api/v1/users/me` (202, exclusão LGPD) | users | 1 |
@@ -463,6 +463,13 @@ Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrad
 
 Cookie do refresh: `fintrack_rt`, `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`. Access token no corpo
 da resposta de `login`/`refresh`, nunca em cookie legível nem em storage do browser.
+
+**Nota de 2026-12-26 (Arthur; origem: [M-0012](../mudancas/M-0012-perfil-e-troca-de-senha.md), decisão 2).** A rota
+`PUT /api/v1/users/me/password` mantém o endereço, mas o controller e o caso de uso moram em `auth`: a troca encerra
+sessões e links de redefinição, emite sessão nova com o cookie `fintrack_rt` e usa o bloqueio de tentativas, tudo de
+`auth`. Em `users`, o controller teria de conhecer token e cookie, duplicando código, e `users` depender de `auth`
+fecharia um ciclo (R4/R5), já que `auth` depende de `users`. O dado (a senha) continua de `users`, alterado só pela
+porta de entrada dele. Alternativa recusada: controller em `users` com porta implementada por `auth`.
 
 ### 5. Integração bancária
 

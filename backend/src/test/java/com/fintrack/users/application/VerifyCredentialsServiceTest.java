@@ -76,9 +76,25 @@ class VerifyCredentialsServiceTest {
         private boolean inalterado = true;
 
         @Override
-        public boolean travarSeInalterado(UUID id, long versao) {
-            travas.add(id + " v" + versao);
+        public boolean travarSeInalterado(UUID id, String carimbo) {
+            travas.add(id + " " + carimbo);
             return inalterado;
+        }
+
+        @Override
+        public Optional<com.fintrack.users.application.port.in.UserProfile> atualizarPerfil(UUID id, long versao,
+                String displayName, String locale, String timezone, Instant quando) {
+            throw new AssertionError("o login não edita perfil");
+        }
+
+        @Override
+        public Optional<CredencialArmazenada> buscarCredencial(UUID id) {
+            throw new AssertionError("o login não busca credencial por id");
+        }
+
+        @Override
+        public boolean trocarSenhaSeInalterada(UUID id, String carimbo, String passwordHash, Instant quando) {
+            throw new AssertionError("o login não troca senha");
         }
 
         @Override
@@ -118,7 +134,7 @@ class VerifyCredentialsServiceTest {
 
     private String cadastrado(String status) {
         String hash = hasher.hash(SENHA);
-        usuarios.porEmail.put(EMAIL, new CredencialArmazenada(ID, hash, status, List.of("USER", "ADMIN"), 3));
+        usuarios.porEmail.put(EMAIL, new CredencialArmazenada(ID, hash, status, List.of("USER", "ADMIN"), "test-carimbo-3"));
         return hash;
     }
 
@@ -158,7 +174,7 @@ class VerifyCredentialsServiceTest {
     @Test
     void deve_omitir_o_hash_no_toString_da_credencial_lida_do_banco() {
         // prova: o hash não vai a log por engano · mata: o toString padrão do record
-        CredencialArmazenada credencial = new CredencialArmazenada(ID, "test-hash-armazenado", "ACTIVE", List.of("USER"), 0);
+        CredencialArmazenada credencial = new CredencialArmazenada(ID, "test-hash-armazenado", "ACTIVE", List.of("USER"), "test-carimbo-0");
 
         assertThat(credencial.toString()).startsWith("CredencialArmazenada").contains(ID.toString())
                 .doesNotContain("test-hash-armazenado");
@@ -175,16 +191,16 @@ class VerifyCredentialsServiceTest {
     }
 
     @Test
-    void deve_levar_a_versao_da_credencial_e_conferir_no_banco_que_ela_nao_mudou() {
+    void deve_levar_o_carimbo_da_credencial_e_conferir_no_banco_que_ela_nao_mudou() {
         // prova: M-0011, quem abre a sessão confirma que a senha conferida ainda é a atual · mata: stillValid fixo em
-        // true; versão não levada (ou fixa) até o banco
+        // true; carimbo não levado (ou fixo) até o banco
         cadastrado("ACTIVE");
         VerifiedUser usuario = servico.verify(EMAIL, SENHA).orElseThrow();
 
-        assertThat(usuario.version()).isEqualTo(3);
+        assertThat(usuario.carimbo()).isEqualTo("test-carimbo-3");
         assertThat(servico.stillValid(usuario)).isTrue();
         usuarios.inalterado = false;
         assertThat(servico.stillValid(usuario)).isFalse();
-        assertThat(usuarios.travas).containsExactly(ID + " v3", ID + " v3");
+        assertThat(usuarios.travas).containsExactly(ID + " test-carimbo-3", ID + " test-carimbo-3");
     }
 }

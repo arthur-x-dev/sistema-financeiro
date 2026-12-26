@@ -427,4 +427,26 @@ class OpenApiCompletudeIT {
                 .get("application/problem+json")))).extracting(e -> String.valueOf(mapa(e).get("type")))
                         .containsExactly("urn:fintrack:problem:provider-unavailable");
     }
+
+    @Test
+    void deve_documentar_a_edicao_condicional_e_a_troca_de_senha() throws Exception {
+        // prova (M-0012): o front gera o cliente disto · mata: sem 409, sem 429, sem If-Match, sem ETag, sem bearer
+        Map<String, Object> doc = documento();
+        Map<String, Object> eu = mapa(mapa(doc.get("paths")).get("/api/v1/users/me"));
+        Map<String, Object> editar = mapa(eu.get("patch"));
+        Map<String, Object> senha = mapa(mapa(mapa(doc.get("paths")).get("/api/v1/users/me/password")).get("put"));
+
+        assertThat(mapa(editar.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "409");
+        assertThat(mapa(senha.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "429");
+        assertThat(lista(editar.get("parameters")).stream().map(OpenApiCompletudeIT::mapa)
+                .filter(x -> "If-Match".equals(x.get("name")))).singleElement()
+                .satisfies(x -> assertThat(x.get("required")).isEqualTo(true));
+        for (Map<String, Object> ok : List.of(mapa(mapa(mapa(eu.get("get")).get("responses")).get("200")),
+                mapa(mapa(editar.get("responses")).get("200")))) {
+            assertThat(mapa(ok.get("headers")).keySet()).contains("ETag");
+        }
+        assertThat(mapa(mapa(mapa(senha.get("responses")).get("429")).get("headers")).keySet()).contains("Retry-After");
+        assertThat(editar.get("security")).isNotNull();
+        assertThat(senha.get("security")).isNotNull();
+    }
 }

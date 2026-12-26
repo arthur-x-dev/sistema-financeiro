@@ -68,6 +68,22 @@ class CorsPorAmbienteWebTest {
     }
 
     @Test
+    @WithMockUser
+    void deve_permitir_o_If_Match_e_expor_a_ETag_quando_a_origem_esta_na_lista() throws Exception {
+        // prova (M-0012): o lock otimista funciona entre origens · mata: If-Match fora dos cabeçalhos aceitos; ETag não
+        // exposta
+        mvc.perform(options(ROTA).header("Origin", "https://a.exemplo.test")
+                .header("Access-Control-Request-Method", "PATCH")
+                .header("Access-Control-Request-Headers", "authorization,content-type,if-match"))
+                .andExpect(header().string("Access-Control-Allow-Headers",
+                        org.hamcrest.Matchers.containsStringIgnoringCase("if-match")));
+
+        MvcResult r = mvc.perform(get("/api/v1/exemplo/ok").header("Origin", "https://a.exemplo.test")).andReturn();
+
+        assertThat(r.getResponse().getHeader("Access-Control-Expose-Headers")).containsIgnoringCase("ETag");
+    }
+
+    @Test
     void deve_negar_o_preflight_quando_a_origem_nao_esta_na_lista() throws Exception {
         for (String origem : new String[] {
             "https://evil.example", "http://localhost:5173", "null",
