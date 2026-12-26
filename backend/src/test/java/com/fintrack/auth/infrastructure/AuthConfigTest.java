@@ -6,6 +6,8 @@ import static org.mockito.Mockito.mock;
 
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginCommand;
+import com.fintrack.auth.application.port.in.Refresh;
+import com.fintrack.auth.application.port.in.RefreshCommand;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
@@ -14,6 +16,7 @@ import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.testsupport.ChaveJwtDeTeste;
 import com.fintrack.testsupport.JwtForge;
 import com.fintrack.testsupport.TestClock;
+import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.security.KeyPair;
 import java.time.Instant;
@@ -74,6 +77,19 @@ class AuthConfigTest {
 
         assertThat(tokens).isNotNull();
         assertThat(login).isNotNull();
+    }
+
+    @Test
+    void deve_entregar_o_refresh_que_funciona_com_banco_e_o_que_so_lanca_no_contrato() {
+        // prova: M-0008, as duas fábricas · mata: fábrica nula; stub do openapi que devolve sessão
+        Refresh real = new AuthConfig.ComBanco().refresh(mock(FindActiveUser.class), mock(RefreshTokenStore.class),
+                mock(AccessTokenIssuer.class), mock(TrilhaDeAuditoria.class), new TestClock(),
+                mock(PlatformTransactionManager.class));
+        Refresh semBanco = new AuthConfig.SemBanco().refresh();
+
+        assertThat(real).isNotNull();
+        assertThatThrownBy(() -> semBanco.refresh(new RefreshCommand("test-refresh", "203.0.113.7")))
+                .isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test

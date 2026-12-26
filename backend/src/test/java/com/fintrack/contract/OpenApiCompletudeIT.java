@@ -40,7 +40,8 @@ class OpenApiCompletudeIT {
     private static final String CADASTRO = "/api/v1/auth/register";
     private static final String LOGIN = "/api/v1/auth/login";
     /** Públicas cuja própria lógica responde 401 (ADR-0004 seção 4: «os erros da lógica dela»). */
-    private static final Set<String> PUBLICAS_COM_401 = Set.of("post " + LOGIN);
+    private static final String REFRESH = "/api/v1/auth/refresh";
+    private static final Set<String> PUBLICAS_COM_401 = Set.of("post " + LOGIN, "post " + REFRESH);
 
     @Value("${local.server.port}")
     int porta;
@@ -319,5 +320,28 @@ class OpenApiCompletudeIT {
             Map<String, Object> cabecalho = mapa(mapa(resposta.get("headers")).get("Retry-After"));
             assertThat(mapa(cabecalho.get("schema")).get("type")).as("%s Retry-After", op).isEqualTo("integer");
         }
+    }
+
+    @Test
+    void deve_documentar_o_refresh_sem_corpo_nem_parametro_com_200_e_os_dois_401_quando_e_a_m_0008() throws Exception {
+        // prova: o cliente sabe distinguir o reuso; o cookie vai sozinho pelo navegador · mata: cookie documentado como
+        // parâmetro obrigatório; 401 sem o token-reused; corpo no pedido
+        Map<String, Object> doc = documento();
+        Operacao refresh = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals(REFRESH) && o.metodo().equals("post")).findFirst()
+                .orElseThrow(() -> new AssertionError("POST " + REFRESH + " não está no contrato"));
+
+        assertThat(refresh.respostas().keySet()).containsExactlyInAnyOrder("200", "401");
+        assertThat(refresh.corpo()).doesNotContainKey("requestBody").doesNotContainKey("parameters");
+        Map<String, Object> midia = mapa(mapa(mapa(refresh.respostas().get("200")).get("content"))
+                .get("application/json"));
+        assertThat(mapa(resolver(doc, midia.get("schema")).get("properties")).keySet())
+                .containsExactlyInAnyOrder("accessToken", "tokenType", "expiresIn");
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
+                assertThat(String.valueOf(mapa(e).get("accessToken"))).startsWith("exemplo"));
+        Map<String, Object> recusa = mapa(mapa(mapa(refresh.respostas().get("401")).get("content"))
+                .get("application/problem+json"));
+        assertThat(exemplos(recusa)).extracting(e -> String.valueOf(mapa(e).get("type")))
+                .containsExactlyInAnyOrder("urn:fintrack:problem:unauthenticated", "urn:fintrack:problem:token-reused");
     }
 }

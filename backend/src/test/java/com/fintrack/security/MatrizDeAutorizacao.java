@@ -38,7 +38,9 @@ public final class MatrizDeAutorizacao {
             // M-0006: a primeira rota de produto e a primeira PUBLICO de /api/v1 (cadastro, ADR-0001 seção 4)
             new Linha("POST", "/api/v1/auth/register", Nivel.PUBLICO),
             // M-0007: o login (ADR-0001 seção 4)
-            new Linha("POST", "/api/v1/auth/login", Nivel.PUBLICO));
+            new Linha("POST", "/api/v1/auth/login", Nivel.PUBLICO),
+            // M-0008: o refresh; público para o bearer, a credencial é o cookie fintrack_rt
+            new Linha("POST", "/api/v1/auth/refresh", Nivel.PUBLICO));
 
     /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");
