@@ -2,8 +2,9 @@
 id: M-0010
 titulo: Limitar as tentativas de login e cadastro e bloquear o e-mail de forma progressiva (429 com Retry-After)
 origem: docs/fases/fase-1.md, seção «M-0010»; D6 aprovada em 2026-12-20; gate da M-0007 (entra antes da M-0008); ADR-0001 (seções 1 e 2); ADR-0002 (4.2, 4.4, M3, M12); aval geral do Arthur em 2026-12-25 para a opção recomendada nas decisões de gate
-status: expectativa
-expectativa_commit: c48a50d
+status: fechada
+expectativa_commit: 4a22d72
+ultimo_commit: edf580d
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/resources/application.yml
@@ -230,14 +231,14 @@ casos de perfil do `LimiteConfiguracaoTest`.
 
 ## Pronto quando
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
-- [ ] `task mutation` com 70% ou mais
-- [ ] `task lint`, `task api:check`, `task db:check`, `task secrets` e `task scan` verdes
-- [ ] `docs/artifacts/api.yml` com 429 e `Retry-After` no login e no cadastro, no mesmo commit
-- [ ] `task smoke` verde, com «bloqueio: 5x 401 e depois 429» e «fallback_total = 0»
-- [ ] `README.md` com as duas variáveis em «Configuração»
-- [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
+- [x] `task mutation` com 70% ou mais
+- [x] `task lint`, `task api:check`, `task db:check`, `task secrets` e `task scan` verdes
+- [x] `docs/artifacts/api.yml` com 429 e `Retry-After` no login e no cadastro, no mesmo commit
+- [x] `task smoke` verde, com «bloqueio: 5x 401 e depois 429» e «fallback_total = 0»
+- [x] `README.md` com as duas variáveis em «Configuração»
+- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Emenda 1 (2026-12-25, depois do confronto da 1ª rodada)
 
@@ -361,3 +362,50 @@ comparação com o working tree e restaurada antes de repetir.
 ### `artefatos:` e `regras:`
 `docs/artifacts/api.yml` regenerado e igual ao gerado. Regra 2: Bucket4j com Lettuce é o do ADR-0001, seção 1; nenhuma
 mudança de stack. Regra 4: docs em pt-BR; nada commitado nem enviado.
+
+### 2ª rodada (2026-12-25, working tree sobre `4a22d72`): CONFORME
+
+**Veredito: CONFORME** — o item 1 do DIVERGE está corrigido, os casos da Emenda 1 estão verdes e nenhum teste mudou
+depois de `4a22d72`.
+
+**Relatório mecânico** (`task confrontar -- M-0010`): 31 arquivos, todos no escopo → CONFORME (mecânico).
+
+**O que mudou no código desde a 1ª rodada:** só o `BloqueioEmMemoria` (`sha256` `ca5fb340d5a7` → `5ab7aa1c6339`). Ele
+recusa apenas com `falhas >= FALHAS_ATE_BLOQUEAR`, como o script Lua, e lê o relógio dentro da atualização atômica. Os
+demais arquivos mutados na 1ª rodada têm o mesmo `sha256`, e o resto é idêntico ao clone daquela rodada: os mutantes
+deles não foram repetidos. `git diff 4a22d72 -- backend/src/test tests` vazio, sem teste não rastreado.
+
+**Suíte**
+- De quem pediu o confronto, no estado final: `task cover` verde (608 de unidade e 219 IT+E2E, gate do JaCoCo),
+  `task lint` verde e `task mutation` 116 de 146 (79%). `task test:it` e `task test:e2e` não foram repetidos: o `cover`
+  os contém.
+- `BloqueioEmMemoriaTest` rodado 10 vezes aqui: 13 de 13 verdes em todas.
+- Sonda temporária no clone, já removida: 4 tentativas simultâneas por e-mail com `Clock.systemUTC()`, **0 recusas em
+  80000** (antes, 2999); 20 tentativas juntas, 5000 rodadas, nenhuma diferente de 5 permitidas e 1 que arma o bloqueio.
+- `api:check`, `db:check` e `secrets` valem os da 1ª rodada; `scan` e `smoke`, os de quem pediu o confronto, anteriores
+  à correção. A correção só muda o caminho com o Redis fora, que o `smoke` não exercita.
+
+**Mutantes** (num clone, por script, `sha256` restaurado em todos)
+
+| Mutante | Resultado |
+|---|---|
+| f1: sem a condição do limiar | morto pelo caso do instante atrasado (`BloqueioEmMemoriaTest`) |
+| f2: relógio lido fora da atualização | **sobreviveu** (6 de 6 rodadas) |
+| f3 (`r19`): `liberar` não limpa a memória | morto pelo `BloqueioComReservaTest` |
+| f4 (`r14`): IP sem o prefixo de domínio | morto pelo `LimiteDeTaxaNoRedisIT` |
+
+**f2 é aceitável.** Com a condição do limiar, ler o relógio fora não recusa ninguém indevidamente nem deixa passar a
+mais: a contagem continua atômica. O que sobra é de milissegundos: depois de armado o bloqueio, uma tentativa com
+instante um pouco anterior ouve uma espera maior que a duração dele, e o `Retry-After`, arredondado para cima, pode dizer
+61 em vez de 60. Um teste determinístico teria de se prender a onde a implementação toma o bloqueio. O adaptador do Redis
+já lê o relógio antes do script e tem a mesma folga. Fica como buraco declarado.
+
+**O pedido:** com a correção, «1ª à 4ª não bloqueiam» vale em concorrência e com o relógio voltando. O restante da
+análise da 1ª rodada continua valendo, inclusive os dois «para saber» e a frase do `TODO.md` a atualizar no fechamento.
+`artefatos:` e `regras:` sem mudança.
+
+### Fechamento
+
+- Causas da 1ª rodada (I no código, E nos testes): aceitas pelo aval geral de 2026-12-25; o Arthur não as examinou uma a
+  uma.
+- Commits: `c48a50d` (expectativa), `4a22d72` (testes da Emenda 1), `edf580d` (implementação).
