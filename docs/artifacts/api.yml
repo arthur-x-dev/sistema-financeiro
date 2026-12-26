@@ -114,6 +114,55 @@ paths:
                       indicado e tente de novo.
                     instance: /api/v1/auth/register
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - refresh-controller
+      summary: Renova a sessão com o cookie do refresh token
+      description: "Sem corpo: o navegador manda sozinho o cookie fintrack_rt. Cada\
+        \ refresh token vale uma vez; faça um pedido por vez, porque repetir um token\
+        \ já usado encerra a sessão inteira."
+      operationId: renovar
+      responses:
+        "200":
+          description: "Sessão renovada. O próximo refresh token vai só no cookie\
+            \ fintrack_rt (HttpOnly, Secure, SameSite=Strict)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                sessao:
+                  description: sessao
+                  value:
+                    accessToken: exemplo-access-token
+                    tokenType: Bearer
+                    expiresIn: 900
+        "401":
+          description: "Sessão não renovada: unauthenticated quando o refresh token\
+            \ falta ou não vale, token-reused quando já tinha sido usado e a sessã\
+            o foi encerrada."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/auth/refresh
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                token-reused:
+                  value:
+                    type: urn:fintrack:problem:token-reused
+                    title: Sessão encerrada
+                    status: 401
+                    detail: Esta sessão não é mais válida. Entre novamente.
+                    instance: /api/v1/auth/refresh
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
   /api/v1/auth/login:
     post:
       tags:
@@ -312,25 +361,6 @@ components:
       - status
       - title
       - type
-    LoginRequest:
-      type: object
-      properties:
-        email:
-          type: string
-          format: email
-          description: "E-mail do cadastro, sem diferenciar maiúsculas."
-          example: ana@exemplo.com
-          maxLength: 254
-          minLength: 1
-        password:
-          type: string
-          format: password
-          description: Senha da conta.
-          maxLength: 128
-          minLength: 1
-      required:
-      - email
-      - password
     LoginResponse:
       type: object
       properties:
@@ -350,3 +380,22 @@ components:
       - accessToken
       - expiresIn
       - tokenType
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: "E-mail do cadastro, sem diferenciar maiúsculas."
+          example: ana@exemplo.com
+          maxLength: 254
+          minLength: 1
+        password:
+          type: string
+          format: password
+          description: Senha da conta.
+          maxLength: 128
+          minLength: 1
+      required:
+      - email
+      - password

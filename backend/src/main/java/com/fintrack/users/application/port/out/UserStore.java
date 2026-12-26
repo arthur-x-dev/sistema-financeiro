@@ -1,6 +1,7 @@
 package com.fintrack.users.application.port.out;
 
 import com.fintrack.users.application.port.in.ConsentPurpose;
+import com.fintrack.users.application.port.in.VerifiedUser;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,9 @@ public interface UserStore {
 
     /** A credencial do usuário não apagado com esse e-mail, sem olhar a caixa. */
     Optional<CredencialArmazenada> buscarPorEmail(String email);
+
+    /** O usuário com esse id, se não foi apagado e está {@code ACTIVE}, com os papéis de agora. */
+    Optional<VerifiedUser> buscarAtivo(UUID id);
 
     void inserirConsentimento(UUID usuario, ConsentPurpose finalidade, String versaoDaPolitica, Instant concedidoEm);
 }

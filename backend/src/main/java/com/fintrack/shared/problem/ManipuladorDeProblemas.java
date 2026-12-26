@@ -88,6 +88,11 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         return resposta(HttpStatus.UNAUTHORIZED, "unauthenticated", req);
     }
 
+    @ExceptionHandler(TokenReutilizadoException.class)
+    ResponseEntity<Object> tokenReutilizado(TokenReutilizadoException ex, HttpServletRequest req) {
+        return resposta(HttpStatus.UNAUTHORIZED, "token-reused", req);
+    }
+
     @ExceptionHandler(AcessoProibidoException.class)
     ResponseEntity<Object> proibido(AcessoProibidoException ex, HttpServletRequest req) {
         return resposta(HttpStatus.FORBIDDEN, "forbidden", req);
