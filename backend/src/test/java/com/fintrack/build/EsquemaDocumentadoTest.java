@@ -122,7 +122,8 @@ class EsquemaDocumentadoTest {
         assertThat((List<String>) tabela.get("chave_primaria")).containsExactly("id");
         List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
         assertThat(indices).extracting(i -> String.valueOf(i.get("colunas")))
-                .containsExactlyInAnyOrder("[token_hash]", "[family_id]", "[user_id, expires_at]");
+                // o de parent_id é da V7 (M-0009): a FK confere cada linha que o expurgo apaga
+                .containsExactlyInAnyOrder("[token_hash]", "[family_id]", "[user_id, expires_at]", "[parent_id]");
     }
 
     @SuppressWarnings("unchecked")

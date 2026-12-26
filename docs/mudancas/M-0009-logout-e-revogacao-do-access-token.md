@@ -2,17 +2,20 @@
 id: M-0009
 titulo: Sair da sessão, revogando o access token com reserva no Postgres, e expurgar o que venceu
 origem: docs/fases/fase-1.md, seção «M-0009»; ADR-0001 (seções 3 e 4); ADR-0002 (M3, B10, 4.2, 4.4, R9, R11); ADR-0004; TODO.md (expurgo de `refresh_tokens` e `password_reset_tokens`)
-status: em-execucao
+status: expectativa
 expectativa_commit: 553af64
+ultimo_commit: f3fef21
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/security/**
   - backend/src/main/java/com/fintrack/shared/problem/**
   - backend/src/main/java/com/fintrack/shared/scheduling/**
   - backend/src/main/resources/db/migration/V6__*.sql
+  - backend/src/main/resources/db/migration/V7__*.sql   # emenda: índice em refresh_tokens.parent_id (1º confronto)
   - backend/src/main/resources/application.yml
   - backend/src/main/resources/application-test.yml
   - backend/src/main/resources/messages*.properties
+  - docs/fases/fase-1.md   # emenda: SÓ a renumeração das migrations (V7 aqui, V8 na M-0014)
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
   - docs/artifacts/README.md   # SÓ o parágrafo «Estado»
@@ -159,6 +162,7 @@ sem `GRANT` nem `REVOKE`: `fintrack_app` recebe o DML pelo privilégio padrão (
 | D11 | O expurgo de `refresh_tokens` e `password_reset_tokens` entra | Sim, no mesmo job | Outra ficha | O job já nasce aqui; são duas consultas |
 | D12 | Agenda | De hora em hora, lock mínimo de 1 min, folga de 1 min no limite | Diária; sem folga | Uma revogação vive até cerca de 1 h 15 min. A folga cobre relógios tortos entre instâncias |
 | D13 | Cortar a ficha | Não | (a) logout e revogação; (b) job e ShedLock | O corte pede mais uma ficha e um gate por cerca de 6 arquivos, e a M-0014 depende do ShedLock ligado |
+| D14 | Onde entra o índice de `refresh_tokens.parent_id` (emenda do 1º confronto) | Migration nova, V7; a M-0014 passa a V8 | Editar a V6 | Migration já aplicada não se edita: o Flyway recusaria o banco local. O índice custa uma escrita a mais por renovação |
 
 ## Corridas
 
@@ -247,7 +251,50 @@ O passo novo do `smoke.sh` rodou contra um servidor de mentira (3 `ok`); **`task
 rodaram**. O caso do `toString` do `LogoutCommand` entrou depois do vermelho acima, quando o gate acusou a linha sem
 teste.
 
+## Emenda 1
+
+Do 1º confronto (DIVERGE, causa proposta `E`), com a D14: a migration `V7__*.sql` cria o índice em
+`refresh_tokens (parent_id)`, e o `schema.yml` passa à versão 7 com ele. O índice é **simples, não parcial**: o caso da
+rotação em `IndicesERestricoesIT` já recusa índice parcial nessa tabela.
+
+### Casos
+
+| Caso | Prova | Mata |
+|---|---|---|
+| `IndicesERestricoesIT.deve_ter_o_indice_do_pai_quando_o_expurgo_apaga_familias_de_refresh_tokens` | a FK `parent_id` tem índice btree | sem o índice; índice que não começa por `parent_id` |
+| `IndicesERestricoesIT.deve_procurar_o_filho_pelo_indice_quando_a_fk_confere_uma_linha_apagada` | o efeito: a consulta que a FK faz a cada linha apagada tem `Index Cond` em `parent_id` | o plano que percorre a tabela ou outro índice com `parent_id` só como filtro |
+| `EsquemaDocumentadoTest.deve_documentar_refresh_tokens_com_colunas_indices_e_referencias_quando_a_v4_existe` | o `schema.yml` lista o quarto índice, `[parent_id]` | artefato sem o índice |
+
+O segundo caso usa plano genérico com `enable_seqscan = off`: não depende de volume nem de relógio. Acrescenta pouco à
+existência do índice; vale por dizer para que ele existe. Os três estão em arquivos que já eram de `testes:`.
+
+### Vermelho, no repositório sobre `f3fef21`
+
+`task test:filtro -- 'IndicesERestricoesIT,EsquemaDocumentadoTest'`: `Tests run: 32, Failures: 3, Errors: 0`
+
+```
+EsquemaDocumentadoTest.deve_documentar_refresh_tokens_..._quando_a_v4_existe:126   could not find [parent_id]
+IndicesERestricoesIT.deve_procurar_o_filho_pelo_indice_...:471
+    ->  Seq Scan on refresh_tokens x
+          Filter: (parent_id = $1)
+    não contém "Index Cond: (parent_id = $1)"
+IndicesERestricoesIT.deve_ter_o_indice_do_pai_...:445   nenhum indexdef com "USING btree (parent_id)"
+```
+
+Num clone descartável com uma V7 de uma linha e o `schema.yml` atualizado: `Tests run: 32, Failures: 0`, e `task lint`
+verde. A suíte inteira não rodou de novo para esta emenda.
+
+### Fora
+
+- **`= any(array(...))` virando `in (...)` (m10 a m12): não coberto.** Não achei caso determinístico. Sem `for update`, o
+  subselect reavaliado dentro do mesmo comando enxerga o mesmo conjunto e devolve as mesmas linhas, então o lote não cresce
+  (raciocínio, não medido). A forma fica como está no código.
+- O tempo do lote não tem teste: seria por relógio. As medições ficam no `## Confronto`.
+- A numeração das migrations na `fase-1.md` (M-0014 passa a V8) é de quem coordena.
+
 ## Pronto quando
+
+Desmarcado pela Emenda 1: as marcas do 1º confronto valiam para `f3fef21`; o 2º confronto marca de novo.
 
 - [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
 - [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%)
@@ -255,7 +302,119 @@ teste.
 - [ ] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
 - [ ] `task smoke` verde, com o passo de logout (204; depois 401 no `/users/me` e no refresh)
 - [ ] `api.yml`, `schema.yml` (V6) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [ ] A correção do 1º confronto traz a V7 (índice em `refresh_tokens (parent_id)`) e o `schema.yml` (V7 e o índice) no mesmo commit
 - [ ] Os commits de implementação não tocam `backend/src/test` nem `tests`
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1º confronto, 2026-12-26, commit `f3fef21`
+
+**DIVERGE**, por um item: o expurgo das famílias de refresh não escala. O resto está conforme.
+
+#### Mecânico e escopo
+
+`task confrontar -- M-0009` (desde `553af64` até `f3fef21`): 34 arquivos, todos dentro de `arquivos:`, CONFORME.
+O commit de implementação não toca `backend/src/test`, `tests` nem `frontend` (diff vazio). `api.yml`, `schema.yml` e o
+«Estado» do `README.md` estão no mesmo commit. O diff faz o pedido e não traz função a mais; três ajustes miúdos além da
+letra: a leitura do cookie saiu do `RefreshController` para a `RespostaDeSessao`, o `CacheDeRevogadosNoRedis` só loga na
+mudança de estado, e o texto do 503 ficou «O serviço está indisponível no momento».
+
+#### Suíte e alvos
+
+| Alvo | Onde | Resultado |
+|---|---|---|
+| `task cover` em `f3fef21` | clone do `qa-tester` | 822 de unidade, 333 de IT e E2E, 0 falhas; gates cumpridos |
+| `task secrets` | clone do `qa-tester` | sem vazamento |
+| `task lint` | log da sessão principal (`m09-lint2.log`) | Checkstyle 0, SpotBugs 0 |
+| `task mutation` | idem (`m09-mut.log`) | 251 de 342 (73%), força 97% |
+| `task api:check`, `task db:check` | idem (`m09-apic.log`, `m09-db.log`) | sem quebra; só migration nova |
+| `task smoke` | idem (`m09-smoke.log`) | tudo respondeu, com logout 204 e 401 depois |
+| `task scan` | idem (`m09-scan.log`) | 0 vulnerabilidades HIGH/CRITICAL |
+
+#### O que diverge: falta índice em `refresh_tokens.parent_id`
+
+O `DELETE` das famílias dispara, para **cada linha apagada**, a conferência da FK `fk_refresh_tokens_parent`, que sem
+índice em `parent_id` varre a tabela inteira. Medido em `postgres:16.16-alpine` com as migrations V1 a V6, famílias de 10
+linhas, um lote (até 500 famílias), em transação desfeita:
+
+| Linhas na tabela | Apagadas no lote | Como está | Com índice em `parent_id` |
+|---|---|---|---|
+| 10 000 | 2 000 | 2,0 s (2,0 s no gatilho da FK) | 55 ms |
+| 50 000 | 5 000 | 26,3 s (26,3 s no gatilho) | 189 ms |
+| 500 000 | 5 000 | cancelado depois de 5 min | não medido |
+
+O custo é o produto das linhas apagadas pelo tamanho da tabela. Com poucas centenas de milhares de linhas um lote passa do
+`lockAtMostFor` de 10 min, numa transação longa, e o job deixa de dar conta. O `group by` em si não é o problema: cerca de
+40 ms nas 50 000 linhas, parando nas 500 famílias pelo índice de `family_id`.
+
+**Causa proposta: `E`** (minha, como autor da expectativa). A seção «Migration V6» pede só a PK e o índice de
+`expires_at`; «O job» manda apagar a família num `DELETE` só por causa da FK `parent_id`, sem pedir índice nela; não há
+risco declarado nem teste. O implementador seguiu a ficha, e a minha implementação de referência tinha o mesmo defeito.
+
+**O que precisa mudar**
+
+1. Ficha: pedir o índice em `refresh_tokens (parent_id)` e pôr o arquivo da migration em `arquivos:`.
+2. Teste (`qa-tester`): o índice em `IndicesERestricoesIT`, vermelho antes do código.
+3. Código: o índice e o `schema.yml`.
+
+**Onde pôr o índice (decisão de quem coordena).** Recomendo uma migration nova, `V7`, passando a reserva da M-0014 para
+V8 na `fase-1.md` (como a M-0011 fez). Editar a V6, ainda fora da `main`, evita renumerar, mas o volume local
+`fintrack_postgres-data` já aplicou a V6 no smoke, e o Flyway recusaria o checksum: exigiria consertar ou recriar o banco
+de desenvolvimento.
+
+#### Mutantes
+
+No clone, um por vez, com o `sha256sum` conferido antes e depois da restauração (todos voltaram). A ficha não declara
+lista fechada; são os dos `mata:` mais os do pedido do confronto.
+
+| # | Mutante | Resultado, quem matou |
+|---|---|---|
+| m01 | Redis marcado antes do commit | morto, `LogoutServiceTest` |
+| m02 | sem o filtro do dono da família | morto, `LogoutServiceTest` |
+| m03 | sem `on conflict` | morto, `LimpezaDeTokensIT` |
+| m04, m05, m06 | `<=` vira `<` nos três expurgos | mortos, `LimpezaDeTokensIT` |
+| m07 | `max(expires_at)` vira `min` | morto, `LimpezaDeTokensIT` |
+| m08 | sem a folga de 1 min | morto, `PurgeExpiredTokensServiceTest`, `LimpezaDeTokensIT` |
+| m09 | um lote só | morto, `PurgeExpiredTokensServiceTest` |
+| m10, m11, m12 | `= any(array(...))` vira `in (...)` | **sobreviveram** (ver abaixo) |
+| m13 | `encerrarFamilia` sem `revoked_at is null` | morto, `LimpezaDeTokensIT` |
+| m14, m15 | TTL fixo; TTL pelo relógio do sistema | mortos, `LogoutE2E` |
+| m16, m17 | só o Redis decide; só o Postgres decide | mortos, `AuthenticateServiceTest` |
+| m18, m19, m20 | filtro: tudo vira 503; sem `TransactionException`; sem `Transient` | mortos, `BearerWebTest` |
+| m21, m22 | serviço: `DataAccessException` inteira; sem `TransactionException` | mortos, `LogoutServiceTest` |
+| m23 | audita sempre | morto, `LogoutServiceTest` |
+| m24, m25, m26 | cookie apagado sem `Path`; sem `SameSite=Strict`; cookie vazio como texto | mortos, `LogoutWebTest` |
+| m27, m28 | job sem `@SchedulerLock`; sem `lockAtLeastFor` | mortos, `LimpezaDeTokensIT` |
+| m29 | ShedLock com `usingDbTime()` | morto, `LimpezaDeTokensIT` |
+| m30 | ShedLock sem `withTimeZone(UTC)` | **sobreviveu**: equivalente, o driver já manda o instante com o fuso da JVM |
+| m31 | sem `@EnableScheduling` | morto, `LimpezaAgendadaIT` |
+
+m10 a m12: o `any(array(...))` protege contra um plano que reavalie o `limit` e apague mais que o lote. Com o volume dos
+testes o plano não faz isso, e nada o prova. A ficha não pede essa forma; é buraco de teste, não divergência.
+
+#### Sondas contra a aplicação real (no clone, teste descartável)
+
+| Sonda | Resultado |
+|---|---|
+| 18 cookies hostis (aspas, NUL, bytes altos, 7 000 e 20 000 caracteres, repetidos) | 15 × 204, 3 × 400; nenhum 500 |
+| 10 `Authorization` hostis, inclusive dois cabeçalhos | 401 ou 400; `bearer` minúsculo dá 204; nenhum 500 |
+| dois logouts juntos, 60 vezes | 204/204, uma auditoria em todas |
+| logout × refresh, 200 vezes | 204/200, nenhuma linha viva; o sucessor dá 401 em todas. O refresh chegou primeiro nas 200 |
+| logout × redefinição de senha, 100 vezes (buraco declarado) | 204/204; nenhum deadlock |
+| expurgo junto com logout e refresh de família vencida, 40 vezes | expurgo sem erro, logout 204, refresh 401 |
+| token a 2 s do fim; a 100 ms e depois | 204 com PTTL de 1 325 ms; 401 sem chave |
+| logs com `security` em TRACE | sem access token, assinatura ou refresh token |
+
+O `AuthenticatedUser` nos detalhes da autenticação aparece no log em TRACE do Spring Security, com id, papéis, `jti` e
+validade. Nada disso é credencial, e não aparece em resposta.
+
+Redis pendurado: coberto pelo `RevogacaoComDependenciaForaIT` (teto de 5 s); não medi sob carga. O expurgo não apaga o que
+um refresh em curso use: só rotaciona token não vencido, e a família só sai com tudo vencido há 1 min; a FK `RESTRICT`
+impede que um pai saia deixando filho.
+
+#### Observações, sem pedir mudança
+
+- Se o commit do logout valer e a confirmação se perder, a resposta é 503 «nada foi revogado» com a revogação gravada; a
+  repetição dá 401. Janela estreita.
+- O Postgres que aceita a conexão e não responde não foi sondado; é o risco de timeout já declarado.
