@@ -59,7 +59,9 @@ public final class Es256AccessTokenVerifier implements AccessTokenVerifier {
             return noPrazo(claims)
                     ? Optional.of(new VerifiedAccessToken(uuid(claims.getSubject()), uuid(claims.getJWTID())))
                     : Optional.empty();
-        } catch (ParseException | JOSEException | IllegalArgumentException e) {
+        } catch (ParseException | JOSEException | RuntimeException e) {
+            // RuntimeException inteira: o texto vem de qualquer um, e o parser lança mais do que declara (o cabeçalho
+            // JSON null dá NullPointerException); aqui não há banco nem rede cuja falha se esconderia
             return Optional.empty();
         }
     }
