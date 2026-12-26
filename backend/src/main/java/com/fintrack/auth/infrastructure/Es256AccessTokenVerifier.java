@@ -57,7 +57,8 @@ public final class Es256AccessTokenVerifier implements AccessTokenVerifier {
             }
             JWTClaimsSet claims = jwt.getJWTClaimsSet();
             return noPrazo(claims)
-                    ? Optional.of(new VerifiedAccessToken(uuid(claims.getSubject()), uuid(claims.getJWTID())))
+                    ? Optional.of(new VerifiedAccessToken(uuid(claims.getSubject()), uuid(claims.getJWTID()),
+                            claims.getExpirationTime().toInstant()))
                     : Optional.empty();
         } catch (ParseException | JOSEException | RuntimeException e) {
             // RuntimeException inteira: o texto vem de qualquer um, e o parser lança mais do que declara (o cabeçalho

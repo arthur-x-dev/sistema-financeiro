@@ -270,6 +270,53 @@ paths:
                       indicado e tente de novo.
                     instance: /api/v1/auth/password/forgot
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/auth/logout:
+    post:
+      tags:
+      - logout-controller
+      summary: Sai da sessão
+      description: "Sem corpo. Encerra a sessão do cookie fintrack_rt, se ele vier\
+        \ e for do próprio usuário, e revoga o access token do pedido. Com o access\
+        \ token vencido, renove a sessão e então saia."
+      operationId: sair
+      responses:
+        "204":
+          description: "Sessão encerrada, access token revogado e cookie apagado."
+        "401":
+          description: "Access token ausente, vencido ou já revogado; o cookie nã\
+            o é apagado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/auth/logout
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "503":
+          description: "O banco não respondeu e nada foi revogado: a sessão continua\
+            \ aberta e o pedido pode ser repetido."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                provider-unavailable:
+                  value:
+                    type: urn:fintrack:problem:provider-unavailable
+                    title: Serviço indisponível
+                    status: 503
+                    detail: O serviço está indisponível no momento. Tente novamente
+                      mais tarde.
+                    instance: /api/v1/auth/logout
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/auth/login:
     post:
       tags:

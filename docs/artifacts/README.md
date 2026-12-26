@@ -15,9 +15,9 @@ acompanha a sua fonte **no mesmo commit**: mudou a rota, muda o `api.yml`; mudou
 Desde a M-0006 o `api.yml` tem rota de produto (`POST /api/v1/auth/register`; desde a M-0007,
 `POST /api/v1/auth/login`; desde a M-0008, `POST /api/v1/auth/refresh`; desde a M-0011,
 `POST /api/v1/auth/password/forgot` e `/reset`; e, desde a M-0029, `GET /api/v1/users/me`, a primeira que exige o
-bearer) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
-descreve até a V5 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens` e
-`password_reset_tokens`).
+bearer; e, desde a M-0009, `POST /api/v1/auth/logout`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
+descreve até a V6 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
+`password_reset_tokens` e `revoked_access_tokens`).
 
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.

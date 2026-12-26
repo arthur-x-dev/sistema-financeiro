@@ -45,6 +45,13 @@ class RefreshTokenStoreJdbc implements RefreshTokenStore {
     private static final String ENCERRAR = "update refresh_tokens set revoked_at = ?, revoked_reason = 'LOGOUT' "
             + "where user_id = ? and revoked_at is null";
 
+    private static final String ENCERRAR_FAMILIA = "update refresh_tokens set revoked_at = ?, "
+            + "revoked_reason = 'LOGOUT' where family_id = ? and revoked_at is null";
+
+    // a família sai num comando só, por causa da FK parent_id; o array garante que o lote é escolhido uma vez
+    private static final String APAGAR = "delete from refresh_tokens where family_id = any(array("
+            + "select family_id from refresh_tokens group by family_id having max(expires_at) <= ? limit ?))";
+
     private final JdbcTemplate jdbc;
 
     RefreshTokenStoreJdbc(JdbcTemplate jdbc) {
@@ -83,6 +90,16 @@ class RefreshTokenStoreJdbc implements RefreshTokenStore {
     public int encerrarSessoes(UUID usuario, Instant quando) {
         jdbc.queryForList(TRAVA_DO_USUARIO, UUID.class, usuario);
         return jdbc.update(ENCERRAR, Timestamp.from(quando), usuario);
+    }
+
+    @Override
+    public int encerrarFamilia(UUID familia, Instant quando) {
+        return jdbc.update(ENCERRAR_FAMILIA, Timestamp.from(quando), familia);
+    }
+
+    @Override
+    public int apagarFamiliasVencidas(Instant ate, int maximoDeFamilias) {
+        return jdbc.update(APAGAR, Timestamp.from(ate), maximoDeFamilias);
     }
 
     private void gravar(NovoRefreshToken token, UUID pai) {

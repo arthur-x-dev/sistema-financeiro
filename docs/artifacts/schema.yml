@@ -1,8 +1,8 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V5 (M-0011, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
-# refresh tokens (V4) e os tokens de redefinição de senha (V5).
-versao_do_esquema: 5
+# Estado: V6 (M-0009, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# refresh tokens (V4), os tokens de redefinição de senha (V5) e os access tokens revogados (V6).
+versao_do_esquema: 6
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -14,6 +14,8 @@ migrations:
     arquivo: V4__refresh_tokens.sql
   - versao: 5
     arquivo: V5__tokens_de_redefinicao_de_senha.sql
+  - versao: 6
+    arquivo: V6__access_tokens_revogados.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -111,8 +113,8 @@ tabelas:
   refresh_tokens:
     descricao: >-
       Refresh tokens (ADR-0001 seção 3): só o SHA-256 do token, nunca o token. family_id é novo a cada login; parent_id,
-      used_at, revoked_at e revoked_reason (LOGOUT, ROTATED ou REUSE_DETECTED) são da rotação e do logout, ainda não
-      escritos. created_at dá o teto de vida da família (linha raiz). As duas chaves estrangeiras são ON DELETE RESTRICT.
+      used_at, revoked_at e revoked_reason (LOGOUT, ROTATED ou REUSE_DETECTED) são da rotação e do logout. A família em
+      que tudo venceu é apagada pelo job de limpeza. created_at dá o teto de vida da família (linha raiz). As duas chaves estrangeiras são ON DELETE RESTRICT.
       A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do esquema); TRUNCATE, ninguém.
     colunas:
       id: {tipo: uuid, nulo: false}
@@ -134,11 +136,22 @@ tabelas:
         colunas: [family_id]
       - nome: ix_refresh_tokens_usuario_expiracao
         colunas: [user_id, expires_at]
+  revoked_access_tokens:
+    descricao: >-
+      Access tokens revogados no logout (ADR-0002 M3): só o jti e a validade, sem usuário nem token. É a gravação durável; o
+      Redis é o atalho. O job de limpeza apaga as linhas vencidas.
+    colunas:
+      jti: {tipo: uuid, nulo: false}
+      expires_at: {tipo: timestamptz, nulo: false}
+    chave_primaria: [jti]
+    indices:
+      - nome: ix_revoked_access_tokens_expiracao
+        colunas: [expires_at]
   password_reset_tokens:
     descricao: >-
       Tokens de redefinição de senha (ADR-0001 seção 3): só o SHA-256 do token, nunca o token. Valem 30 minutos e uma vez;
-      um pedido novo preenche used_at do anterior, e o índice parcial garante um só vivo por usuário. A chave estrangeira
-      para users é ON DELETE RESTRICT.
+      um pedido novo preenche used_at do anterior, e o índice parcial garante um só vivo por usuário. Os vencidos
+      são apagados pelo job de limpeza. A chave estrangeira para users é ON DELETE RESTRICT.
     colunas:
       id: {tipo: uuid, nulo: false}
       user_id: {tipo: uuid, nulo: false, referencia: users.id}

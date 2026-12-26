@@ -10,13 +10,11 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.util.WebUtils;
 
 /**
  * {@code POST /api/v1/auth/refresh}: rota pública, sem corpo; a credencial é o cookie. O controller o lê por conta própria
@@ -45,10 +43,10 @@ public class RefreshController {
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
     ResponseEntity<LoginResponse> renovar(HttpServletRequest http) {
-        Cookie cookie = WebUtils.getCookie(http, RespostaDeSessao.COOKIE);
-        if (cookie == null || cookie.getValue().isEmpty()) {
+        String token = RespostaDeSessao.refreshTokenDe(http);
+        if (token == null) {
             throw new NaoAutenticadoException();
         }
-        return RespostaDeSessao.de(refresh.refresh(new RefreshCommand(cookie.getValue(), http.getRemoteAddr())));
+        return RespostaDeSessao.de(refresh.refresh(new RefreshCommand(token, http.getRemoteAddr())));
     }
 }

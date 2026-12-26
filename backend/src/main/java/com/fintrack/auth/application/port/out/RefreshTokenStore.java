@@ -24,4 +24,13 @@ public interface RefreshTokenStore {
 
     /** Encerra todas as sessões do usuário, travando antes cada família, e devolve quantas linhas mudou. */
     int encerrarSessoes(UUID usuario, Instant quando);
+
+    /** Encerra por logout o que ainda vale na família e devolve quantas linhas mudou. Exige a família travada. */
+    int encerrarFamilia(UUID familia, Instant quando);
+
+    /**
+     * Apaga as famílias em que todos os tokens venceram até {@code ate}, inclusive, e devolve quantas linhas saíram. A que
+     * tem um token vivo fica inteira: são os usados que acusam o reuso.
+     */
+    int apagarFamiliasVencidas(Instant ate, int maximoDeFamilias);
 }

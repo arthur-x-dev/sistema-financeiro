@@ -107,6 +107,12 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
                 .body(problema);
     }
 
+    @ExceptionHandler(ServicoIndisponivelException.class)
+    ResponseEntity<Object> indisponivel(ServicoIndisponivelException ex, HttpServletRequest req) {
+        LOG.error("Dependencia fora do ar em {}", req.getRequestURI(), ex);
+        return resposta(HttpStatus.SERVICE_UNAVAILABLE, "provider-unavailable", req);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<Object> negado(AccessDeniedException ex, HttpServletRequest req) {
         Authentication autenticacao = SecurityContextHolder.getContext().getAuthentication();

@@ -14,6 +14,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -21,12 +23,13 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Autentica o pedido pelo {@code Authorization: Bearer}. No contexto, o nome é o id do usuário e cada papel vira
- * {@code ROLE_<papel>}. As rotas públicas não olham o cabeçalho: quem manda junto um token vencido ainda consegue entrar ou
+ * {@code ROLE_<papel>}; o {@link AuthenticatedUser} vai nos detalhes, para o logout. As rotas públicas não olham o cabeçalho: quem manda junto um token vencido ainda consegue entrar ou
  * renovar a sessão.
  *
  * <p>Não é um bean: o Spring Boot registraria o filtro também fora da cadeia de segurança.
@@ -68,6 +71,12 @@ final class FiltroDoBearer extends OncePerRequestFilter {
         Optional<AuthenticatedUser> usuario;
         try {
             usuario = autenticar.authenticate(bearer.group(1));
+        } catch (DataAccessResourceFailureException | TransientDataAccessException | TransactionException e) {
+            // 503, e não 401: sem o banco não se sabe se o token foi revogado, e a sessão pode ser boa
+            LOG.error("Banco fora do ar ao autenticar o pedido em {}", request.getRequestURI(), e);
+            EscritorDeProblema.escrever(json, fabrica, request, response, HttpStatus.SERVICE_UNAVAILABLE,
+                    "provider-unavailable");
+            return;
         } catch (RuntimeException e) {
             // 500, e não 401: a sessão pode ser boa, e o cliente a jogaria fora
             LOG.error("Falha ao autenticar o pedido em {}", request.getRequestURI(), e);
@@ -88,6 +97,8 @@ final class FiltroDoBearer extends OncePerRequestFilter {
     private static UsernamePasswordAuthenticationToken autenticacaoDe(AuthenticatedUser usuario) {
         List<SimpleGrantedAuthority> papeis = usuario.roles().stream()
                 .map(papel -> new SimpleGrantedAuthority("ROLE_" + papel)).toList();
-        return UsernamePasswordAuthenticationToken.authenticated(usuario.id().toString(), null, papeis);
+        var autenticacao = UsernamePasswordAuthenticationToken.authenticated(usuario.id().toString(), null, papeis);
+        autenticacao.setDetails(usuario);
+        return autenticacao;
     }
 }

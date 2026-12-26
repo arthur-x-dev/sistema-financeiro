@@ -2,8 +2,8 @@
 id: M-0009
 titulo: Sair da sessão, revogando o access token com reserva no Postgres, e expurgar o que venceu
 origem: docs/fases/fase-1.md, seção «M-0009»; ADR-0001 (seções 3 e 4); ADR-0002 (M3, B10, 4.2, 4.4, R9, R11); ADR-0004; TODO.md (expurgo de `refresh_tokens` e `password_reset_tokens`)
-status: expectativa
-expectativa_commit:
+status: em-execucao
+expectativa_commit: 553af64
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/security/**
