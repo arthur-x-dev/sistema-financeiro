@@ -511,10 +511,10 @@ paths:
       operationId: meuPerfil
       responses:
         "200":
-          description: O perfil do próprio usuário.
+          description: "O perfil do próprio usuário. A ETag traz a versão dele, para\
+            \ o If-Match da próxima edição."
           headers:
             ETag:
-              description: openapi.perfil.etag
               style: simple
               schema:
                 type: string
@@ -565,7 +565,7 @@ paths:
         required: true
         schema:
           type: string
-        example: "7"
+        example: '"7"'
       requestBody:
         content:
           application/json:
@@ -580,10 +580,9 @@ paths:
         required: true
       responses:
         "200":
-          description: O perfil já alterado.
+          description: "O perfil já alterado, com a ETag nova."
           headers:
             ETag:
-              description: openapi.perfil.etag
               style: simple
               schema:
                 type: string

@@ -59,8 +59,7 @@ public class MeController {
             security = @SecurityRequirement(name = "bearer"))
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "openapi.eu.200",
-                headers = @Header(name = HttpHeaders.ETAG, description = "openapi.perfil.etag",
-                        schema = @Schema(type = "string")),
+                headers = @Header(name = HttpHeaders.ETAG, schema = @Schema(type = "string")),
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = MeResponse.class),
                         examples = @ExampleObject(name = "perfil", value = EXEMPLO))),
         @ApiResponse(responseCode = "401", description = "openapi.eu.401",
@@ -81,8 +80,7 @@ public class MeController {
                             examples = @ExampleObject(name = "edicao", value = EXEMPLO_EDICAO))))
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "openapi.perfil.200",
-                headers = @Header(name = HttpHeaders.ETAG, description = "openapi.perfil.etag",
-                        schema = @Schema(type = "string")),
+                headers = @Header(name = HttpHeaders.ETAG, schema = @Schema(type = "string")),
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = MeResponse.class),
                         examples = @ExampleObject(name = "perfil", value = EXEMPLO))),
         @ApiResponse(responseCode = "400", description = "openapi.perfil.400",
@@ -93,7 +91,8 @@ public class MeController {
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
     MeResponse editarPerfil(Principal quem,
-            @Parameter(description = "openapi.perfil.if-match", example = "\"7\"")
+            // o exemplo é lido como JSON: uma camada de aspas é do JSON, a outra é da ETag
+            @Parameter(description = "openapi.perfil.if-match", example = "\"\\\"7\\\"\"")
             @RequestHeader(HttpHeaders.IF_MATCH) String versao,
             @Valid @RequestBody UpdateProfileRequest pedido, HttpServletRequest http, HttpServletResponse resposta) {
         long esperada = versaoDe(versao);
