@@ -233,6 +233,25 @@ final class FintrackArchRules {
                 .as("R12: código de produção não depende de testsupport, JUnit nem Mockito");
     }
 
+    // ---- R13 ------------------------------------------------------------------------------------------------
+
+    /**
+     * M-0029 (fase-1, regra 4): {@code security} fica fora dos módulos, só monta a cadeia de filtros e, deles, só conhece
+     * {@code auth.application.port.in}; e nenhum outro pacote depende dele.
+     */
+    static ArchRule r13(String raiz) {
+        ArchRule soAPorta = noClasses().that().resideInAPackage(raiz + ".security..")
+                .should().dependOnClassesThat(describe("de um módulo, fora de auth.application.port.in", c ->
+                        MODULOS.stream().anyMatch(m -> pertence(c, raiz, m))
+                                && !c.getPackageName().equals(raiz + ".auth.application.port.in")))
+                .as("R13a: security só consome auth.application.port.in");
+        ArchRule ninguemDepende = noClasses()
+                .that().resideInAPackage(raiz + "..").and().resideOutsideOfPackage(raiz + ".security..")
+                .should().dependOnClassesThat().resideInAPackage(raiz + ".security..")
+                .as("R13b: ninguém depende de security");
+        return CompositeArchRule.of(soAPorta).and(ninguemDepende).as("R13: fronteira de security");
+    }
+
     // ---- util -----------------------------------------------------------------------------------------------
 
     private static ArchCondition<JavaClass> chamar(String descricao, Predicate<JavaMethodCall> proibida) {

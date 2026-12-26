@@ -72,6 +72,15 @@ class PomGatesTest {
     }
 
     @Test
+    void deve_usar_o_nome_novo_do_starter_do_resource_server_quando_declara_as_dependencias() throws Exception {
+        // prova: M-0029 (TODO.md) · mata: ficar no artefato antigo, ou declarar os dois
+        String dependencia = "/*/*[local-name()='dependencies']/*[local-name()='dependency']/*[local-name()='artifactId']";
+
+        assertThat(textos(dependencia, pom)).contains("spring-boot-starter-security-oauth2-resource-server")
+                .doesNotContain("spring-boot-starter-oauth2-resource-server");
+    }
+
+    @Test
     void deve_compilar_para_java_21_quando_declara_a_versao() throws Exception {
         String versao = texto("//*[local-name()='properties']/*[local-name()='java.version']");
         String release = texto("//*[local-name()='properties']/*[local-name()='maven.compiler.release']");

@@ -1,7 +1,10 @@
 package com.fintrack.testsupport;
 
+import com.fintrack.auth.application.port.in.Authenticate;
 import exemplo.fundacaohttp.ControladorDeContrato;
+import java.util.Optional;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
@@ -21,4 +24,13 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
         excludeFilters = @ComponentScan.Filter(type = FilterType.ANNOTATION, classes = TestConfiguration.class))
 @Import(ControladorDeContrato.class)
 public class FundacaoHttpDoSlice {
+
+    /**
+     * A cadeia de segurança consome a porta {@link Authenticate} (M-0029). Na fatia sem {@code auth.application}, nenhum
+     * bearer vale; quem testa o bearer a troca por {@code @MockitoBean}.
+     */
+    @Bean
+    Authenticate nenhumBearerVale() {
+        return token -> Optional.empty();
+    }
 }

@@ -346,6 +346,46 @@ class OpenApiCompletudeIT {
     }
 
     @Test
+    void deve_declarar_o_bearer_so_nas_operacoes_nao_publicas_da_matriz() throws Exception {
+        // prova: o contrato diz quem exige token · mata: sem securitySchemes; security global (login exigiria token);
+        // rota USER sem security
+        Map<String, Object> doc = documento();
+        Map<String, Object> esquema = mapa(mapa(mapa(doc.get("components")).get("securitySchemes")).get("bearer"));
+        assertThat(esquema).containsEntry("type", "http").containsEntry("scheme", "bearer")
+                .containsEntry("bearerFormat", "JWT");
+        assertThat(doc).as("nada de security global").doesNotContainKey("security");
+
+        for (Operacao op : deProduto(doc)) {
+            Linha linha = MatrizDeAutorizacao.LINHAS.stream()
+                    .filter(l -> l.metodo().equalsIgnoreCase(op.metodo()) && l.caminho().equals(op.caminho()))
+                    .findFirst().orElseThrow(() -> new AssertionError(op + " sem linha na matriz"));
+            if (linha.nivel() == Nivel.PUBLICO) {
+                assertThat(op.corpo()).as("%s é pública", op).doesNotContainKey("security");
+            } else {
+                assertThat(op.corpo().get("security")).as("%s exige bearer", op)
+                        .isEqualTo(List.of(Map.of("bearer", List.of())));
+            }
+        }
+    }
+
+    @Test
+    void deve_documentar_o_proprio_usuario_com_200_e_401_e_sem_parametro_quando_e_a_m_0029() throws Exception {
+        // prova: só os seis campos, sem pedido · mata: Principal virando parâmetro; hash, status ou versão no esquema
+        Map<String, Object> doc = documento();
+        Operacao me = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals("/api/v1/users/me") && o.metodo().equals("get")).findFirst()
+                .orElseThrow(() -> new AssertionError("GET /api/v1/users/me não está no contrato"));
+
+        assertThat(me.respostas().keySet()).containsExactlyInAnyOrder("200", "401");
+        assertThat(me.corpo()).doesNotContainKey("requestBody").doesNotContainKey("parameters");
+        Map<String, Object> midia = mapa(mapa(mapa(me.respostas().get("200")).get("content")).get("application/json"));
+        assertThat(mapa(resolver(doc, midia.get("schema")).get("properties")).keySet())
+                .containsExactlyInAnyOrder("id", "email", "displayName", "roles", "locale", "timezone");
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
+                assertThat(String.valueOf(mapa(e).get("email"))).endsWith("@exemplo.com"));
+    }
+
+    @Test
     void deve_documentar_o_pedido_e_a_redefinicao_de_senha_quando_e_a_m_0011() throws Exception {
         // prova: 202 sem corpo, limite com Retry-After, 204 e os limites da senha · mata: corpo no 202; 429 ausente;
         // política diferente da do cadastro; 401, 404 ou 409 que a rota não produz

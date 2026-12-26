@@ -107,6 +107,30 @@ class JwtForgeTest {
         assertThat(JwtForge.verificaEs256(par, jwt)).isTrue();
     }
 
+    @Test
+    void deve_manter_a_assinatura_original_quando_troca_o_corpo() {
+        // prova: o forjador do payload alterado · mata: helper que reassina e deixa o teste de adulteração vazio
+        String valido = JwtForge.assinadoEs256(par, "test-kid-1", claims);
+        Map<String, Object> outras = new java.util.LinkedHashMap<>(claims);
+        outras.put("sub", "test-outro");
+
+        String trocado = JwtForge.comCorpoTrocado(valido, outras);
+
+        assertThat(corpo(trocado)).containsEntry("sub", "test-outro");
+        assertThat(trocado.split("\\.")[2]).isEqualTo(valido.split("\\.")[2]);
+        assertThat(JwtForge.verificaEs256(par, trocado)).isFalse();
+    }
+
+    @Test
+    void deve_forjar_as_assinaturas_em_der_e_zerada_quando_pedido() {
+        // prova: os dois ataques de formato são o que dizem ser · mata: helper que devolve R||S válido
+        String der = JwtForge.comAssinaturaEmDer(par, "test-kid-1", claims);
+        String zerada = JwtForge.comAssinaturaZerada(JwtForge.assinadoEs256(par, "test-kid-1", claims));
+
+        assertThat(Base64.getUrlDecoder().decode(der.split("\\.")[2])[0]).isEqualTo((byte) 0x30);
+        assertThat(Base64.getUrlDecoder().decode(zerada.split("\\.")[2])).hasSize(64).containsOnly((byte) 0);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cabecalho(String jwt) {
         return (Map<String, Object>) new Yaml().load(new String(
