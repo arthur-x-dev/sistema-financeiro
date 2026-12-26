@@ -124,4 +124,17 @@ class EsquemaDocumentadoTest {
         assertThat(indices).extracting(i -> String.valueOf(i.get("colunas")))
                 .containsExactlyInAnyOrder("[token_hash]", "[family_id]", "[user_id, expires_at]");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_password_reset_tokens_quando_a_v5_existe() {
+        // prova: M-0011, o artefato mostra a tabela nova · mata: migration sem o schema.yml
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("password_reset_tokens");
+        Map<String, Object> tabela = (Map<String, Object>) tabelas.get("password_reset_tokens");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) tabela.get("colunas");
+
+        assertThat(colunas.keySet()).containsExactly("id", "user_id", "token_hash", "expires_at", "used_at");
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+    }
 }

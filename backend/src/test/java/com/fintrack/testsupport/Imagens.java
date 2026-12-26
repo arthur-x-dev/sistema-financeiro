@@ -3,7 +3,7 @@ package com.fintrack.testsupport;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Imagens dos serviços de infraestrutura. Postgres, Redis e RabbitMQ DEVEM ser as mesmas do
+ * Imagens dos serviços de infraestrutura. Postgres, Redis, RabbitMQ e Mailpit DEVEM ser as mesmas do
  * {@code docker-compose.yml} ({@code ImagensSincronizadasTest}, S9 do ADR-0002).
  */
 public final class Imagens {
@@ -13,6 +13,9 @@ public final class Imagens {
     public static final String RABBITMQ = "rabbitmq:3.13.7-management-alpine";
     /** Só dos testes de resiliência; não está no compose. */
     public static final String TOXIPROXY = "ghcr.io/shopify/toxiproxy:2.12.0";
+
+    /** O SMTP de dev e da suíte, com a API HTTP para conferir o que chegou (M10 do ADR-0002; M-0011). */
+    public static final String MAILPIT = "axllent/mailpit:v1.27.11";
 
     private Imagens() {
     }
@@ -27,6 +30,10 @@ public final class Imagens {
 
     public static DockerImageName rabbitmq() {
         return DockerImageName.parse(RABBITMQ).asCompatibleSubstituteFor("rabbitmq");
+    }
+
+    public static DockerImageName mailpit() {
+        return DockerImageName.parse(MAILPIT);
     }
 
     public static DockerImageName toxiproxy() {

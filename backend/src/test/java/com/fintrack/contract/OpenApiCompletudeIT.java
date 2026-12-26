@@ -344,4 +344,30 @@ class OpenApiCompletudeIT {
         assertThat(exemplos(recusa)).extracting(e -> String.valueOf(mapa(e).get("type")))
                 .containsExactlyInAnyOrder("urn:fintrack:problem:unauthenticated", "urn:fintrack:problem:token-reused");
     }
+
+    @Test
+    void deve_documentar_o_pedido_e_a_redefinicao_de_senha_quando_e_a_m_0011() throws Exception {
+        // prova: 202 sem corpo, limite com Retry-After, 204 e os limites da senha · mata: corpo no 202; 429 ausente;
+        // política diferente da do cadastro; 401, 404 ou 409 que a rota não produz
+        Map<String, Object> doc = documento();
+        Map<String, Operacao> porCaminho = new java.util.HashMap<>();
+        deProduto(doc).forEach(o -> porCaminho.put(o.caminho(), o));
+        Operacao pedido = porCaminho.get("/api/v1/auth/password/forgot");
+        Operacao redefinicao = porCaminho.get("/api/v1/auth/password/reset");
+        assertThat(pedido).as("POST .../password/forgot no contrato").isNotNull();
+        assertThat(redefinicao).as("POST .../password/reset no contrato").isNotNull();
+
+        assertThat(pedido.respostas().keySet()).containsExactlyInAnyOrder("202", "400", "429");
+        assertThat(mapa(pedido.respostas().get("202"))).doesNotContainKey("content");
+        assertThat(mapa(mapa(pedido.respostas().get("429")).get("headers"))).containsKey("Retry-After");
+        assertThat(redefinicao.respostas().keySet()).containsExactlyInAnyOrder("204", "400");
+        assertThat(mapa(redefinicao.respostas().get("204"))).doesNotContainKey("content");
+        Map<String, Object> corpo = resolver(doc, mapa(mapa(mapa(redefinicao.corpo().get("requestBody"))
+                .get("content")).get("application/json")).get("schema"));
+        assertThat(mapa(corpo.get("properties")).keySet()).containsExactlyInAnyOrder("token", "password");
+        assertThat(lista(corpo.get("required"))).containsExactlyInAnyOrder("token", "password");
+        assertThat(mapa(mapa(corpo.get("properties")).get("password"))).containsEntry("minLength", 12)
+                .containsEntry("maxLength", 128);
+        assertThat(mapa(mapa(corpo.get("properties")).get("token"))).containsEntry("maxLength", 128);
+    }
 }

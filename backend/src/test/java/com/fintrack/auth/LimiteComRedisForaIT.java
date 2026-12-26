@@ -179,4 +179,20 @@ class LimiteComRedisForaIT {
 
         Awaits.com(Duration.ofSeconds(60)).until(() -> entrarErrando(bloqueado) == 429);
     }
+
+    @Test
+    void deve_limitar_o_pedido_de_redefinicao_em_memoria_quando_o_redis_recusa_conexao() {
+        // prova: M-0011 com o Redis fora: 3 por e-mail continuam valendo · mata: 500 sem Redis; falhar aberto
+        RedisAtrasDoProxy.derrubar();
+        aquecer();
+        double antes = quedas();
+        Map<String, Object> pedido = Map.of("email", email());
+
+        for (int i = 1; i <= 3; i++) {
+            assertThat(postar("/api/v1/auth/password/forgot", pedido)).as("pedido %d", i).isEqualTo(202);
+        }
+        assertThat(postar("/api/v1/auth/password/forgot", pedido)).isEqualTo(429);
+
+        assertThat(quedas()).isGreaterThan(antes);
+    }
 }

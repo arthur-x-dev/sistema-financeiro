@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * M-0010, o contrato do limite por IP com os números de produção (30 logins por minuto, 10 cadastros por hora; D6), o
+ * M-0010, o contrato do limite com os números de produção (30 logins por minuto, 10 cadastros por hora; D6), o
  * mesmo para a reserva em memória e para o que a aplicação monta sobre o Redis. Balde de fichas com reposição contínua
  * pelo {@link TestClock}: uma ficha a cada 2 s no login, a cada 6 min no cadastro.
  */
@@ -115,5 +115,36 @@ abstract class LimiteDeTaxaContrato {
         } finally {
             piscina.shutdownNow();
         }
+    }
+
+    private static String email() {
+        return "test-" + java.util.UUID.randomUUID() + "@exemplo.com";
+    }
+
+    @Test
+    void deve_recusar_o_11o_pedido_de_redefinicao_do_mesmo_ip_na_hora() {
+        // prova: M-0011, 10/h por IP (D6) · mata: teto ou janela de outra cota
+        String ip = ip();
+        esgotar(Cota.ESQUECI_POR_IP, ip, 10);
+
+        Duration espera = consumir(Cota.ESQUECI_POR_IP, ip).orElseThrow();
+
+        assertThat(espera).isGreaterThan(Duration.ofSeconds(350)).isLessThanOrEqualTo(Duration.ofSeconds(360));
+        assertThat(consumir(Cota.CADASTRO_POR_IP, ip)).isEmpty();
+    }
+
+    @Test
+    void deve_recusar_o_4o_pedido_de_redefinicao_do_mesmo_email_em_qualquer_caixa_na_hora() {
+        // prova: 3/h por e-mail, sem inundar a caixa de ninguém · mata: chave sensível à caixa; teto do IP no e-mail
+        String email = email();
+        esgotar(Cota.ESQUECI_POR_EMAIL, email, 3);
+
+        Duration espera = consumir(Cota.ESQUECI_POR_EMAIL, email.toUpperCase(java.util.Locale.ROOT)).orElseThrow();
+
+        assertThat(espera).isGreaterThan(Duration.ofSeconds(1150)).isLessThanOrEqualTo(Duration.ofSeconds(1200));
+        assertThat(consumir(Cota.ESQUECI_POR_EMAIL, email())).isEmpty();
+        relogio().avancar(Duration.ofMinutes(20));
+        assertThat(consumir(Cota.ESQUECI_POR_EMAIL, email)).isEmpty();
+        assertThat(consumir(Cota.ESQUECI_POR_EMAIL, email)).isPresent();
     }
 }

@@ -374,4 +374,44 @@ class IndicesERestricoesIT {
                 + "and conrelid = 'public.refresh_tokens'::regclass"))
                 .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
     }
+
+    // ---- M-0011: password_reset_tokens (V5) --------------------------------------------------------------------
+
+    private static String reset(UUID dono, String hashHex, String usadoEm) {
+        return "insert into password_reset_tokens (id, user_id, token_hash, expires_at, used_at) values ('"
+                + UUID.randomUUID() + "', '" + dono + "', decode('" + hashHex + "', 'hex'), "
+                + "now() + interval '30 minutes', " + usadoEm + ")";
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_password_reset_tokens_e_criada() throws SQLException {
+        // prova: o DER do ADR-0001, só o hash · mata: coluna do token em texto; e-mail na tabela
+        assertThat(colunas("password_reset_tokens", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("token_hash", "bytea NOT NULL"),
+                Map.entry("expires_at", "timestamp with time zone NOT NULL"),
+                Map.entry("used_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("password_reset_tokens")).containsExactly("id");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.password_reset_tokens'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r");
+    }
+
+    @Test
+    void deve_aceitar_um_so_token_vivo_por_usuario_e_hash_unico_quando_password_reset_tokens_recebe()
+            throws SQLException {
+        // prova: «o pedido novo invalida o anterior» é do banco, e usados podem se acumular · mata: sem o índice
+        // parcial; UNIQUE (user_id) sem filtro; hash sem UNIQUE
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
+        String hash = hashNovo();
+        executar(reset(dono, hash, "now()"));
+        executar(reset(dono, hashNovo(), "now()"));
+        executar(reset(dono, hashNovo(), "null"));
+
+        recusado(reset(dono, hashNovo(), "null"), "23505");
+        recusado(reset(dono, hash, "now()"), "23505");
+        recusado(reset(UUID.randomUUID(), hashNovo(), "null"), "23503");
+    }
 }

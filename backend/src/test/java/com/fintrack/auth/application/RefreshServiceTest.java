@@ -79,7 +79,7 @@ class RefreshServiceTest {
     private final List<Boolean> auditadoNaTransacao = new ArrayList<>();
 
     private Optional<RefreshGravado> gravado = Optional.empty();
-    private Optional<VerifiedUser> usuario = Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN")));
+    private Optional<VerifiedUser> usuario = Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), 0));
     private int linhasVivas = 1;
 
     private final RefreshTokenStore tokens = new RefreshTokenStore() {
@@ -98,6 +98,11 @@ class RefreshServiceTest {
         @Override
         public void rotacionar(UUID usado, NovoRefreshToken sucessor) {
             rotacoes.add(new Rotacao(usado, sucessor, emTransacao));
+        }
+
+        @Override
+        public int encerrarSessoes(UUID usuario, Instant quando) {
+            throw new AssertionError("o refresh não encerra todas as sessões");
         }
 
         @Override
