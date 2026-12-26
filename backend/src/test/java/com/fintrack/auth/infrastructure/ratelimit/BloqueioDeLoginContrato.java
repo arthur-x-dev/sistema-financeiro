@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.Reserva;
 import com.fintrack.testsupport.TestClock;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +33,9 @@ abstract class BloqueioDeLoginContrato {
     abstract BloqueioDeLogin bloqueio();
 
     abstract TestClock relogio();
+
+    /** O mesmo adaptador lendo outro relógio, para os casos em que o {@link TestClock}, que só avança, não serve. */
+    abstract BloqueioDeLogin bloqueioCom(Clock relogio);
 
     static String email() {
         return "test-" + UUID.randomUUID() + "@exemplo.com";
@@ -190,6 +197,30 @@ abstract class BloqueioDeLoginContrato {
     }
 
     @Test
+    void deve_permitir_e_contar_quando_o_instante_lido_e_anterior_ao_da_ultima_tentativa_abaixo_do_limiar() {
+        // prova: 1ª à 4ª não bloqueiam, mesmo que quem leu o relógio antes seja atendido depois (concorrência, relógio
+        // acertado para trás) · mata: recusar só porque «agora» é anterior à última; deixar passar sem contar
+        Instant inicio = TestClock.INICIO;
+        RelogioAjustavel relogio = new RelogioAjustavel(inicio);
+        BloqueioDeLogin bloqueio = bloqueioCom(relogio);
+        String email = email();
+        assertThat(bloqueio.reservar(email).permitida()).isTrue();
+
+        relogio.agora = inicio.minusMillis(1);
+        Reserva atrasada = bloqueio.reservar(email);
+
+        assertThat(atrasada.permitida()).as("2ª tentativa, com 1 falha contada").isTrue();
+        assertThat(atrasada.espera()).isEqualTo(Duration.ZERO);
+        assertThat(atrasada.bloqueiaSeFalhar()).isFalse();
+
+        relogio.agora = inicio;
+        assertThat(bloqueio.reservar(email).bloqueiaSeFalhar()).as("3ª").isFalse();
+        assertThat(bloqueio.reservar(email).bloqueiaSeFalhar()).as("4ª").isFalse();
+        assertThat(bloqueio.reservar(email).bloqueiaSeFalhar()).as("5ª: a atrasada contou").isTrue();
+        assertThat(bloqueio.reservar(email).permitida()).as("6ª").isFalse();
+    }
+
+    @Test
     void deve_permitir_exatamente_5_quando_20_tentativas_chegam_juntas() throws Exception {
         // prova: conferir e contar é um passo só · mata: ler o contador e gravar depois
         String email = email();
@@ -215,6 +246,31 @@ abstract class BloqueioDeLoginContrato {
             assertThat(respostas.stream().filter(Reserva::bloqueiaSeFalhar).filter(Reserva::permitida)).hasSize(1);
         } finally {
             piscina.shutdownNow();
+        }
+    }
+
+    /** Relógio que o caso põe onde quiser, inclusive para trás. */
+    private static final class RelogioAjustavel extends Clock {
+
+        private Instant agora;
+
+        private RelogioAjustavel(Instant agora) {
+            this.agora = agora;
+        }
+
+        @Override
+        public Instant instant() {
+            return agora;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zona) {
+            return this;
         }
     }
 }

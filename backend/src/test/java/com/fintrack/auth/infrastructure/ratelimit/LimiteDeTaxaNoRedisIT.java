@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.auth.application.port.out.Cota;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
+import com.fintrack.shared.audit.IpHmac;
 import com.fintrack.testsupport.IntegrationTest;
 import com.fintrack.testsupport.TestClock;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,9 @@ class LimiteDeTaxaNoRedisIT extends LimiteDeTaxaContrato {
 
     @Autowired
     StringRedisTemplate redis;
+
+    @Autowired
+    IpHmac hmac;
 
     @Override
     LimiteDeTaxa limite() {
@@ -55,5 +60,19 @@ class LimiteDeTaxaNoRedisIT extends LimiteDeTaxaContrato {
             assertThat(chave).doesNotContain(ip);
             assertThat(redis.getExpire(chave)).isBetween(1L, Duration.ofHours(2).toSeconds());
         }
+    }
+
+    @Test
+    void deve_guardar_o_balde_com_chave_que_nao_bate_com_o_ip_hash_da_auditoria() {
+        // prova: quem lê o Redis não casa a chave com as linhas da trilha · mata: HMAC do IP sem o prefixo de domínio
+        String ip = "198.51.100.232";
+        String ipHashDaAuditoria = HexFormat.of().formatHex(hmac.de(ip));
+        Set<String> antes = new HashSet<>(redis.keys("*"));
+
+        doContexto.consumir(Cota.LOGIN_POR_IP, ip);
+
+        Set<String> novas = new HashSet<>(redis.keys("*"));
+        novas.removeAll(antes);
+        assertThat(novas).isNotEmpty().allSatisfy(chave -> assertThat(chave).doesNotContain(ipHashDaAuditoria));
     }
 }

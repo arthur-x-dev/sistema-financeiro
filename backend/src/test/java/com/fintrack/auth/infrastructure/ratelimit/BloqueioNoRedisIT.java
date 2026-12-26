@@ -3,11 +3,13 @@ package com.fintrack.auth.infrastructure.ratelimit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
+import com.fintrack.shared.audit.IpHmac;
 import com.fintrack.testsupport.IntegrationTest;
 import com.fintrack.testsupport.TestClock;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.HashSet;
@@ -35,6 +37,9 @@ class BloqueioNoRedisIT extends BloqueioDeLoginContrato {
     @Autowired
     MeterRegistry medidas;
 
+    @Autowired
+    IpHmac hmac;
+
     @Override
     BloqueioDeLogin bloqueio() {
         return doContexto;
@@ -43,6 +48,12 @@ class BloqueioNoRedisIT extends BloqueioDeLoginContrato {
     @Override
     TestClock relogio() {
         return doRelogio;
+    }
+
+    /** O adaptador do Redis direto: o bean leria o relógio da aplicação, e a queda para a memória esconderia o script. */
+    @Override
+    BloqueioDeLogin bloqueioCom(Clock outro) {
+        return new BloqueioNoRedis(redis, new ChavesDoLimite(hmac), outro);
     }
 
     private Set<String> chaves() {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.testsupport.TestClock;
+import java.time.Clock;
 import org.junit.jupiter.api.Test;
 
 /** M-0010: o contrato do bloqueio no adaptador de reserva (Redis fora), e o teto de memória dele. */
@@ -20,6 +21,11 @@ class BloqueioEmMemoriaTest extends BloqueioDeLoginContrato {
     @Override
     TestClock relogio() {
         return relogio;
+    }
+
+    @Override
+    BloqueioDeLogin bloqueioCom(Clock outro) {
+        return new BloqueioEmMemoria(outro, 1000);
     }
 
     @Test

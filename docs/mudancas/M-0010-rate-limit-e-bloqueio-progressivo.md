@@ -3,7 +3,7 @@ id: M-0010
 titulo: Limitar as tentativas de login e cadastro e bloquear o e-mail de forma progressiva (429 com Retry-After)
 origem: docs/fases/fase-1.md, seção «M-0010»; D6 aprovada em 2026-12-20; gate da M-0007 (entra antes da M-0008); ADR-0001 (seções 1 e 2); ADR-0002 (4.2, 4.4, M3, M12); aval geral do Arthur em 2026-12-25 para a opção recomendada nas decisões de gate
 status: expectativa
-expectativa_commit:
+expectativa_commit: c48a50d
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/resources/application.yml
@@ -30,6 +30,7 @@ testes:
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/BloqueioDeLoginContrato.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/BloqueioEmMemoriaTest.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/BloqueioNoRedisIT.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/BloqueioComReservaTest.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/LimiteDeTaxaContrato.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/LimiteDeTaxaEmMemoriaTest.java
   - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/LimiteDeTaxaNoRedisIT.java
@@ -238,5 +239,125 @@ casos de perfil do `LimiteConfiguracaoTest`.
 - [ ] `README.md` com as duas variáveis em «Configuração»
 - [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
+## Emenda 1 (2026-12-25, depois do confronto da 1ª rodada)
+
+Entra pelo aval geral do Arthur em 2026-12-25 («aprove todos as decisoes tomadas, tem meu aval»). **Ele não examinou
+esta emenda.** O DIVERGE foi aceito por quem pediu o confronto, com as causas propostas (`I` no código, `E` nos testes);
+a confirmação das causas continua sendo do Arthur.
+
+**O que muda:** só os testes. O comportamento pedido em «O quê» e «Como» é o mesmo.
+
+**Por quê:** o bloqueio em memória recusa tentativa abaixo do limiar quando o instante lido é anterior ao da última
+tentativa permitida, e o único teste que via isso dependia da ordem das threads. Dois mutantes (`r14`, `r19`)
+sobreviveram.
+
+| Caso novo | `prova:` · `mata:` | Nasce |
+|---|---|---|
+| `BloqueioDeLoginContrato.deve_permitir_e_contar_quando_o_instante_lido_e_anterior_ao_da_ultima_tentativa_abaixo_do_limiar` (memória e Redis) | 1ª à 4ª não bloqueiam, mesmo que quem leu o relógio antes seja atendido depois · recusar só porque «agora» é anterior à última; deixar passar sem contar | vermelho na memória, verde no Redis |
+| `BloqueioComReservaTest.deve_zerar_a_contagem_em_memoria_quando_o_login_vale_com_o_redis_fora` | o login certo zera também durante a queda · liberar só no Redis (`r19`) | verde |
+| `LimiteDeTaxaNoRedisIT.deve_guardar_o_balde_com_chave_que_nao_bate_com_o_ip_hash_da_auditoria` | quem lê o Redis não casa a chave com a trilha · HMAC do IP sem o prefixo de domínio (`r14`) | verde |
+
+O contrato ganhou `bloqueioCom(Clock)`: o `TestClock` só avança, e o caso precisa de um instante anterior. No Redis ele
+monta o `BloqueioNoRedis` direto, para a queda para a memória não esconder o script.
+
+**Conferência** (`task test:filtro -- BloqueioEmMemoriaTest,BloqueioComReservaTest,BloqueioNoRedisIT,LimiteDeTaxaNoRedisIT`):
+34 casos, 1 vermelho, o da memória, em «2ª tentativa, com 1 falha contada». `task lint` verde. Mutantes num clone no
+scratchpad, com o `sha256` de cada arquivo restaurado:
+
+- script Lua com o mesmo defeito da memória → morto pelo caso novo no `BloqueioNoRedisIT`;
+- `r19` → morto pelo `BloqueioComReservaTest`;
+- `r14` → morto pelo caso novo do `LimiteDeTaxaNoRedisIT`;
+- correção candidata (recusar só com `falhas >= FALHAS_ATE_BLOQUEAR`) → `BloqueioEmMemoriaTest` com 13 de 13 verdes. Não
+  foi aplicada ao repositório e não cobre a leitura do relógio dentro da atualização atômica.
+
+**Para o próximo confronto:** os testes da emenda são commitados antes da correção, e `expectativa_commit` passa a ser
+esse commit. O critério «`git diff <expectativa_commit> -- backend/src/test tests` vazio» vale a partir dele.
+
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1ª rodada (2026-12-25, working tree sobre `c48a50d`): DIVERGE
+
+Texto preservado como foi escrito, antes da Emenda 1.
+
+**Veredito: DIVERGE** — com o Redis fora, o bloqueio em memória recusa com 429 tentativas abaixo do limiar quando elas
+chegam juntas; por isso um teste da própria ficha é instável.
+
+### Relatório mecânico
+`task confrontar -- M-0010` (rodado antes de qualquer escrita na ficha): 31 arquivos, todos no escopo, nenhum teste
+alterado, `api.yml` alterado → CONFORME (mecânico).
+
+### Suíte
+- `task cover`, no estado final: verde, 606 de unidade e 217 IT+E2E, gate do JaCoCo cumprido.
+- `task lint`, `task api:check` (sem quebra), `task db:check` e `task secrets`: verdes.
+- `task mutation`: 110 de 144 (76%), acima dos 70%; test strength 96%.
+- `task scan` e `task smoke` **não** foram repetidos aqui; valem as execuções de quem pediu o confronto (o `smoke` é
+  anterior à retirada da descrição do cabeçalho `Retry-After`).
+- `git diff c48a50d -- backend/src/test tests` vazio: nenhum teste foi alterado.
+- **Instável:** `BloqueioEmMemoriaTest...deve_permitir_exatamente_5_quando_20_tentativas_chegam_juntas` caiu numa rodada
+  cujo mutante era só no `docker-compose.yml` (5 esperadas, 2 permitidas). Uma queda em cerca de 17 rodadas de unidade
+  com mutantes que não tocam a regra. O verde da suíte depende de sorte.
+
+### DIVERGE
+**1. Tentativa abaixo do limiar recusada (causa proposta: `I`).** `BloqueioEmMemoria.seguinte` recusa sempre que
+`agora.isBefore(anterior.ultima() + bloqueio)`. Abaixo de 5 falhas o bloqueio é zero, e a condição vira «`agora` é
+anterior à última tentativa». `agora` é lido **fora** do bloco sincronizado da `MemoriaLimitada`, então em concorrência
+(ou com o relógio voltando) uma tentativa mais velha entra depois de uma mais nova e leva 429, sem `LOGIN_FAILED`. O
+script do `BloqueioNoRedis` só recusa `if n >= limiar`: as duas cópias da regra divergem.
+- Prova determinística (sonda temporária no clone, já removida): relógio 1 ms atrás, 2ª tentativa com 1 falha contada →
+  recusada.
+- Com `Clock.systemUTC()` e 4 tentativas simultâneas por e-mail: 2999 de 80000 recusadas (3,7%).
+- Contraria «Depois de 5 senhas erradas» (O quê) e «1ª à 4ª não bloqueiam» (Como).
+- Caminho sugerido, não testado: recusar só com `falhas >= FALHAS_ATE_BLOQUEAR`, como no script, e ler o relógio dentro
+  da atualização atômica.
+
+**2. Os testes da ficha deixam passar o item 1 e dois mutantes (causa proposta: `E`).** A expectativa é do `qa-tester`.
+- O item 1 só é pego por acaso: falta um caso determinístico no `BloqueioDeLoginContrato` (relógio que volta).
+- `r19` sobreviveu: sem `emMemoria.liberar` no `BloqueioComReserva`, o login certo **durante a queda** não zera nada, e
+  nenhum teste vê. O código está certo; a prova falta.
+- `r14` sobreviveu: sem o prefixo de domínio, a chave do IP no Redis fica igual ao `ip_hash` da auditoria, o que a ficha
+  proíbe, e nenhum teste vê. O código está certo; a prova falta.
+
+### Mutantes
+44, um a um, em dois clones no scratchpad, com `task test:filtro`; 42 mortos, 2 sobreviventes (`r14`, `r19`). `sha256`
+de cada arquivo (12 primeiros) igual antes, depois e ao do working tree. Desvio do procedimento: a troca foi feita por
+script, não pelo `Edit`. Uma rodada foi interrompida por mim no meio e deixou o `LoginService` mutado no clone; vista por
+comparação com o working tree e restaurada antes de repetir.
+
+| Arquivo | `sha256` | Mutantes mortos (quem matou) |
+|---|---|---|
+| `LoginService` | `1dc145937a23` | u01 senha antes do bloqueio, u02 e-mail antes do IP, u03 bloqueio ignorado, u04 sucesso não zera, u05 recusa zera, u06 sem `LOGIN_BLOCKED` (`LoginServiceTest`) |
+| `CadastroController` | `3a6cb8fe8268` | u07 limite depois de cadastrar, u08 IP do `X-Forwarded-For` (`CadastroWebTest`) |
+| `RegraDoBloqueio` | `57c855ddb7b0` | u09 limiar 4, u10 limiar 6, u11 teto de 64 min, u12 memória de 15 min (`BloqueioEmMemoriaTest`) |
+| `BloqueioEmMemoria` | `ca5fb340d5a7` | u13 recusa renova, u14 `liberar` vazio (contrato em memória) |
+| `MemoriaLimitada` | `9de9536d0d11` | u15 sem teto, u16 ordem de inserção (testes de teto) |
+| `ChavesDoLimite` | `e7a5fa433c59` | u17 sem normalizar, u18 `toLowerCase(ROOT)` (contrato); r08 e-mail em claro (`BloqueioNoRedisIT`), r11 IP em claro (`LimiteDeTaxaNoRedisIT`) |
+| `TetosPorIp` | `bde6d9aa1fd3` | u19 janela do login, u20 `refillIntervally` (`LimiteDeTaxaEmMemoriaTest`), r20 teto zero (`ConfiguracaoDeLimiteInvalidaIT`) |
+| `LimiteDeTaxaEmMemoria` | `ff5401deb6d4` | u21 um balde para as duas cotas (contrato) |
+| `application.yml` | `bd579d3202de` | u22 padrão 1000 (`LimiteConfiguracaoTest`), r18 sem timeout (`LimiteComRedisForaIT`) |
+| `docker-compose.yml` | `2325898d3e4f` | u23 padrão 1000 (`LimiteConfiguracaoTest`) |
+| `BloqueioNoRedis` | `1cf7b9b2dfa0` | r01 limiar, r02 sem teto, r03 sem dobrar, r04 recusa renova, r05 nunca esquece, r06 sem TTL, r07 não apaga, r10 não atômico (`BloqueioNoRedisIT`) |
+| `BloqueioComReserva` | `5672720df224` | r09 só memória (`BloqueioNoRedisIT`), r17 falha aberta (`LimiteComRedisForaIT`) |
+| `LimiteDeTaxaNoRedis` | `8a5093da0314` | r12 sem TTL, r13 `requestTimeout` (`LimiteDeTaxaNoRedisIT`) |
+| `QuedaParaMemoria` | `e58ed50785dd` | r15 erro sobe, r16 sem métrica (`LimiteComRedisForaIT`) |
+| `LoginController` | `68faeb841be5` | r21 429 sem `Retry-After` no contrato (`OpenApiCompletudeIT`) |
+
+### Análise do diff
+- **Faz o pedido**, salvo o item 1. 429 e `Retry-After` no login e no cadastro, ordem IP → reserva → senha, chaves por
+  HMAC, queda para memória com métrica, timeouts de 500 ms, variáveis no `application.yml`, compose, `.env.example` e
+  README, `api.yml` e 429 com descrição por chave nos dois bundles.
+- Lua x `RegraDoBloqueio`: números passados como argumento e fórmula equivalente; a diferença é a do item 1.
+- `MemoriaLimitada`: descartar um balde em uso só dá um balde novo ao próximo pedido; é o LRU aceito na ficha.
+- Conexão compartilhada e `ProxyManager` por pedido: sem defeito achado; queda, demora e volta passam no
+  `LimiteComRedisForaIT`.
+- O log da `QuedaParaMemoria` leva só o nome da classe da exceção: sem e-mail, IP ou chave.
+- `liberar` antes da transação da sessão: segue a ficha; se a transação falhar, a senha estava certa.
+- **A mais:** o teto entra na chave do IP (mudar a configuração começa um balde novo); `liberar` limpa também a memória.
+  `TODO.md` mudou (fora de `arquivos:`, permitido pelo hook) e a frase «falta o confronto» precisa ser atualizada no
+  fechamento.
+- **Para saber, sem ser DIVERGE:** erro do `verify` (banco fora) conta como falha do e-mail; login certo durante a queda
+  não zera o que o Redis guardou de antes.
+
+### `artefatos:` e `regras:`
+`docs/artifacts/api.yml` regenerado e igual ao gerado. Regra 2: Bucket4j com Lettuce é o do ADR-0001, seção 1; nenhuma
+mudança de stack. Regra 4: docs em pt-BR; nada commitado nem enviado.
