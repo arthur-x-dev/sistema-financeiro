@@ -21,4 +21,7 @@ public interface RefreshTokenStore {
 
     /** Revoga por reuso o que ainda vale na família e devolve quantas linhas mudou. Exige a família travada. */
     int revogarFamilia(UUID familia, Instant quando);
+
+    /** Encerra todas as sessões do usuário, travando antes cada família, e devolve quantas linhas mudou. */
+    int encerrarSessoes(UUID usuario, Instant quando);
 }

@@ -1,6 +1,7 @@
 package com.fintrack.users.application.port.out;
 
 import com.fintrack.users.application.port.in.ConsentPurpose;
+import com.fintrack.users.application.port.in.UserContact;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import java.time.Instant;
 import java.util.Optional;
@@ -23,6 +24,15 @@ public interface UserStore {
 
     /** O usuário com esse id, se não foi apagado e está {@code ACTIVE}, com os papéis de agora. */
     Optional<VerifiedUser> buscarAtivo(UUID id);
+
+    /** O usuário não apagado e {@code ACTIVE} com esse e-mail, sem olhar a caixa. */
+    Optional<UserContact> buscarContatoAtivo(String email);
+
+    /** Troca o hash e sobe a versão do usuário {@code ACTIVE}; vazio se não há um com esse id. */
+    Optional<UserContact> trocarSenha(UUID id, String passwordHash, Instant quando);
+
+    /** Segura a linha até o fim da transação e diz se ela ainda está {@code ACTIVE} e na versão dada. */
+    boolean travarSeInalterado(UUID id, long versao);
 
     void inserirConsentimento(UUID usuario, ConsentPurpose finalidade, String versaoDaPolitica, Instant concedidoEm);
 }

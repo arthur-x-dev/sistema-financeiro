@@ -15,7 +15,7 @@ import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 
 /**
- * O limite por IP partilhado entre as instâncias (Bucket4j). Usa a conexão que o Spring já mantém, pedida a cada
+ * O limite partilhado entre as instâncias (Bucket4j). Usa a conexão que o Spring já mantém, pedida a cada
  * operação: a aplicação sobe sem Redis e volta a ele sozinha. O prazo é o do comando do Lettuce
  * ({@code spring.data.redis.timeout}), não o {@code requestTimeout} do Bucket4j, que mede pelo {@link Clock}.
  */
@@ -25,10 +25,10 @@ final class LimiteDeTaxaNoRedis implements LimiteDeTaxa {
 
     private final RedisConnectionFactory conexoes;
     private final ChavesDoLimite chaves;
-    private final TetosPorIp tetos;
+    private final TetosDasCotas tetos;
     private final RelogioDoBalde relogio;
 
-    LimiteDeTaxaNoRedis(RedisConnectionFactory conexoes, ChavesDoLimite chaves, TetosPorIp tetos, Clock clock) {
+    LimiteDeTaxaNoRedis(RedisConnectionFactory conexoes, ChavesDoLimite chaves, TetosDasCotas tetos, Clock clock) {
         this.conexoes = conexoes;
         this.chaves = chaves;
         this.tetos = tetos;
@@ -36,11 +36,11 @@ final class LimiteDeTaxaNoRedis implements LimiteDeTaxa {
     }
 
     @Override
-    public Optional<Duration> consumir(Cota cota, String ip) {
-        byte[] chave = chaves.doIp(cota, tetos.de(cota), ip).getBytes(StandardCharsets.UTF_8);
+    public Optional<Duration> consumir(Cota cota, String chave) {
+        byte[] noRedis = chaves.daCota(cota, tetos.de(cota), chave).getBytes(StandardCharsets.UTF_8);
         BucketConfiguration balde = BucketConfiguration.builder().addLimit(tetos.banda(cota)).build();
         try (RedisConnection conexao = conexoes.getConnection()) {
-            return EsperaDoBalde.de(baldes(conexao).builder().build(chave, () -> balde)
+            return EsperaDoBalde.de(baldes(conexao).builder().build(noRedis, () -> balde)
                     .tryConsumeAndReturnRemaining(1));
         }
     }

@@ -33,11 +33,13 @@ class LimiteConfig {
         @Bean
         LimiteDeTaxa limiteDeTaxa(@Value("${fintrack.rate-limit.login-por-minuto-por-ip}") int login,
                 @Value("${fintrack.rate-limit.cadastro-por-hora-por-ip}") int cadastro,
+                @Value("${fintrack.rate-limit.esqueci-por-hora-por-ip}") int esqueci,
                 RedisConnectionFactory conexoes, IpHmac hmac, Clock clock, QuedaParaMemoria queda) {
             LimiteDeTaxa noRedis = new LimiteDeTaxaNoRedis(conexoes, new ChavesDoLimite(hmac),
-                    new TetosPorIp(login, cadastro), clock);
-            LimiteDeTaxa emMemoria = new LimiteDeTaxaEmMemoria(clock, login, cadastro, MAX_CHAVES);
-            return (cota, ip) -> queda.tentar(() -> noRedis.consumir(cota, ip), () -> emMemoria.consumir(cota, ip));
+                    new TetosDasCotas(login, cadastro, esqueci), clock);
+            LimiteDeTaxa emMemoria = new LimiteDeTaxaEmMemoria(clock, login, cadastro, esqueci, MAX_CHAVES);
+            return (cota, chave) -> queda.tentar(() -> noRedis.consumir(cota, chave),
+                    () -> emMemoria.consumir(cota, chave));
         }
 
         @Bean

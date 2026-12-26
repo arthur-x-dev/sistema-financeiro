@@ -2,9 +2,9 @@
 id: M-0011
 titulo: Redefinir a senha por um link de uso único enviado por e-mail, encerrando as sessões
 origem: docs/fases/fase-1.md (M-0011, D6 e D8), ADR-0001 (tabelas, rotas, módulos), ADR-0002
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: a7a3bea
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -285,7 +285,8 @@ tempo do 202; TLS e autenticação do SMTP real; o comportamento do processo ao 
 
 ## Aprovação
 
-Aguarda o Arthur. O aval geral de 2026-12-25 cobre as recomendações acima.
+Aprovada pelo aval geral do Arthur de 2026-12-25 («Sim, igual às anteriores»): vale a opção recomendada em cada decisão,
+inclusive a de não cortar a mudança em duas. Ele respondeu só a D8; as demais ele não examinou uma a uma.
 
 ## Pronto quando
 

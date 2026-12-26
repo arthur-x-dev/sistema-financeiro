@@ -69,8 +69,8 @@ M-0022) têm como executor o agente que a decisão D10 (Q10) definir.
 | V2 | M-0005 | `audit_log` |
 | V3 | M-0006 | `users` (com `citext`), `consents` |
 | V4 | M-0007 | `refresh_tokens` |
-| V5 | M-0009 | `revoked_access_tokens` (M3), configuração do ShedLock já existe na V1 |
-| V6 | M-0011 | `password_reset_tokens` |
+| V5 | M-0011 | `password_reset_tokens` |
+| V6 | M-0009 | `revoked_access_tokens` (M3), configuração do ShedLock já existe na V1 |
 | V7 | M-0014 | `data_exports` (tabela fora do DER; ver D9) |
 
 Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar, nasce o `MigracaoSobreDadosIT` (4.5).
@@ -234,7 +234,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 ### M-0009 — Logout e revogação do access token com reserva no Postgres
 
 - **Objetivo:** `POST /auth/logout` revoga a família do refresh, apaga o cookie e grava o `jti` no Redis **e** em
-  `revoked_access_tokens` (V5); com o Redis fora a verificação consulta o Postgres, com os dois fora 503 (M3, B10 com
+  `revoked_access_tokens` (V6); com o Redis fora a verificação consulta o Postgres, com os dois fora 503 (M3, B10 com
   Toxiproxy). Liga o ShedLock de verdade (`@EnableSchedulerLock`, `LockProvider` JDBC) com o job de limpeza dos `jti`
   vencidos. E2E 1 verde.
 - **`arquivos:`** `backend/src/main/java/com/fintrack/{auth,security}/**`, `backend/src/main/java/com/fintrack/shared/scheduling/**`,
@@ -263,7 +263,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 ### M-0011 — Esqueci minha senha e reset
 
 - **Objetivo:** `POST /auth/password/forgot` sempre 202 com corpo igual (existindo ou não o e-mail), com rate limit;
-  token de uso único com 30 min (V6, hash); e-mail pelo Mailpit; `POST /auth/password/reset` troca a senha e revoga
+  token de uso único com 30 min (V5, hash); e-mail pelo Mailpit; `POST /auth/password/reset` troca a senha e revoga
   todas as famílias de refresh. **Fecha o fluxo de auth** (marco da A4 para o front começar).
 - **Desenho (decidido aqui, o Arthur pode vetar):** o e-mail sai pela porta `notifications.application.port.in.NotificationSender`
   num `notifications` mínimo (só e-mail SMTP, sem tabela, sem regra), que a Fase 4 amplia. Alternativa rejeitada:
@@ -422,8 +422,8 @@ flowchart TD
   M29 --> M12
   M29 --> M13["M-0013 consentimentos"]
   M29 --> M16["M-0016 admin"]
-  M08 --> M09["M-0009 logout + revogação (V5)"]
-  M08 --> M11["M-0011 forgot/reset (V6)"]
+  M08 --> M09["M-0009 logout + revogação (V6)"]
+  M08 --> M11["M-0011 forgot/reset (V5)"]
   M10 --> M11
   M08 --> M12["M-0012 perfil + senha"]
   M09 --> M14["M-0014 exportação (V7)"]

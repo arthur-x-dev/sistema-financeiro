@@ -69,29 +69,34 @@ public final class LoginService implements Login {
             throw new LimiteExcedidoException(reserva.espera());
         }
         Optional<VerifiedUser> usuario = credenciais.verify(comando.email(), comando.password());
-        if (usuario.isEmpty()) {
-            auditarRecusa(ACAO_RECUSA, comando.ip());
-            if (reserva.bloqueiaSeFalhar()) {
-                auditarRecusa(ACAO_BLOQUEIO, comando.ip());
-            }
-            return Optional.empty();
+        Optional<LoginResult> sessao = usuario.flatMap(u -> abrirSessao(u, comando.ip()));
+        if (sessao.isPresent()) {
+            bloqueio.liberar(comando.email());
+            return sessao;
         }
-        bloqueio.liberar(comando.email());
-        return Optional.of(abrirSessao(usuario.get(), comando.ip()));
+        auditarRecusa(ACAO_RECUSA, comando.ip());
+        if (reserva.bloqueiaSeFalhar()) {
+            auditarRecusa(ACAO_BLOQUEIO, comando.ip());
+        }
+        return Optional.empty();
     }
 
     private void auditarRecusa(String acao, String ip) {
         trilha.registrar(new EventoDeAuditoria(null, acao, TIPO_DA_ENTIDADE, null, ip, null));
     }
 
-    private LoginResult abrirSessao(VerifiedUser usuario, String ip) {
+    /** Vazio se a senha mudou depois de conferida: a sessão que nasceria dela escaparia da redefinição (M-0011). */
+    private Optional<LoginResult> abrirSessao(VerifiedUser usuario, String ip) {
         Instant agora = clock.instant();
         SessaoEmitida nova = SessaoEmitida.para(usuario, UUID.randomUUID(), agora, agora, emissor);
-        transacao.executeWithoutResult(status -> {
+        return transacao.execute(status -> {
+            if (!credenciais.stillValid(usuario)) {
+                return Optional.empty();
+            }
             tokens.inserir(nova.registro());
             trilha.registrar(new EventoDeAuditoria(usuario.id(), ACAO_SUCESSO, TIPO_DA_ENTIDADE, usuario.id(), ip,
                     null));
+            return Optional.of(nova.resultado());
         });
-        return nova.resultado();
     }
 }

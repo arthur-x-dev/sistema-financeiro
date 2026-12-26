@@ -56,7 +56,7 @@ public final class RefreshService implements Refresh {
     }
 
     private Desfecho decidir(RefreshCommand comando) {
-        Optional<RefreshGravado> achado = tokens.travarFamilia(SessaoEmitida.sha256(comando.refreshToken()));
+        Optional<RefreshGravado> achado = tokens.travarFamilia(TokenOpaco.sha256(comando.refreshToken()));
         if (achado.isEmpty()) {
             return Desfecho.recusado();
         }

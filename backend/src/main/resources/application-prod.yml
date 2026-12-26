@@ -4,7 +4,13 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+# Sem valor padrão: faltando, a partida falha, em vez de mandar por e-mail um link para localhost (M-0011).
+spring:
+  mail:
+    host: ${SPRING_MAIL_HOST:}
 # O que vai ao ar fecha o cadastro sozinho depois do primeiro usuário (decisão D1 da M-0006).
 fintrack:
   signup:
     mode: ${FINTRACK_SIGNUP_MODE:FIRST_USER_ONLY}
+  app:
+    base-url: ${FINTRACK_APP_BASE_URL:}

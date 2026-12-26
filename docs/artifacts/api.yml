@@ -163,6 +163,113 @@ paths:
                     detail: Esta sessão não é mais válida. Entre novamente.
                     instance: /api/v1/auth/refresh
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/auth/password/reset:
+    post:
+      tags:
+      - password-reset-controller
+      summary: Troca a senha com o token recebido por e-mail
+      description: "Encerra todas as sessões da conta e não abre uma nova. Um access\
+        \ token já emitido vale até expirar, no máximo 15 minutos."
+      operationId: redefinirSenha
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+            examples:
+              redefinicao:
+                description: redefinicao
+                value:
+                  token: exemplo-token-do-link
+                  password: exemplo-senha-longa-123
+        required: true
+      responses:
+        "204":
+          description: Senha trocada e sessões encerradas. É preciso entrar de novo.
+        "400":
+          description: "Corpo inválido, ou token que não vale: desconhecido, usado,\
+            \ vencido ou de conta que não está ativa."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/auth/password/reset
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Este link não vale mais. Peça um novo.
+                      field: token
+  /api/v1/auth/password/forgot:
+    post:
+      tags:
+      - password-reset-controller
+      summary: Pede por e-mail o link para redefinir a senha
+      description: "A resposta é a mesma exista ou não a conta. O link vale 30 minutos,\
+        \ uma vez só, e um pedido novo invalida o anterior."
+      operationId: esqueciMinhaSenha
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+            examples:
+              pedido:
+                description: pedido
+                value:
+                  email: ana@exemplo.com
+        required: true
+      responses:
+        "202":
+          description: "Pedido aceito. Se houver uma conta ativa com este e-mail,\
+            \ o link chega nela."
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/auth/password/forgot
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "429":
+          description: Muitos pedidos deste IP ou para este e-mail na última hora.
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
+                    instance: /api/v1/auth/password/forgot
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
   /api/v1/auth/login:
     post:
       tags:
@@ -380,6 +487,36 @@ components:
       - accessToken
       - expiresIn
       - tokenType
+    ResetPasswordRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          description: "Token do link recebido por e-mail (o que vem depois de #token=)."
+          maxLength: 128
+          minLength: 1
+        password:
+          type: string
+          format: password
+          description: "Senha nova, de 12 a 128 caracteres, sem regra de composiçã\
+            o."
+          maxLength: 128
+          minLength: 12
+      required:
+      - password
+      - token
+    ForgotPasswordRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: "E-mail do cadastro, sem diferenciar maiúsculas."
+          example: ana@exemplo.com
+          maxLength: 254
+          minLength: 1
+      required:
+      - email
     LoginRequest:
       type: object
       properties:

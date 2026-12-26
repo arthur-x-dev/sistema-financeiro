@@ -1,18 +1,28 @@
 package com.fintrack.auth.infrastructure;
 
+import com.fintrack.auth.application.ForgotPasswordService;
 import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.RefreshService;
+import com.fintrack.auth.application.ResetPasswordService;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.Refresh;
+import com.fintrack.auth.application.port.in.RequestPasswordReset;
+import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
+import com.fintrack.auth.application.port.out.AvisoDeRedefinicao;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
+import com.fintrack.auth.application.port.out.PasswordResetTokenStore;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
+import com.fintrack.notifications.application.port.in.NotificationSender;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
+import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -56,6 +66,38 @@ class AuthConfig {
                 TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
             return new RefreshService(usuarios, tokens, emissor, trilha, clock, new TransactionTemplate(transacoes));
         }
+
+        @Bean
+        PasswordResetTokenStore passwordResetTokenStore(JdbcTemplate jdbc) {
+            return new PasswordResetTokenStoreJdbc(jdbc);
+        }
+
+        @Bean
+        AvisoDeRedefinicao avisoDeRedefinicao(NotificationSender correio, MessageSource mensagens,
+                @Value("${fintrack.app.base-url:}") String base) {
+            return new AvisoDeRedefinicaoPorEmail(correio, mensagens, base);
+        }
+
+        @Bean
+        FilaDeEnvio filaDeEnvio() {
+            return new FilaDeEnvio();
+        }
+
+        @Bean
+        RequestPasswordReset requestPasswordReset(LimiteDeTaxa limite, FilaDeEnvio fila, FindActiveUserByEmail usuarios,
+                PasswordResetTokenStore tokens, AvisoDeRedefinicao aviso, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager transacoes) {
+            return new ForgotPasswordService(limite, fila::enfileirar, usuarios, tokens, aviso, trilha, clock,
+                    new TransactionTemplate(transacoes));
+        }
+
+        @Bean
+        ResetPassword resetPassword(PasswordResetTokenStore tokens, ChangePassword senhas, RefreshTokenStore sessoes,
+                BloqueioDeLogin bloqueio, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager transacoes) {
+            return new ResetPasswordService(tokens, senhas, sessoes, bloqueio, trilha, clock,
+                    new TransactionTemplate(transacoes));
+        }
     }
 
     /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
@@ -72,6 +114,20 @@ class AuthConfig {
 
         @Bean
         Refresh refresh() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        RequestPasswordReset requestPasswordReset() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        ResetPassword resetPassword() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

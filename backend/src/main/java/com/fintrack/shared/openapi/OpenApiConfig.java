@@ -31,6 +31,9 @@ public class OpenApiConfig {
     /** Rotas em que o mesmo status tem um segundo código: o cliente precisa saber distinguir os dois. */
     private static final Map<String, String> SEGUNDO_CODIGO = Map.of("/api/v1/auth/refresh 401", "token-reused");
 
+    /** O corpo desta rota não tem e-mail: o exemplo de 400 dela aponta o token. */
+    private static final String REDEFINICAO = "/api/v1/auth/password/reset";
+
     @Bean
     OpenAPI fintrackOpenApi() {
         return new OpenAPI().info(new Info().title("FinTrack API").version("v1"));
@@ -71,8 +74,10 @@ public class OpenApiConfig {
         if (codigo.equals("validation")) {
             // LinkedHashMap, e não Map.of: a ordem das chaves vai para o docs/artifacts/api.yml (M-0028)
             Map<String, Object> erro = new LinkedHashMap<>();
-            erro.put("message", fabrica.texto("jakarta.validation.constraints.Email.message", LOCALE));
-            erro.put("field", "email");
+            boolean redefinicao = caminho.equals(REDEFINICAO);
+            erro.put("message", fabrica.texto(
+                    redefinicao ? "validation.reset-token" : "jakarta.validation.constraints.Email.message", LOCALE));
+            erro.put("field", redefinicao ? "token" : "email");
             mapa.put("errors", List.of(erro));
         }
         return mapa;

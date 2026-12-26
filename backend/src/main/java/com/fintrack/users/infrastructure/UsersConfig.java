@@ -1,10 +1,13 @@
 package com.fintrack.users.infrastructure;
 
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.users.application.ChangePasswordService;
 import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
 import com.fintrack.users.application.VerifyCredentialsService;
+import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
+import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.RegisterUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import com.fintrack.users.application.port.out.PasswordHasher;
@@ -50,6 +53,16 @@ class UsersConfig {
         @Bean
         FindActiveUser findActiveUser(UserStore usuarios) {
             return usuarios::buscarAtivo;
+        }
+
+        @Bean
+        FindActiveUserByEmail findActiveUserByEmail(UserStore usuarios) {
+            return usuarios::buscarContatoAtivo;
+        }
+
+        @Bean
+        ChangePassword changePassword(UserStore usuarios, PasswordHasher hasher, Clock clock) {
+            return new ChangePasswordService(usuarios, hasher, clock);
         }
 
         @Bean
