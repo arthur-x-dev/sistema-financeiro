@@ -6,6 +6,7 @@ import com.fintrack.auth.application.port.in.LoginResult;
 import com.fintrack.shared.openapi.Problema;
 import com.fintrack.shared.problem.NaoAutenticadoException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -55,6 +56,10 @@ public class LoginController {
         @ApiResponse(responseCode = "400", description = "openapi.login.400",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
         @ApiResponse(responseCode = "401", description = "openapi.login.401",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "429", description = "openapi.login.429",
+                headers = @Header(name = "Retry-After",
+                        schema = @Schema(type = "integer", format = "int32")),
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
     ResponseEntity<LoginResponse> entrar(@Valid @RequestBody LoginRequest pedido, HttpServletRequest http) {

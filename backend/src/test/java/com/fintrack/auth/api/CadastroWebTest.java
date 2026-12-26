@@ -4,6 +4,7 @@ import static com.fintrack.testsupport.ProblemaMatchers.campos;
 import static com.fintrack.testsupport.ProblemaMatchers.problema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,14 +14,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fintrack.auth.application.port.in.LimiteDoCadastro;
 import com.fintrack.shared.problem.AcessoProibidoException;
 import com.fintrack.shared.problem.ConflitoException;
+import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import com.fintrack.users.application.port.in.RegisterUser;
 import com.fintrack.users.application.port.in.RegisterUserCommand;
 import com.fintrack.users.application.port.in.RegisteredUser;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +68,9 @@ class CadastroWebTest {
 
     @MockitoBean
     RegisterUser registrar;
+
+    @MockitoBean
+    LimiteDoCadastro limite;
 
     private static String json(Map<String, Object> corpo) {
         return Cadastros.json(corpo);
@@ -347,5 +354,44 @@ class CadastroWebTest {
         // quando e então: sem @WithMockUser e sem Authorization
         mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON).content(json(Cadastros.corpo(EMAIL))))
                 .andExpect(status().isCreated());
+    }
+
+    // ---- M-0010: limite por IP ------------------------------------------------------------------------------
+
+    @Test
+    void deve_responder_429_com_retry_after_sem_chamar_o_cadastro_quando_o_ip_estourou() throws Exception {
+        // prova: o limite vem antes do caso de uso (Argon2 e a resposta 409) · mata: limitar depois de cadastrar
+        doThrow(new LimiteExcedidoException(Duration.ofMillis(359_001))).when(limite).exigir(any());
+
+        mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON).content(json(Cadastros.corpo(EMAIL))))
+                .andExpect(problema(429, "rate-limited", Cadastros.ROTA))
+                .andExpect(header().string("Retry-After", "360"));
+
+        verifyNoInteractions(registrar);
+    }
+
+    @Test
+    void deve_cobrar_o_limite_do_ip_da_conexao_e_nao_do_x_forwarded_for_quando_cadastra() throws Exception {
+        // prova: só o remoteAddr (o XFF é da M-0021) · mata: chave pelo cabeçalho
+        aceitaComo(UUID.randomUUID(), EMAIL, List.of("USER"));
+
+        mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON)
+                .header("X-Forwarded-For", "198.51.100.77")
+                .with(pedido -> {
+                    pedido.setRemoteAddr("203.0.113.7");
+                    return pedido;
+                })
+                .content(json(Cadastros.corpo(EMAIL)))).andExpect(status().isCreated());
+
+        verify(limite).exigir("203.0.113.7");
+    }
+
+    @Test
+    void deve_nao_gastar_o_limite_quando_o_corpo_e_invalido() throws Exception {
+        // prova: erro de digitação não consome os 10 por hora · mata: limite antes da validação
+        mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(limite);
     }
 }

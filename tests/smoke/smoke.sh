@@ -3,10 +3,11 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
-#       (chave do JWT que não chega ao app, cadastro fechado).
+#       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
+#       (Redis inalcançável pelo app).
 # Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -112,6 +113,21 @@ partes="$(json "len(d['accessToken'].split('.'))" < "$trabalho/corpo")"
 [ "$partes" = "3" ] && ok "login: access token JWT no corpo" || falha "login: sem accessToken JWT no corpo"
 grep -Eiq '^set-cookie: fintrack_rt=[^;]+;.*httponly' "$trabalho/cabecalhos" && ok "login: cookie fintrack_rt HttpOnly" || falha "login: sem o cookie fintrack_rt HttpOnly"
 rm -f "$trabalho/corpo" "$trabalho/cabecalhos"
+
+# 8. M-0010: bloqueio por tentativas no compose, sobre o Redis (e não sobre a reserva em memória). E-mail que não existe,
+#    um por execução: 5 erros dão 401 e a 6ª dá 429. O cadastro acima gasta 1 dos 10 por hora do IP (o padrão vale aqui);
+#    quem roda o smoke em laço vê 429 no passo 7 e pode subir FINTRACK_SIGNUP_LIMIT_PER_IP no .env.
+pedido="$(printf '{"email":"smoke-bloqueio-%s-%s@exemplo.com","password":"test-senha-errada"}' "$(date +%s)" "$$")"
+vistos=""
+for _ in 1 2 3 4 5 6; do
+  codigo="$(printf '%s' "$pedido" | curl -s -D "$trabalho/cabecalhos" -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/login" 2>/dev/null)"
+  vistos="$vistos $codigo"
+done
+[ "$vistos" = " 401 401 401 401 401 429" ] && ok "bloqueio: 5x 401 e depois 429" || falha "bloqueio: '$vistos' (esperado 401 cinco vezes e 429)"
+grep -Eiq '^retry-after: [1-9][0-9]*' "$trabalho/cabecalhos" && ok "bloqueio: Retry-After" || falha "bloqueio: 429 sem Retry-After"
+quedas="$(curl -s --max-time 10 "http://localhost:${MGMT_PORT}/actuator/prometheus" | awk '$1 ~ /^fintrack_ratelimit_fallback_total/ { print $2; exit }')"
+[ "$quedas" = "0.0" ] && ok "limite sobre o Redis (fallback_total = 0)" || falha "limite caiu para a memória ou sem métrica: fallback_total = '$quedas'"
+rm -f "$trabalho/cabecalhos"
 rmdir "$trabalho"
 
 if [ "$falhas" -gt 0 ]; then

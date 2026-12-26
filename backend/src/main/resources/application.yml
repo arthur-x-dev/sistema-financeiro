@@ -35,6 +35,9 @@ spring:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
       password: ${SPRING_DATA_REDIS_PASSWORD:}
+      # Curtos: com o Redis fora, o login cai para a memória da instância sem fazer ninguém esperar (M-0010).
+      timeout: 500ms
+      connect-timeout: 500ms
   rabbitmq:
     host: ${SPRING_RABBITMQ_HOST:localhost}
     port: ${SPRING_RABBITMQ_PORT:5672}
@@ -87,3 +90,7 @@ fintrack:
   # Versão da política de termos e de tratamento de dados que cada consentimento grava; não pode ficar em branco.
   consent:
     policy-version: ${FINTRACK_CONSENT_POLICY_VERSION:v1}
+  # Limite por IP (M-0010, D6): zero ou negativo derruba a partida. O bloqueio por e-mail não é configurável.
+  rate-limit:
+    login-por-minuto-por-ip: ${FINTRACK_LOGIN_LIMIT_PER_IP:30}
+    cadastro-por-hora-por-ip: ${FINTRACK_SIGNUP_LIMIT_PER_IP:10}

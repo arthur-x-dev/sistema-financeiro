@@ -1,14 +1,20 @@
 package com.fintrack.auth.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fintrack.auth.application.port.in.LoginCommand;
 import com.fintrack.auth.application.port.in.LoginResult;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
+import com.fintrack.auth.application.port.out.BloqueioDeLogin;
+import com.fintrack.auth.application.port.out.Cota;
+import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.NovoRefreshToken;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
+import com.fintrack.auth.application.port.out.Reserva;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.testsupport.TestClock;
 import com.fintrack.users.application.port.in.VerifiedUser;
 import com.fintrack.users.application.port.in.VerifyCredentials;
@@ -77,13 +83,37 @@ class LoginServiceTest {
 
     private final TestClock relogio = new TestClock();
 
+    /** A ordem das idas ao limite, ao bloqueio e à conferência da senha. */
+    private final List<String> passos = new ArrayList<>();
+    private Optional<Duration> esperaDoIp = Optional.empty();
+    private Reserva reserva = new Reserva(Duration.ZERO, false);
+
+    private final LimiteDeTaxa limite = (cota, ip) -> {
+        passos.add("limite " + cota + " " + ip);
+        return esperaDoIp;
+    };
+
+    private final BloqueioDeLogin bloqueio = new BloqueioDeLogin() {
+        @Override
+        public Reserva reservar(String email) {
+            passos.add("reservar " + email);
+            return reserva;
+        }
+
+        @Override
+        public void liberar(String email) {
+            passos.add("liberar " + email);
+        }
+    };
+
     private LoginService servico(Optional<VerifiedUser> resposta) {
         VerifyCredentials credenciais = (email, senha) -> {
             assertThat(email).isEqualTo(EMAIL);
             assertThat(senha).isEqualTo(SENHA);
+            passos.add("verificar");
             return resposta;
         };
-        return new LoginService(credenciais, tokens, emissor, trilha, relogio, transacao);
+        return new LoginService(credenciais, tokens, emissor, trilha, relogio, transacao, limite, bloqueio);
     }
 
     private static LoginCommand comando() {
@@ -196,5 +226,83 @@ class LoginServiceTest {
         assertThat(comando().toString()).startsWith("LoginCommand").doesNotContain(SENHA).doesNotContain(EMAIL);
         assertThat(r.toString()).startsWith("LoginResult").contains("PT15M").doesNotContain("test-access-abc")
                 .doesNotContain("test-refresh-xyz");
+    }
+
+    // ---- M-0010: limite por IP e bloqueio por e-mail ---------------------------------------------------------
+
+    private static final String LIMITE_DO_IP = "limite " + Cota.LOGIN_POR_IP + " " + IP;
+    private static final String RESERVA = "reservar " + EMAIL;
+    private static final String LIBERACAO = "liberar " + EMAIL;
+
+    @Test
+    void deve_reservar_a_tentativa_antes_de_conferir_a_senha_e_liberar_quando_o_login_vale() {
+        // prova: IP, depois e-mail, depois o Argon2; o sucesso zera · mata: contar depois do hash; não zerar
+        servico(aceito()).login(comando()).orElseThrow();
+
+        assertThat(passos).containsExactly(LIMITE_DO_IP, RESERVA, "verificar", LIBERACAO);
+    }
+
+    @Test
+    void deve_manter_a_tentativa_contada_quando_as_credenciais_nao_conferem() {
+        // prova: a falha conta · mata: liberar na recusa
+        servico(Optional.empty()).login(comando());
+
+        assertThat(passos).containsExactly(LIMITE_DO_IP, RESERVA, "verificar");
+    }
+
+    @Test
+    void deve_recusar_pelo_ip_sem_tocar_no_email_na_senha_nem_na_trilha_quando_o_ip_estourou() {
+        // prova: quem estourou o IP não sobe o bloqueio de uma conta alheia nem gasta Argon2 · mata: reservar antes do
+        // limite do IP; auditar cada recusa
+        esperaDoIp = Optional.of(Duration.ofSeconds(7));
+        LoginService s = servico(aceito());
+
+        assertThatThrownBy(() -> s.login(comando())).isInstanceOfSatisfying(LimiteExcedidoException.class,
+                e -> assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(7)));
+        assertThat(passos).containsExactly(LIMITE_DO_IP);
+        assertThat(auditados).isEmpty();
+        assertThat(emissoes).isEmpty();
+    }
+
+    @Test
+    void deve_recusar_sem_conferir_a_senha_quando_o_email_esta_bloqueado() {
+        // prova: durante o bloqueio nem a senha certa entra · mata: conferir a senha primeiro; liberar na recusa
+        reserva = new Reserva(Duration.ofSeconds(42), false);
+        LoginService s = servico(aceito());
+
+        assertThatThrownBy(() -> s.login(comando())).isInstanceOfSatisfying(LimiteExcedidoException.class,
+                e -> assertThat(e.retryAfter()).isEqualTo(Duration.ofSeconds(42)));
+        assertThat(passos).containsExactly(LIMITE_DO_IP, RESERVA);
+        assertThat(auditados).isEmpty();
+        assertThat(gravados).isEmpty();
+    }
+
+    @Test
+    void deve_auditar_o_bloqueio_armado_quando_a_tentativa_que_o_arma_falha() {
+        // prova: uma linha por bloqueio, fora de transação, sem dizer de quem · mata: não auditar; auditar com o e-mail
+        reserva = new Reserva(Duration.ZERO, true);
+
+        servico(Optional.empty()).login(comando());
+
+        assertThat(auditados).extracting(EventoDeAuditoria::acao).containsExactly("LOGIN_FAILED", "LOGIN_BLOCKED");
+        EventoDeAuditoria bloqueado = auditados.get(1);
+        assertThat(bloqueado.tipoDaEntidade()).isEqualTo("user");
+        assertThat(bloqueado.ator()).isNull();
+        assertThat(bloqueado.idDaEntidade()).isNull();
+        assertThat(bloqueado.ip()).isEqualTo(IP);
+        assertThat(String.valueOf(bloqueado.detalhes())).doesNotContain(EMAIL);
+        assertThat(auditadoNaTransacao).containsOnly(false);
+        assertThat(transacoesAbertas).isZero();
+    }
+
+    @Test
+    void deve_nao_auditar_bloqueio_quando_a_tentativa_que_o_armaria_vale() {
+        // prova: a 5ª com a senha certa não bloqueia · mata: auditar o bloqueio antes de conferir a senha
+        reserva = new Reserva(Duration.ZERO, true);
+
+        servico(aceito()).login(comando()).orElseThrow();
+
+        assertThat(auditados).extracting(EventoDeAuditoria::acao).containsExactly("LOGIN_SUCCEEDED");
+        assertThat(passos).endsWith(LIBERACAO);
     }
 }

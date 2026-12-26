@@ -66,7 +66,8 @@
 - [ ] **M-0029** (validação do bearer, `GET /users/me`, JWT adulterado; corte da M-0007): ver `docs/fases/fase-1.md`. Troca o starter
   `spring-boot-starter-oauth2-resource-server` pelo nome novo, `spring-boot-starter-security-oauth2-resource-server`. Rota
   nova, exceção de domínio ou OpenAPI lê antes `docs/references/armadilhas-de-rota-e-contrato.md`.
-- [ ] **M-0010** (rate limit do login) entra **antes** da M-0008 (gate da M-0007). Decisão D6 já aprovada em 2026-12-20.
+- [x] **M-0010** (rate limit e bloqueio progressivo do login e do cadastro): fechada CONFORME no 2º confronto em 2026-12-25.
+  5 senhas erradas bloqueiam o e-mail por 1 min, dobrando até 15; 30 logins/min e 10 cadastros/h por IP.
 - [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
   Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
@@ -92,7 +93,9 @@
   ficha seguinte se outra área depender delas.
 - **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
   e no `PomGatesTest`; ficha de configuração própria.
-- **Cadastro sem rate limit no modo `OPEN`** (P8 da M-0006, risco aceito): até a M-0010. Em `prod` vale `FIRST_USER_ONLY`.
+- **Limite de tentativas, riscos aceitos** (M-0010, aval geral de 2026-12-25): quem sabe o e-mail trava o login do dono com
+  1 pedido a cada 15 min; IPv6 conta por endereço inteiro, não por /64; atrás do nginx todos dividem o limite por IP até a
+  M-0021; com o Redis fora, `/actuator/health` fica `DOWN` e o compose marca o app como `unhealthy`.
 - **`UserRegistered` em memória** (P6 da M-0006): ouvinte que falhe depois do commit devolve 500 com o usuário gravado;
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.

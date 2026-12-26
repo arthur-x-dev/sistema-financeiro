@@ -25,6 +25,7 @@
     <springdoc.version>3.1.1</springdoc.version>
     <shedlock.version>7.12.0</shedlock.version>
     <uuid-creator.version>6.1.1</uuid-creator.version>
+    <bucket4j.version>8.23.0</bucket4j.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <archunit.version>1.5.1</archunit.version>
     <jqwik.version>1.10.2</jqwik.version>
@@ -89,6 +90,17 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <!-- Limite por IP no login e no cadastro (ADR-0001 seção 1; M-0010); usa o Lettuce do Boot -->
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-core</artifactId>
+      <version>${bucket4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-lettuce</artifactId>
+      <version>${bucket4j.version}</version>
     </dependency>
     <!-- RabbitMQ 0-9-1 (o spring-boot-starter-amqp do Boot 4.2 é AMQP 1.0) -->
     <dependency>

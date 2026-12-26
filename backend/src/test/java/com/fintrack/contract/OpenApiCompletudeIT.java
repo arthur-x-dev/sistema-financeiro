@@ -305,4 +305,19 @@ class OpenApiCompletudeIT {
         assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
                 assertThat(String.valueOf(mapa(e).get("accessToken"))).startsWith("exemplo"));
     }
+
+    @Test
+    void deve_documentar_o_429_com_retry_after_no_login_e_no_cadastro_quando_e_a_m_0010() throws Exception {
+        // prova: o cliente sabe pelo contrato quanto esperar · mata: 429 fora do contrato; sem o cabeçalho
+        Map<String, Object> doc = documento();
+        for (String caminho : List.of(LOGIN, CADASTRO)) {
+            Operacao op = deProduto(doc).stream()
+                    .filter(o -> o.caminho().equals(caminho) && o.metodo().equals("post")).findFirst()
+                    .orElseThrow(() -> new AssertionError("POST " + caminho + " não está no contrato"));
+            assertThat(op.respostas().keySet()).as("%s", op).contains("429");
+            Map<String, Object> resposta = mapa(op.respostas().get("429"));
+            Map<String, Object> cabecalho = mapa(mapa(resposta.get("headers")).get("Retry-After"));
+            assertThat(mapa(cabecalho.get("schema")).get("type")).as("%s Retry-After", op).isEqualTo("integer");
+        }
+    }
 }
