@@ -2,9 +2,10 @@
 id: M-0011
 titulo: Redefinir a senha por um link de uso único enviado por e-mail, encerrando as sessões
 origem: docs/fases/fase-1.md (M-0011, D6 e D8), ADR-0001 (tabelas, rotas, módulos), ADR-0002
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: a7a3bea
+ultimo_commit: af8cc37
 arquivos:
   - backend/src/main/java/com/fintrack/auth/**
   - backend/src/main/java/com/fintrack/users/**
@@ -290,27 +291,108 @@ inclusive a de não cortar a mudança em duas. Ele respondeu só a D8; as demais
 
 ## Pronto quando
 
-- [ ] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
-- [ ] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%) e `task mutation` com 70% ou mais
-- [ ] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
-- [ ] `docs/artifacts/api.yml` (duas rotas), `schema.yml` (versão 5) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
-- [ ] `task smoke` verde com o passo 9, num compose recriado pela implementação
-- [ ] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
+- [x] `task test`, `task test:it` e `task test:e2e` verdes, com os testes de `testes:` (vermelhos no `expectativa_commit`)
+- [x] `task cover` verde (gate PACKAGE de `com.fintrack.auth*`, 95% e 85%) e `task mutation` com 70% ou mais
+- [x] `task lint`, `task api:check`, `task db:check` e `task secrets` verdes
+- [x] `docs/artifacts/api.yml` (duas rotas), `schema.yml` (versão 5) e o «Estado» do `docs/artifacts/README.md` no mesmo commit
+- [x] `task smoke` verde com o passo 9, num compose recriado pela implementação
+- [x] `git diff <expectativa_commit> -- backend/src/test tests` vazio no diff da implementação
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE** — se DIVERGE, a lista do que precisa mudar (no código ou na ficha)
-- **Causa** (uma por item da lista, com a EVIDÊNCIA; sem evidência, `?`):
-  - `E` expectativa — a ficha era ambígua/errada → cite a linha da ficha
-  - `I` implementação — o diff desviou do que a ficha dizia → cite o hunk do diff
-  - `R` regra/hook/skill — o erro era previsível e nada barrou → cite a regra/hook que deveria existir
-  - `D` decisão — dependia de escolha que ninguém tinha feito → cite a pergunta sem ADR
-  - `?` não sei — é resposta válida; forçar categoria é o que produz classificação inventada
-  _A causa é PROPOSTA pelo qa-tester e CONFIRMADA por pessoa na sessão de manutenção; o que é
-  mecânico já vem classificado pelo `task confrontar` (fora do escopo → I; teste declarado ausente → E;
-  artefato parado → R)._
-- Commits: `<hash>` …
+**Veredito: CONFORME** (2026-12-26, commit `af8cc37` sobre a expectativa `a7a3bea`). O diff faz o «O quê», e só ele.
+
+**Mecânico.** `task confrontar -- M-0011`: «CONFORME (mecânico)», todos os arquivos no escopo.
+`git diff a7a3bea..af8cc37 -- backend/src/test tests` vazio.
+
+**Suíte.**
+
+| Comando | Resultado | Quem rodou |
+|---|---|---|
+| `task cover` | 686 de unidade e 277 `*IT`/`*E2E` verdes, gates do JaCoCo cumpridos | implementador; log conferido |
+| `task mutation` | 189 de 250 mutações mortas (76%) | implementador; log conferido |
+| `task api:check` | `OpenApiSnapshotIT` 2 de 2 | implementador; log conferido |
+| `task smoke` | tudo respondeu, com o passo 9 (202, link no Mailpit, 204, senha antiga 401, nova 200), num compose recriado | implementador; log conferido |
+| `task lint`, `task db:check`, `task secrets` | verdes | este confronto |
+
+**O diff contra o «Como».** Rotas, pedido, token e link, ordem da redefinição, travas, login, limites, V5,
+`notifications`, configuração por perfil e portas estão como descritos. Escolhas que a ficha não fixava, todas dentro de
+`arquivos:` e sem mudar o comportamento pedido:
+
+- `FilaDeEnvio` envolve o `ThreadPoolTaskExecutor` (2 threads, fila de 100) sem ser um bean `Executor`, como o «Como» pede;
+- `TokenOpaco` saiu de `SessaoEmitida` (refresh e redefinição geram e resumem o token do mesmo jeito);
+- `TetosPorIp` virou `TetosDasCotas`, porque agora há cota por e-mail;
+- `OpenApiConfig` dá ao 400 do `reset` um exemplo no campo `token`, com o caminho da rota escrito no código;
+- `atender()` engole `RuntimeException` e registra só a classe;
+- o login recusado por `stillValid` conta como falha no bloqueio (a tentativa já é contada antes do hash, desde a M-0010).
+
+`artefatos:`: `api.yml` ganhou só as duas rotas e os dois esquemas; `schema.yml` descreve a V5; o «Estado» do
+`docs/artifacts/README.md` mudou. `regras: [2, 4]`: a stack continua a do ADR-0001 (entrou o `spring-boot-starter-mail`,
+para o SMTP já previsto); docs em pt-BR.
+
+**Mutantes** (num clone de `af8cc37` no scratchpad, um de cada vez; `sha256` do arquivo igual antes e depois em todos;
+o repositório não foi mutado). 24 de 30 mortos.
+
+| Mutante | Arquivo | Resultado | sha256 (início) |
+|---|---|---|---|
+| u1 encerrar-antes-de-trocar | `ResetPasswordService.java` | morto: `ResetPasswordServiceTest` | `57918d0fb4ab` |
+| u2 liberar-dentro-da-transacao | `ResetPasswordService.java` | morto: `ResetPasswordServiceTest` | `57918d0fb4ab` |
+| u3 limite-email-antes-do-ip | `ForgotPasswordService.java` | morto: `ForgotPasswordServiceTest` | `7dcfdc11f382` |
+| u4 envio-dentro-da-transacao | `ForgotPasswordService.java` | morto: `ForgotPasswordServiceTest` | `7dcfdc11f382` |
+| u5 envia-ao-endereco-digitado | `ForgotPasswordService.java` | morto: `ForgotPasswordServiceTest` | `7dcfdc11f382` |
+| u6 excecao-do-envio-no-log | `ForgotPasswordService.java` | **sobreviveu** | `7dcfdc11f382` |
+| u7 falha-da-tarefa-sem-captura | `ForgotPasswordService.java` | **sobreviveu** | `7dcfdc11f382` |
+| u8 liberar-antes-da-sessao | `LoginService.java` | morto: `LoginServiceTest` | `074e34b688ed` |
+| u9 sem-stillValid | `LoginService.java` | morto: `LoginServiceTest` | `074e34b688ed` |
+| u10 stillValid-fora-da-transacao | `LoginService.java` | morto: `LoginServiceTest` | `074e34b688ed` |
+| u11 versao-nao-levada | `VerifyCredentialsService.java` | morto: `VerifyCredentialsServiceTest` | `cc334a76e0aa` |
+| u12 token-na-query | `AvisoDeRedefinicaoPorEmail.java` | morto: `AvisoDeRedefinicaoPorEmailTest` | `dc70c80d60ef` |
+| u13 base-com-query-aceita | `AvisoDeRedefinicaoPorEmail.java` | morto: `AvisoDeRedefinicaoPorEmailTest` | `dc70c80d60ef` |
+| u14 email-sem-normalizar-na-cota | `ChavesDoLimite.java` | morto: `LimiteDeTaxaEmMemoriaTest` | `74b5342de32f` |
+| u15 cota-com-toLowerCase | `ChavesDoLimite.java` | **sobreviveu** | `74b5342de32f` |
+| u16 quatro-por-email | `TetosDasCotas.java` | morto: `LimiteDeTaxaEmMemoriaTest` | `3315196262e9` |
+| u17 prod-com-base-padrao | `application-prod.yml` | morto: `RedefinicaoConfiguracaoTest` | `d740677f0900` |
+| u18 validade-31min | `ForgotPasswordService.java` | morto: `ForgotPasswordServiceTest` | `7dcfdc11f382` |
+| i1 sem-for-share | `UserStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT` | `0e8caed1af9e` |
+| i2 versao-ignorada | `UserStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT` | `0e8caed1af9e` |
+| i3 versao-nao-incrementada | `UserStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT`, `RedefinicaoDeSenhaE2E` | `0e8caed1af9e` |
+| i4 sem-trava-das-raizes | `RefreshTokenStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT` | `dc58e550f7a8` |
+| i5 consumo-incondicional | `PasswordResetTokenStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT`, `RedefinicaoDeSenhaE2E` | `7b11100d0c28` |
+| i6 validade-fronteira-inclusiva | `PasswordResetTokenStoreJdbc.java` | **sobreviveu** | `7b11100d0c28` |
+| i7 sem-advisory-lock | `PasswordResetTokenStoreJdbc.java` | morto: `RedefinicaoConcorrenteIT` | `7b11100d0c28` |
+| i8 contato-sem-status | `UserStoreJdbc.java` | morto: `RedefinicaoDeSenhaE2E` | `0e8caed1af9e` |
+| i9 troca-sem-status | `UserStoreJdbc.java` | morto: `RedefinicaoDeSenhaE2E` | `0e8caed1af9e` |
+| i10 sem-mdc-na-fila | `FilaDeEnvio.java` | morto: `RedefinicaoDeSenhaE2E` | `77a1d004f7b5` |
+| i11 excecao-do-envio-no-log | `ForgotPasswordService.java` | **sobreviveu** | `7dcfdc11f382` |
+| i12 caller-runs-com-fila-cheia | `FilaDeEnvio.java` | **sobreviveu** | `77a1d004f7b5` |
+
+**Tentativas de quebrar** (uma sonda descartável, só no clone):
+
+- 25 rodadas com 2 redefinições do mesmo token, 2 rotações, 3 logins com a senha antiga e 1 pedido ao mesmo tempo: nenhum
+  500 nem deadlock; sempre um 204 e um 400; nenhuma sessão viva depois (os 30 logins que passaram antes da troca caíram).
+- Banco recusando a gravação do token, com o e-mail na mensagem de erro: 202 sem corpo, o log diz só a classe
+  (`UncategorizedSQLException`), com o `correlationId` do pedido, e o e-mail não aparece.
+- Conta bloqueada depois do pedido: 400, o token **não** é gasto (a transação volta atrás) e, reativada a conta dentro dos
+  30 minutos, o mesmo link troca a senha (204).
+
+**Testes que faltam** (dos mutantes sobreviventes; nenhum aponta defeito no código de hoje):
+
+1. A fronteira exata da validade no banco: `consumir(hash, expires_at)` não devolve nada (`i6`).
+2. A falha do envio não leva a exceção para o log: exceção com o endereço na mensagem, olhando o log (`u6`, `i11`).
+3. A falha do banco na tarefa em segundo plano não sobe nem escreve a mensagem (`u7`).
+4. A chave da cota por e-mail com «İ», como o `citext` a vê (`u15`).
+5. `FilaDeEnvio` cheia recusa, em vez de rodar na thread do pedido (`i12`). A ficha a declarava sem teste; com a classe
+   própria, um teste de unidade cobre.
+
+**Observações para o Arthur** (não mudam o veredito):
+
+- Token de conta não ativa continua válido até vencer, e cada tentativa paga um Argon2 (cerca de 90 ms, contra 18 ms do
+  token inválido), sem limite no `reset`. A decisão 10 supunha que a recusa custa uma consulta. Só quem tem o link faz
+  isso. Falta decidir se a recusa deve gastar o token.
+- `stillValid` compara `users.version`: quando a M-0012 editar o perfil, uma edição no meio de um login dará 401 e contará
+  no bloqueio.
+- `schema.yml` usa `condicao:` no índice parcial novo; os anteriores usam `parcial:`.
+- `task scan` (CVE da dependência nova) não foi rodado neste confronto; não está no «Pronto quando».
+
+- Commits: `a7a3bea` (expectativa), `af8cc37` (implementação).

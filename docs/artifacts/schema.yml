@@ -153,4 +153,4 @@ tabelas:
       - nome: ux_password_reset_tokens_vivo
         colunas: [user_id]
         unico: true
-        condicao: used_at is null
+        parcial: used_at IS NULL

@@ -71,6 +71,13 @@
 - [x] **M-0008** (refresh com rotação e detecção de reuso): fechada CONFORME no 1º confronto em 2026-12-25. Cada refresh vale
   uma vez; o segundo uso encerra a sessão inteira. Quem revogar famílias depois (M-0009, M-0011, M-0012, M-0015) trava antes a
   linha raiz de cada uma: um `UPDATE` sozinho deixa vivo o sucessor de uma rotação ainda sem commit.
+- [x] **M-0011** (esqueci minha senha e redefinição): fechada CONFORME no 1º confronto em 2026-12-26. O link do e-mail vale 30
+  minutos e uma vez, e redefinir encerra todas as sessões. Usou a migration V5; a M-0009 passa a V6.
+- [ ] **Reforço dos testes da M-0011**, do `qa-tester` (6 mutantes sobreviventes, sem defeito no código): fronteira exata da
+  validade no banco; exceção do envio e da falha de banco fora do log; cota por e-mail com «İ»; `FilaDeEnvio` cheia recusa.
+- [ ] **Decidir na M-0012: o que sobe `users.version`** (confronto da M-0011): o login em curso confere essa versão, então editar
+  o perfil no meio dele daria 401 e contaria no bloqueio. A M-0012 também invalida os links de redefinição pendentes ao
+  trocar a senha.
 - [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
   Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
@@ -98,6 +105,10 @@
   e no `PomGatesTest`; ficha de configuração própria.
 - **`refresh_tokens` só cresce** (M-0008): uma linha por renovação, sem expurgo das vencidas e sem limite de taxa na rota.
   O job de limpeza da M-0009 é o lugar natural para o expurgo.
+- **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
+  dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
+  deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` só cresce: expurgo no job da M-0009,
+  exportação sem o hash na M-0014 e exclusão antes de `users` na M-0015.
 - **Limite de tentativas, riscos aceitos** (M-0010, aval geral de 2026-12-25): quem sabe o e-mail trava o login do dono com
   1 pedido a cada 15 min; IPv6 conta por endereço inteiro, não por /64; atrás do nginx todos dividem o limite por IP até a
   M-0021; com o Redis fora, `/actuator/health` fica `DOWN` e o compose marca o app como `unhealthy`.
