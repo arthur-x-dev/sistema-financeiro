@@ -169,7 +169,7 @@ class LoginServiceTest {
     }
 
     private static Optional<VerifiedUser> aceito() {
-        return Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), 0));
+        return Optional.of(new VerifiedUser(ID, List.of("USER", "ADMIN"), "test-carimbo"));
     }
 
     private static byte[] sha256(String texto) throws Exception {

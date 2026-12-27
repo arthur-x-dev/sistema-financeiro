@@ -7,14 +7,19 @@ import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.testsupport.IntegrationTest;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -426,5 +431,70 @@ class OpenApiCompletudeIT {
         assertThat(exemplos(mapa(mapa(mapa(logout.respostas().get("503")).get("content"))
                 .get("application/problem+json")))).extracting(e -> String.valueOf(mapa(e).get("type")))
                         .containsExactly("urn:fintrack:problem:provider-unavailable");
+    }
+
+    @Test
+    void deve_documentar_a_edicao_condicional_e_a_troca_de_senha() throws Exception {
+        // prova (M-0012): o front gera o cliente disto · mata: sem 409, sem 429, sem If-Match, sem ETag, sem bearer
+        Map<String, Object> doc = documento();
+        Map<String, Object> eu = mapa(mapa(doc.get("paths")).get("/api/v1/users/me"));
+        Map<String, Object> editar = mapa(eu.get("patch"));
+        Map<String, Object> senha = mapa(mapa(mapa(doc.get("paths")).get("/api/v1/users/me/password")).get("put"));
+
+        assertThat(mapa(editar.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "409");
+        assertThat(mapa(senha.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "429");
+        assertThat(lista(editar.get("parameters")).stream().map(OpenApiCompletudeIT::mapa)
+                .filter(x -> "If-Match".equals(x.get("name")))).singleElement()
+                .satisfies(x -> assertThat(x.get("required")).isEqualTo(true));
+        for (Map<String, Object> ok : List.of(mapa(mapa(mapa(eu.get("get")).get("responses")).get("200")),
+                mapa(mapa(editar.get("responses")).get("200")))) {
+            assertThat(mapa(ok.get("headers")).keySet()).contains("ETag");
+        }
+        assertThat(mapa(mapa(mapa(senha.get("responses")).get("429")).get("headers")).keySet()).contains("Retry-After");
+        assertThat(editar.get("security")).isNotNull();
+        assertThat(senha.get("security")).isNotNull();
+    }
+
+    /** Todo texto do documento, com o caminho até ele. */
+    private static void textos(Object no, String caminho, Map<String, String> achados) {
+        if (no instanceof Map<?, ?> m) {
+            m.forEach((chave, valor) -> textos(valor, caminho + "/" + chave, achados));
+        } else if (no instanceof List<?> l) {
+            for (int i = 0; i < l.size(); i++) {
+                textos(l.get(i), caminho + "/" + i, achados);
+            }
+        } else if (no instanceof String s) {
+            achados.put(caminho, s);
+        }
+    }
+
+    @Test
+    void deve_publicar_texto_e_nunca_chave_de_bundle_em_lugar_nenhum_do_documento() throws Exception {
+        // prova (M-0012, emenda): cabeçalho, parâmetro e esquema também saem traduzidos · mata: description de @Header
+        // com chave, que o springdoc não traduz; chave digitada errado em qualquer anotação
+        Properties bundle = new Properties();
+        try (Reader r = new InputStreamReader(
+                getClass().getResourceAsStream("/messages.properties"), StandardCharsets.UTF_8)) {
+            bundle.load(r);
+        }
+        Pattern formaDeChave = Pattern.compile("(openapi|validation|problem|email)(\\.[A-Za-z0-9_-]+)+");
+        Map<String, String> achados = new LinkedHashMap<>();
+        textos(documento(), "", achados);
+
+        assertThat(achados).isNotEmpty();
+        assertThat(achados.entrySet().stream()
+                .filter(e -> bundle.containsKey(e.getValue()) || formaDeChave.matcher(e.getValue()).matches())
+                .map(e -> e.getKey() + " = " + e.getValue())).isEmpty();
+    }
+
+    @Test
+    void deve_publicar_o_exemplo_do_If_Match_na_forma_que_a_rota_aceita() throws Exception {
+        // prova (M-0012, emenda): quem copia o exemplo não leva 400 · mata: exemplo sem as aspas; sem exemplo
+        Map<String, Object> editar = mapa(mapa(mapa(documento().get("paths")).get("/api/v1/users/me")).get("patch"));
+        Map<String, Object> ifMatch = lista(editar.get("parameters")).stream().map(OpenApiCompletudeIT::mapa)
+                .filter(p -> "If-Match".equals(p.get("name"))).findFirst().orElseThrow();
+
+        assertThat(exemplos(ifMatch)).isNotEmpty().allSatisfy(
+                e -> assertThat(String.valueOf(e)).matches("\"(0|[1-9][0-9]{0,17})\""));
     }
 }

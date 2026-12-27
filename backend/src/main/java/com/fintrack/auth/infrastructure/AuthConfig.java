@@ -1,6 +1,7 @@
 package com.fintrack.auth.infrastructure;
 
 import com.fintrack.auth.application.AuthenticateService;
+import com.fintrack.auth.application.ChangeOwnPasswordService;
 import com.fintrack.auth.application.ForgotPasswordService;
 import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.LogoutService;
@@ -8,6 +9,7 @@ import com.fintrack.auth.application.PurgeExpiredTokensService;
 import com.fintrack.auth.application.RefreshService;
 import com.fintrack.auth.application.ResetPasswordService;
 import com.fintrack.auth.application.port.in.Authenticate;
+import com.fintrack.auth.application.port.in.ChangeOwnPassword;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.Logout;
 import com.fintrack.auth.application.port.in.PurgeExpiredTokens;
@@ -28,6 +30,7 @@ import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
+import com.fintrack.users.application.port.in.OwnPassword;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
 import java.util.function.Supplier;
@@ -148,6 +151,14 @@ class AuthConfig {
             return new ResetPasswordService(tokens, senhas, sessoes, bloqueio, trilha, clock,
                     new TransactionTemplate(transacoes));
         }
+
+        @Bean
+        ChangeOwnPassword changeOwnPassword(OwnPassword senhas, PasswordResetTokenStore links, RefreshTokenStore sessoes,
+                AccessTokenIssuer emissor, BloqueioDeLogin bloqueio, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager transacoes) {
+            return new ChangeOwnPasswordService(senhas, links, sessoes, emissor, bloqueio, trilha, clock,
+                    new TransactionTemplate(transacoes));
+        }
     }
 
     /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
@@ -186,6 +197,13 @@ class AuthConfig {
         @Bean
         Authenticate authenticate() {
             return token -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        ChangeOwnPassword changeOwnPassword() {
+            return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };
         }

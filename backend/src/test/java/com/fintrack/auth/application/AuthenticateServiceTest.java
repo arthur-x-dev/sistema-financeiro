@@ -81,7 +81,7 @@ class AuthenticateServiceTest {
     @Test
     void deve_devolver_o_id_do_token_e_os_papeis_do_banco_lendo_uma_vez_quando_o_token_vale() {
         // prova: uma leitura, papéis de agora · mata: papéis do token; duas leituras
-        ativos.put(ANA, new VerifiedUser(ANA, List.of("ADMIN", "USER"), 3));
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("ADMIN", "USER"), "test-carimbo"));
 
         Optional<AuthenticatedUser> quem = caso.authenticate("test-token-bom");
 
@@ -92,7 +92,7 @@ class AuthenticateServiceTest {
     @Test
     void deve_recusar_sem_ler_o_banco_quando_o_token_nao_vale() {
         // prova: token forjado não gera consulta · mata: ler o usuário antes de conferir o token
-        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), "test-carimbo"));
 
         assertThat(caso.authenticate("test-token-ruim")).isEmpty();
         assertThat(leituras).isEmpty();
@@ -109,7 +109,7 @@ class AuthenticateServiceTest {
     @Test
     void deve_reler_o_usuario_a_cada_pedido_quando_o_mesmo_token_volta() {
         // prova: sem cache · mata: guardar o resultado por token ou por usuário
-        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), "test-carimbo"));
         assertThat(caso.authenticate("test-token-bom")).isPresent();
         ativos.remove(ANA);
 
@@ -121,7 +121,7 @@ class AuthenticateServiceTest {
     void deve_recusar_sem_ir_ao_banco_quando_o_redis_diz_que_o_token_foi_revogado() {
         // prova: M3, a resposta positiva do Redis basta (vale até com o Postgres fora) · mata: consultar o Postgres
         // antes do Redis; ler o usuário antes da revogação
-        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), "test-carimbo"));
         noRedis.add(JTI);
 
         assertThat(caso.authenticate("test-token-bom")).isEmpty();
@@ -132,7 +132,7 @@ class AuthenticateServiceTest {
     @Test
     void deve_confirmar_no_postgres_quando_o_redis_diz_que_nao_esta() {
         // prova: Redis vazio, reiniciado ou que perdeu a gravação não ressuscita o token · mata: confiar no «não está»
-        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), 0));
+        ativos.put(ANA, new VerifiedUser(ANA, List.of("USER"), "test-carimbo"));
         noPostgres.add(JTI);
 
         assertThat(caso.authenticate("test-token-bom")).isEmpty();

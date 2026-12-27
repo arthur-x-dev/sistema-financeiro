@@ -2,14 +2,18 @@ package com.fintrack.users.infrastructure;
 
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.ChangePasswordService;
+import com.fintrack.users.application.OwnPasswordService;
 import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
+import com.fintrack.users.application.UpdateProfileService;
 import com.fintrack.users.application.VerifyCredentialsService;
 import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.FindProfile;
+import com.fintrack.users.application.port.in.OwnPassword;
 import com.fintrack.users.application.port.in.RegisterUser;
+import com.fintrack.users.application.port.in.UpdateProfile;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import com.fintrack.users.application.port.out.PasswordHasher;
 import com.fintrack.users.application.port.out.UserStore;
@@ -72,6 +76,17 @@ class UsersConfig {
         }
 
         @Bean
+        OwnPassword ownPassword(UserStore usuarios, PasswordHasher hasher, Clock clock) {
+            return new OwnPasswordService(usuarios, hasher, clock);
+        }
+
+        @Bean
+        UpdateProfile updateProfile(UserStore usuarios, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager transacoes) {
+            return new UpdateProfileService(usuarios, trilha, clock, new TransactionTemplate(transacoes));
+        }
+
+        @Bean
         RegisterUser registerUser(UserStore usuarios, PasswordHasher hasher, TrilhaDeAuditoria trilha, Clock clock,
                 PlatformTransactionManager transacoes, ApplicationEventPublisher eventos,
                 @Value("${fintrack.signup.mode:}") String modo,
@@ -88,6 +103,13 @@ class UsersConfig {
 
         @Bean
         RegisterUser registerUser() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        UpdateProfile updateProfile() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

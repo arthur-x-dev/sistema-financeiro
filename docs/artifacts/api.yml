@@ -3,6 +3,102 @@ info:
   title: FinTrack API
   version: v1
 paths:
+  /api/v1/users/me/password:
+    put:
+      tags:
+      - change-password-controller
+      summary: Troca a senha de quem está autenticado
+      description: "Encerra todas as sessões da conta, invalida os links de redefiniç\
+        ão e abre uma sessão nova para quem pediu. Um access token já emitido vale\
+        \ até expirar, no máximo 15 minutos."
+      operationId: trocarSenha
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+            examples:
+              troca:
+                description: troca
+                value:
+                  currentPassword: exemplo-senha-longa-123
+                  newPassword: exemplo-outra-senha-456
+        required: true
+      responses:
+        "200":
+          description: Senha trocada. O access token novo vai no corpo e o refresh
+            token novo no cookie fintrack_rt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                sessao:
+                  description: sessao
+                  value:
+                    accessToken: exemplo-access-token
+                    tokenType: Bearer
+                    expiresIn: 900
+        "400":
+          description: "Corpo inválido, ou senha atual que não confere."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/users/me/password
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me/password
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "429":
+          description: "Muitos erros na senha atual; só a troca de senha fica bloqueada,\
+            \ não o login."
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
+                    instance: /api/v1/users/me/password
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/auth/register:
     post:
       tags:
@@ -415,7 +511,13 @@ paths:
       operationId: meuPerfil
       responses:
         "200":
-          description: O perfil do próprio usuário.
+          description: "O perfil do próprio usuário. A ETag traz a versão dele, para\
+            \ o If-Match da próxima edição."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -449,8 +551,197 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+    patch:
+      tags:
+      - me-controller
+      summary: "Edita o nome, o idioma e o fuso de quem está autenticado"
+      description: Campo ausente fica como está; null e campo que não se edita são
+        recusados. O If-Match evita gravar por cima de uma edição feita em outro lugar.
+      operationId: editarPerfil
+      parameters:
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura do perfil, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"7"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+            examples:
+              edicao:
+                description: edicao
+                value:
+                  displayName: Ana
+                  timezone: America/Recife
+        required: true
+      responses:
+        "200":
+          description: "O perfil já alterado, com a ETag nova."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+              examples:
+                perfil:
+                  description: perfil
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    email: ana@exemplo.com
+                    displayName: Ana
+                    roles:
+                    - USER
+                    locale: pt-BR
+                    timezone: America/Sao_Paulo
+        "400":
+          description: "Corpo inválido, ou If-Match ausente ou malformado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O perfil mudou depois da versão do If-Match; nada foi gravado.
+            Leia de novo e repita.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
 components:
   schemas:
+    ChangePasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          description: Senha atual.
+          maxLength: 128
+          minLength: 1
+        newPassword:
+          type: string
+          format: password
+          description: "Senha nova, de 12 a 128 caracteres e diferente da atual, sem\
+            \ regra de composição."
+          maxLength: 128
+          minLength: 12
+      required:
+      - currentPassword
+      - newPassword
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "Access token JWT ES256, para guardar só em memória."
+        tokenType:
+          type: string
+          description: Sempre Bearer.
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: "Validade do access token, em segundos."
+          example: 900
+      required:
+      - accessToken
+      - expiresIn
+      - tokenType
+    ErroDeCampo:
+      type: object
+      properties:
+        field:
+          type: string
+          description: Nome do campo do corpo.
+        message:
+          type: string
+          description: O que está errado com o campo.
+      required:
+      - field
+      - message
+    Problema:
+      type: object
+      description: Erro no formato Problem Details (RFC 9457) do FinTrack.
+      properties:
+        type:
+          type: string
+          description: "Código do erro, no formato urn:fintrack:problem:<codigo>."
+          pattern: "^urn:fintrack:problem:[a-z]+(-[a-z]+)*$"
+        title:
+          type: string
+          description: Resumo curto do erro.
+        status:
+          type: integer
+          format: int32
+          description: Status HTTP.
+        detail:
+          type: string
+          description: "Explicação do erro, em texto para pessoas."
+        instance:
+          type: string
+          description: Caminho da requisição que falhou.
+        correlationId:
+          type: string
+          description: "Código de correlação, o mesmo do cabeçalho X-Correlation-Id."
+        errors:
+          type: array
+          description: Erros por campo; só no código validation.
+          items:
+            $ref: "#/components/schemas/ErroDeCampo"
+      required:
+      - detail
+      - instance
+      - status
+      - title
+      - type
     CadastroRequest:
       type: object
       properties:
@@ -510,72 +801,6 @@ components:
       - email
       - id
       - roles
-    ErroDeCampo:
-      type: object
-      properties:
-        field:
-          type: string
-          description: Nome do campo do corpo.
-        message:
-          type: string
-          description: O que está errado com o campo.
-      required:
-      - field
-      - message
-    Problema:
-      type: object
-      description: Erro no formato Problem Details (RFC 9457) do FinTrack.
-      properties:
-        type:
-          type: string
-          description: "Código do erro, no formato urn:fintrack:problem:<codigo>."
-          pattern: "^urn:fintrack:problem:[a-z]+(-[a-z]+)*$"
-        title:
-          type: string
-          description: Resumo curto do erro.
-        status:
-          type: integer
-          format: int32
-          description: Status HTTP.
-        detail:
-          type: string
-          description: "Explicação do erro, em texto para pessoas."
-        instance:
-          type: string
-          description: Caminho da requisição que falhou.
-        correlationId:
-          type: string
-          description: "Código de correlação, o mesmo do cabeçalho X-Correlation-Id."
-        errors:
-          type: array
-          description: Erros por campo; só no código validation.
-          items:
-            $ref: "#/components/schemas/ErroDeCampo"
-      required:
-      - detail
-      - instance
-      - status
-      - title
-      - type
-    LoginResponse:
-      type: object
-      properties:
-        accessToken:
-          type: string
-          description: "Access token JWT ES256, para guardar só em memória."
-        tokenType:
-          type: string
-          description: Sempre Bearer.
-          example: Bearer
-        expiresIn:
-          type: integer
-          format: int64
-          description: "Validade do access token, em segundos."
-          example: 900
-      required:
-      - accessToken
-      - expiresIn
-      - tokenType
     ResetPasswordRequest:
       type: object
       properties:
@@ -625,6 +850,28 @@ components:
       required:
       - email
       - password
+    UpdateProfileRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          description: "Nome de exibição, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+          example: Ana
+          maxLength: 100
+          minLength: 1
+        locale:
+          type: string
+          description: Idioma preferido; por enquanto só pt-BR.
+          enum:
+          - pt-BR
+          example: pt-BR
+          pattern: pt-BR
+        timezone:
+          type: string
+          description: "Fuso horário preferido, um nome da base IANA; deslocamentos\
+            \ como +03:00 não valem."
+          example: America/Recife
     MeResponse:
       type: object
       properties:

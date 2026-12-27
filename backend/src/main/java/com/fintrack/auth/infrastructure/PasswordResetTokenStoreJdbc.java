@@ -41,7 +41,7 @@ class PasswordResetTokenStoreJdbc implements PasswordResetTokenStore {
         jdbc.query(TRAVA, rs -> {
             // só o efeito da trava interessa
         }, TRAVA_DA_REDEFINICAO, token.usuario().toString());
-        jdbc.update(INVALIDA, Timestamp.from(token.criadoEm()), token.usuario());
+        invalidar(token.usuario(), token.criadoEm());
         jdbc.update(INSERT, token.id(), token.usuario(), token.hash(), Timestamp.from(token.expiraEm()));
     }
 
@@ -49,6 +49,11 @@ class PasswordResetTokenStoreJdbc implements PasswordResetTokenStore {
     public Optional<UUID> consumir(byte[] hash, Instant agora) {
         Timestamp quando = Timestamp.from(agora);
         return jdbc.queryForList(CONSOME, UUID.class, quando, hash, quando).stream().findFirst();
+    }
+
+    @Override
+    public int invalidar(UUID usuario, Instant quando) {
+        return jdbc.update(INVALIDA, Timestamp.from(quando), usuario);
     }
 
     @Override
