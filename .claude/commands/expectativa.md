@@ -19,6 +19,10 @@ plano** (`run_in_background: false`) — na M-0054, um `qa-tester` em segundo pl
    saída da falha). Liste-os em `testes:`. Teste que já passa não testa a mudança.
    Cada caso diz numa linha o que prova e **o mutante que ele mata** (`prova: … · mata: …`). Caso sem
    mutante concebível não discrimina nada. O `/confrontar` roda esses mutantes.
+   **Implementação de referência só com risco que o vermelho não mostra:** corrida, criptografia, autenticação, migration
+   sobre dado existente ou API de biblioteca nunca usada aqui. Ela fica num clone, cobre só a parte arriscada e não vai
+   para a árvore nem para o relatório. Nas demais fichas, basta o vermelho pelo motivo certo: escrever tudo duas vezes foi
+   parte do maior gasto do loop. A ficha diz em uma linha se houve referência e por quê.
 3a. **Varra o raio antes do gate.** `arquivos:` ampliado depois da expectativa é o `E` mais repetido da
    frota: 118 de 318 fichas, em 8 repositórios, até 2026-11-22.
    - Todo caminho que o **Como** e o **Pronto quando** citam está em `arquivos:`.
