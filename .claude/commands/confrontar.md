@@ -14,13 +14,17 @@ argument-hint: <id da mudança, ex.: M-0003>
    desses commits: `task confrontar -- <id> --desde <sha>`, ou `inicio_commit: <sha>` no frontmatter.
    Sem isso, o relatório mede desde `expectativa_commit` e acusa os arquivos da outra ficha.
 
-2. **Delegue ao `qa-tester`** — nunca a quem implementou — o confronto semântico, com o relatório
-   colado, o bloco de `docs/references/subagent-checklist.md` e estas instruções. Ele roda a suíte:
+2. **Delegue a um `qa-tester` novo** — nunca a quem implementou, nem ao que escreveu a expectativa — o confronto
+   semântico. Quem escreveu os testes repete os próprios pontos cegos e relê a cada passo o histórico inteiro da
+   expectativa. O prompt leva: o id da ficha, os commits, o relatório colado, a saída resumida dos alvos já rodados, os
+   dois ou três riscos desta ficha que merecem ataque, o bloco de `docs/references/subagent-checklist.md` e estas
+   instruções. A emenda dos testes e o confronto seguinte ficam com esse mesmo agente. Ele roda a suíte:
    lance-o **em primeiro plano** (`run_in_background: false`) — na M-0054, o `qa-tester` do confronto
    em segundo plano teve o Bash negado na primeira chamada.
-   - Rode a suíte. Os testes de `testes:` estavam vermelhos em `expectativa_commit` e agora estão
-     verdes? Algum outro ficou vermelho? Algum teste foi **alterado** para passar? (isso é DIVERGE.)
-   - Aplique os mutantes que a ficha pede, um de cada vez, pela licença da definição do agente
+   - Rode a suíte, ou use os números de `task cover`, `lint` e `mutation:diff` que o prompt trouxer para o mesmo commit,
+     dizendo de quem são; nesse caso rode só os testes da ficha e o que investigar. Os testes de `testes:` estavam
+     vermelhos em `expectativa_commit` e agora estão verdes? Algum outro ficou vermelho? Algum teste foi **alterado** para passar? (isso é DIVERGE.)
+   - Aplique os mutantes que a ficha pede, num clone, um de cada vez, pela licença da definição do agente
      (`.claude/agents/qa-tester.md`, «No confronto»), e relate cada um: o que mudou, quem o matou,
      e o sha256 antes e depois da restauração.
    - Leia `git diff <expectativa_commit>..HEAD` e o não commitado contra **O quê** e **Pronto quando**.
