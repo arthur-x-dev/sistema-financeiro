@@ -2,8 +2,9 @@
 id: M-0013
 titulo: Listar, conceder e revogar os próprios consentimentos, com um só vigente por finalidade
 origem: docs/fases/fase-1.md, seção «M-0013»; ADR-0001 (seções 2, 3 e 4); ADR-0002 (M5, B16); ADR-0004
-status: em-execucao
+status: fechada
 expectativa_commit: 28da0d0
+ultimo_commit: 05e2ba8
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/java/com/fintrack/auth/api/CadastroRequest.java
@@ -278,3 +279,84 @@ A referência: 19 arquivos novos e 6 alterados em `backend/src/main`, cerca de 6
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1º confronto, 2026-12-26, commit 05e2ba8
+
+**Veredito: CONFORME** (metade semântica). O diff de produção faz o que «Como» e «Decisões» pedem, e não achei
+divergência da implementação. Ficam três lacunas da suíte (mutantes vivos; duas fechadas no «Reforço», abaixo) e
+observações. Os alvos que o coordenador rodou em paralelo terminaram verdes.
+
+#### Mecânico e escopo
+
+`task confrontar -- M-0013`: CONFORME (mecânico), 31 arquivos de `28da0d0` a `05e2ba8`, todos em `arquivos:`. O diff
+não toca teste (`backend/src/test`, `tests`). Os dois bundles são idênticos. `V9` para a M-0014 está na `fase-1.md`
+(tabela, seção da M-0014 e diagrama).
+
+#### Suíte e alvos
+
+| Alvo | Resultado | Quem rodou |
+|---|---|---|
+| `task cover` | 1080 de unidade e 399 de IT e E2E verdes, com o gate | coordenador |
+| `task lint` | 0 | coordenador |
+| `task mutation:diff` | 81% (98 de 121) | coordenador |
+| `task mutation` | 77% (276 de 360) | coordenador |
+| `task smoke` (com o passo 7b2), `scan`, `image`, `image:test`, `secrets`, `db:check`, `api:check` | verdes | coordenador |
+
+#### Mutantes
+
+51, um de cada vez, **num clone** em `05e2ba8`, aplicados por script (não pelo `Edit` no repositório, então o hook de
+escopo não os avaliou; todos em arquivos de `arquivos:`), com o `sha256` conferido depois de cada restauração. **46
+mortos, 5 vivos.** O PIT não cobre `users/**`: esta é a medida das classes da ficha.
+
+- Morreram: sem trava (no caso de uso e no SQL), trava depois da leitura, trava de sessão, escrita fora da transação,
+  relógio do sistema ou do banco, nanossegundos, evento na troca de versão ou dentro da transação, linha nova no `POST`
+  repetido, comparação de versão frouxa, obrigatório revogável, trilha e `toString` errados, coerção e `trim` na API,
+  `null` no corpo, sem `@Valid`, validador «contém», filtros e colunas do `ConsentStoreJdbc`, a ordem do «mais recente»,
+  quatro versões erradas da V8 e o esquema do cadastro sem `allowableValues`.
+
+| Vivo | O que é | Teste que falta | Causa proposta |
+|---|---|---|---|
+| `ConsentRevoked` com outra leitura do relógio | o teste declara matar «instante diferente no evento», mas usa `Clock.fixed`: não mata | em `ConsentServiceTest`, revogação com um relógio que anda a cada leitura | `E` (teste meu) |
+| instante lido antes da trava, na revogação e na concessão (2 mutantes; 103 testes verdes em cada) | a garantia do javadoc do `ConsentService` não tem prova | em `ConsentServiceTest`, o relógio entra no diário: `travar`, `buscar`, só então a leitura | `E` (a ficha não pedia) |
+| `ultimos` sem `id desc` e com `id asc` (2 mutantes) | o desempate só age com dois `revoked_at` idênticos | em `ConsentimentoNaPortaIT`, duas revogadas no mesmo instante; vale pouco | `E` |
+
+**Reforço** (depois do confronto, só em `ConsentServiceTest`): dois casos com um relógio que anda a cada leitura e anota a
+leitura no diário. A leitura vem depois da trava, na concessão (com troca de versão: o fim do antigo é o começo do novo)
+e na revogação (o `ConsentRevoked` leva o mesmo instante do `revoked_at`). Os dois passam no código de `05e2ba8` (22 de
+22) e, no clone, mataram os três mutantes dos dois primeiros vivos; `task lint` verde. **Ficou de fora** o terceiro
+(desempate por `id` em `ultimos`, 2 mutantes): vale pouco.
+
+#### Sondas (aplicação e Postgres reais, no clone)
+
+- **Corrida sem gatilho:** 400 pedidos (`POST` e `DELETE`) em 16 linhas de execução: só 200, 201, 204 e 404; 110 linhas,
+  110 `CONSENT_GRANTED`, 110 `CONSENT_REVOKED`, nenhuma vigência sobreposta.
+- **Vazamento:** marcadores em `purpose`, `policyVersion`, corpo truncado e texto solto não voltam no corpo nem vão ao
+  log. O nome de campo desconhecido volta em `errors[].field` e o caminho em `instance`, só para quem os enviou.
+- **Corpo hostil:** 2 MB, aninhamento fundo, número enorme, lixo depois do JSON, vazio e `null`: 400. Outro
+  `Content-Type`: 415. Conta `PENDING_DELETION`: 401. Finalidade com `İ`, `ı`, espaço ou `.json`: 400.
+- **Planos com 700 mil linhas:** vigente por `ux_consents_vigente` (0,2 ms), «mais recente» por `ix_consents_user`
+  (0,1 ms com 12 linhas do usuário), encerrar pela chave. Com 100 mil linhas de **um** usuário o `GET` ordena tudo em
+  disco (256 ms na consulta, 374 ms na rota).
+
+#### Observações, sem pedir mudança nesta ficha
+
+1. **Relógio para trás** (NTP, ou instâncias desalinhadas): nada no banco impede `revoked_at` menor que `granted_at`, e
+   o `GET` passa a mostrar como última revogada uma linha mais antiga (reproduzido adiantando as datas no banco). Ler o
+   instante depois da trava só garante a ordem com o relógio monotônico.
+2. **`api.yml`, exemplos de erro:** o 400 do `POST` e o do `DELETE` mostram `field: email` e «deve ser um e-mail
+   válido», e os quatro erros do `DELETE` têm `instance: /`. A rota responde `field: purpose` e o caminho real. Vem do
+   gerador de `shared/openapi` e de `FabricaDeProblemas` (fora do escopo); o `PATCH /users/me` já publica o mesmo
+   `email`. Importa para os mocks do front: corrigir em ficha própria.
+3. `..`, `%25`, `%0A` e `;x=1` no caminho são barrados antes da rota e respondem o JSON padrão do Spring, e `%2F` o HTML
+   do Tomcat, não `ProblemDetail` (buraco do `/error`, anterior).
+4. Chave JSON repetida: vale a última (risco já declarado).
+5. O cadastro aceita finalidade repetida, embora o contrato publique `uniqueItems: true` (anterior, e há teste que
+   aceita).
+6. `publishEvent` é síncrono: um consumidor da Fase 3 que lance depois do commit devolve 500 com a revogação gravada.
+7. `TODO.md`, entrada da M-0009, ainda diz «a M-0014 passa a V8» (agora V9). É de quem coordena.
+8. A `fase-1.md` diz que nenhuma migration da Fase 1 altera tabela existente; a V8 cria índice em `consents`, como a V7
+   em `refresh_tokens`. Os casos de V7 para V8 no `IndicesERestricoesIT` cobrem o dado existente.
+
+#### Sem verificar
+
+Os planos com parâmetros preparados (medi com literais); queda do banco no meio do pedido; a V8 sobre o volume local.
