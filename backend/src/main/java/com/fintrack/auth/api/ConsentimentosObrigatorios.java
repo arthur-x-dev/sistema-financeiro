@@ -8,7 +8,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** O conjunto de consentimentos tem de conter TERMS e DATA_PROCESSING (e nenhum elemento nulo). */
+/** O conjunto de consentimentos tem de ser o dos obrigatórios, e só eles: os outros se concedem à parte. */
 @Documented
 @Constraint(validatedBy = ConsentimentosObrigatoriosValidator.class)
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.METHOD, ElementType.RECORD_COMPONENT})

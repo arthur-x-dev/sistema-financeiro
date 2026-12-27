@@ -72,7 +72,8 @@ M-0022) têm como executor o agente que a decisão D10 (Q10) definir.
 | V5 | M-0011 | `password_reset_tokens` |
 | V6 | M-0009 | `revoked_access_tokens` (M3), configuração do ShedLock já existe na V1 |
 | V7 | M-0009 | índice em `refresh_tokens.parent_id` (o expurgo depende dele) |
-| V8 | M-0014 | `data_exports` (tabela fora do DER; ver D9) |
+| V8 | M-0013 | `consents`: índice único do consentimento vigente |
+| V9 | M-0014 | `data_exports` (tabela fora do DER; ver D9) |
 
 Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar, nasce o `MigracaoSobreDadosIT` (4.5).
 
@@ -303,7 +304,7 @@ Nenhuma migration da Fase 1 altera tabela existente; se alguma passar a alterar,
 - **Objetivo:** `POST /users/me/data-exports` (202) e `GET /users/me/data-exports/{id}`; um job com ShedLock monta o
   JSON com **toda** tabela que tem `user_id`, enumerada de `information_schema` (B16). Primeiro recurso com id: os
   itens (d) e (e) da matriz e o E2E 6 ganham o primeiro caso real (B em export de A → 404).
-- **`arquivos:`** `backend/src/main/java/com/fintrack/users/**`, `backend/src/main/resources/db/migration/V8__*.sql`,
+- **`arquivos:`** `backend/src/main/java/com/fintrack/users/**`, `backend/src/main/resources/db/migration/V9__*.sql`,
   `backend/src/main/resources/messages*.properties`, `docs/artifacts/{api,schema}.yml`.
 - **Depende de:** M-0009 (ShedLock ligado). **Decisão D9.**
 - **Paralelo:** com **M-0012**, **M-0013**, **M-0016** e a trilha do front.
@@ -427,7 +428,7 @@ flowchart TD
   M08 --> M11["M-0011 forgot/reset (V5)"]
   M10 --> M11
   M08 --> M12["M-0012 perfil + senha"]
-  M09 --> M14["M-0014 exportação (V8)"]
+  M09 --> M14["M-0014 exportação (V9)"]
   M14 --> M15["M-0015 exclusão"]
   M05 --> M15
   M15 --> M17["M-0017 docs"]

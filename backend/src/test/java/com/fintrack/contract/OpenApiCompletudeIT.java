@@ -51,6 +51,9 @@ class OpenApiCompletudeIT {
     @Value("${local.server.port}")
     int porta;
 
+    @Value("${fintrack.consent.policy-version}")
+    String versaoDaPolitica;
+
     private Map<String, Object> documento() throws IOException, InterruptedException {
         HttpResponse<String> r = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create("http://localhost:" + porta + "/v3/api-docs")).GET().build(),
@@ -453,6 +456,69 @@ class OpenApiCompletudeIT {
         assertThat(mapa(mapa(mapa(senha.get("responses")).get("429")).get("headers")).keySet()).contains("Retry-After");
         assertThat(editar.get("security")).isNotNull();
         assertThat(senha.get("security")).isNotNull();
+    }
+
+    @Test
+    void deve_documentar_os_consentimentos_com_respostas_entradas_e_exemplos_que_a_rota_aceita() throws Exception {
+        // prova (M-0013): o front gera o cliente disto · mata: sem 201, 404 ou 409; finalidade sem enum; exemplo que a
+        // própria rota recusa; dado interno no esquema; cadastro anunciando BANK_SHARING
+        Map<String, Object> doc = documento();
+        Map<String, Object> paths = mapa(doc.get("paths"));
+        Map<String, Object> colecao = mapa(paths.get("/api/v1/users/me/consents"));
+        Map<String, Object> um = mapa(paths.get("/api/v1/users/me/consents/{purpose}"));
+        assertThat(colecao.keySet()).containsExactlyInAnyOrder("get", "post");
+        assertThat(um.keySet()).containsExactly("delete");
+        Map<String, Object> listar = mapa(colecao.get("get"));
+        Map<String, Object> conceder = mapa(colecao.get("post"));
+        Map<String, Object> revogar = mapa(um.get("delete"));
+
+        assertThat(mapa(listar.get("responses")).keySet()).containsExactlyInAnyOrder("200", "401");
+        assertThat(listar).doesNotContainKey("parameters").doesNotContainKey("requestBody");
+        assertThat(mapa(conceder.get("responses")).keySet())
+                .containsExactlyInAnyOrder("200", "201", "400", "401", "409");
+        assertThat(mapa(revogar.get("responses")).keySet())
+                .containsExactlyInAnyOrder("204", "400", "401", "404", "409");
+        assertThat(mapa(mapa(revogar.get("responses")).get("204"))).doesNotContainKey("content");
+        for (Map<String, Object> op : List.of(listar, conceder, revogar)) {
+            assertThat(op.get("security")).isEqualTo(List.of(Map.of("bearer", List.of())));
+        }
+
+        Map<String, Object> finalidade = lista(revogar.get("parameters")).stream().map(OpenApiCompletudeIT::mapa)
+                .filter(p -> "purpose".equals(p.get("name"))).findFirst().orElseThrow();
+        assertThat(finalidade).containsEntry("in", "path").containsEntry("required", true);
+        assertThat(lista(mapa(finalidade.get("schema")).get("enum")))
+                .containsExactly("TERMS", "DATA_PROCESSING", "BANK_SHARING");
+
+        Map<String, Object> midia = mapa(mapa(mapa(conceder.get("requestBody")).get("content"))
+                .get("application/json"));
+        Map<String, Object> pedido = resolver(doc, midia.get("schema"));
+        assertThat(mapa(pedido.get("properties")).keySet()).containsExactlyInAnyOrder("purpose", "policyVersion");
+        assertThat(lista(pedido.get("required"))).containsExactlyInAnyOrder("purpose", "policyVersion");
+        assertThat(lista(mapa(mapa(pedido.get("properties")).get("purpose")).get("enum")))
+                .containsExactly("TERMS", "DATA_PROCESSING", "BANK_SHARING");
+        assertThat(mapa(mapa(pedido.get("properties")).get("policyVersion"))).containsEntry("maxLength", 100);
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e -> {
+            assertThat(mapa(e).keySet()).containsExactlyInAnyOrder("purpose", "policyVersion");
+            assertThat(mapa(e).get("purpose")).isIn("TERMS", "DATA_PROCESSING", "BANK_SHARING");
+            assertThat(mapa(e).get("policyVersion")).isEqualTo(versaoDaPolitica);
+        });
+
+        Map<String, Object> sucesso = resolver(doc, mapa(mapa(mapa(mapa(listar.get("responses")).get("200"))
+                .get("content")).get("application/json")).get("schema"));
+        assertThat(mapa(sucesso.get("properties")).keySet())
+                .containsExactlyInAnyOrder("currentPolicyVersion", "consents");
+        Map<String, Object> item = resolver(doc,
+                mapa(mapa(sucesso.get("properties")).get("consents")).get("items"));
+        assertThat(mapa(item.get("properties")).keySet()).containsExactlyInAnyOrder("purpose", "status", "mandatory",
+                "policyVersion", "grantedAt", "revokedAt");
+        assertThat(lista(item.get("required"))).containsExactlyInAnyOrder("purpose", "status", "mandatory");
+        assertThat(lista(mapa(mapa(item.get("properties")).get("status")).get("enum")))
+                .containsExactly("GRANTED", "REVOKED", "NOT_GRANTED");
+
+        Map<String, Object> cadastro = resolver(doc, mapa(mapa(mapa(mapa(mapa(paths.get(CADASTRO)).get("post"))
+                .get("requestBody")).get("content")).get("application/json")).get("schema"));
+        assertThat(lista(mapa(mapa(mapa(cadastro.get("properties")).get("consents")).get("items")).get("enum")))
+                .containsExactly("TERMS", "DATA_PROCESSING");
     }
 
     /** Todo texto do documento, com o caminho até ele. */

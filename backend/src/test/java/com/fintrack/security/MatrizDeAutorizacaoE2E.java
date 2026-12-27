@@ -77,14 +77,16 @@ class MatrizDeAutorizacaoE2E {
         assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
 
         for (Linha linha : protegidas) {
-            Response sem = semContrato.requisicao().request(linha.metodo(), linha.caminho());
-            ProblemaHttp.exige(sem, 401, "unauthenticated", linha.caminho());
+            // o único parâmetro de caminho até aqui é a finalidade do consentimento (M-0013)
+            String caminho = linha.caminho().replace("{purpose}", "BANK_SHARING");
+            Response sem = semContrato.requisicao().request(linha.metodo(), caminho);
+            ProblemaHttp.exige(sem, 401, "unauthenticated", caminho);
             if (linha.nivel() == Nivel.USER) {
                 // um usuário e um token por linha: há rota que revoga o token (logout) e rota que troca a senha
                 String token = tokenDeUsuarioNovo(semContrato);
-                Response com = fixture(semContrato, linha, token).request(linha.metodo(), linha.caminho());
+                Response com = fixture(semContrato, linha, token).request(linha.metodo(), caminho);
                 assertThat(com.statusCode()).as("%s %s com token de USER: %s", linha.metodo(), linha.caminho(),
-                        com.asString()).isIn(200, 204);
+                        com.asString()).isIn(200, 201, 204);
             }
         }
     }
@@ -112,6 +114,15 @@ class MatrizDeAutorizacaoE2E {
         if (rota.equals("PUT /api/v1/users/me/password")) {
             return pedido.contentType("application/json").body(Cadastros.json(Map.of("currentPassword",
                     Cadastros.SENHA, "newPassword", "test-senha-nova-da-matriz-123")));
+        }
+        // M-0013: conceder precisa de corpo, e revogar precisa de um consentimento opcional vigente
+        String concessao = Cadastros.json(Map.of("purpose", "BANK_SHARING", "policyVersion", "v1"));
+        if (rota.equals("POST /api/v1/users/me/consents")) {
+            return pedido.contentType("application/json").body(concessao);
+        }
+        if (rota.equals("DELETE /api/v1/users/me/consents/{purpose}")) {
+            assertThat(api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                    .body(concessao).post("/api/v1/users/me/consents").statusCode()).isEqualTo(201);
         }
         return pedido;
     }

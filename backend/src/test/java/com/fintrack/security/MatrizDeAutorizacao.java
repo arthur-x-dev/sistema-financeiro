@@ -50,7 +50,11 @@ public final class MatrizDeAutorizacao {
             new Linha("POST", "/api/v1/auth/logout", Nivel.USER),
             // M-0012: editar o perfil e trocar a senha (ADR-0001 seção 4)
             new Linha("PATCH", "/api/v1/users/me", Nivel.USER),
-            new Linha("PUT", "/api/v1/users/me/password", Nivel.USER));
+            new Linha("PUT", "/api/v1/users/me/password", Nivel.USER),
+            // M-0013: os consentimentos do próprio usuário (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/users/me/consents", Nivel.USER),
+            new Linha("POST", "/api/v1/users/me/consents", Nivel.USER),
+            new Linha("DELETE", "/api/v1/users/me/consents/{purpose}", Nivel.USER));
 
     /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

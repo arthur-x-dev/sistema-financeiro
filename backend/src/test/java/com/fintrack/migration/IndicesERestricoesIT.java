@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -282,6 +284,79 @@ class IndicesERestricoesIT {
         executar(usuario(dono, "test-" + UUID.randomUUID() + "@exemplo.com", "null"));
         executar(consentimento(dono, "TERMS"));
         recusado("delete from users where id = '" + dono + "'", "23503");
+    }
+
+    // ---- M-0013: um consentimento vigente por usuário e finalidade (V8) ----------------------------------------
+
+    @Test
+    void deve_aceitar_um_so_vigente_por_usuario_e_finalidade_e_quantos_revogados_houver() throws SQLException {
+        // prova: o banco garante, mesmo sem a trava da aplicação · mata: sem o índice; índice não parcial; índice só em
+        // user_id; policy_version dentro da chave
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+
+        executar(consentimento(dono, "BANK_SHARING"));
+        recusado(consentimento(dono, "BANK_SHARING"), "23505");
+        recusado(consentimento(dono, "BANK_SHARING").replace("'test-v1'", "'test-v2'"), "23505");
+        executar(consentimento(dono, "TERMS"));
+        executar(consentimento(outro, "BANK_SHARING"));
+        for (int i = 0; i < 2; i++) {
+            executar("update consents set revoked_at = now() where user_id = '" + dono
+                    + "' and purpose = 'BANK_SHARING' and revoked_at is null");
+            executar(consentimento(dono, "BANK_SHARING"));
+        }
+    }
+
+    private static DataSource ateAV7ComVigentes(int vigentes) throws SQLException {
+        DataSource antigo = BancoDescartavel.migradoAte("7");
+        UUID dono = UUID.randomUUID();
+        try (Connection c = antigo.getConnection(); Statement s = c.createStatement()) {
+            s.execute(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+            s.execute(consentimento(dono, "BANK_SHARING"));
+            s.execute("update consents set revoked_at = now()");
+            for (int i = 0; i < vigentes; i++) {
+                s.execute(consentimento(dono, "BANK_SHARING"));
+            }
+            s.execute(consentimento(dono, "TERMS"));
+        }
+        return antigo;
+    }
+
+    private static List<String> linhasDeConsents(DataSource fonte) throws SQLException {
+        List<String> linhas = new ArrayList<>();
+        try (Connection c = fonte.getConnection(); Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery("select c::text from consents c order by id")) {
+            while (rs.next()) {
+                linhas.add(rs.getString(1));
+            }
+        }
+        return linhas;
+    }
+
+    @Test
+    void deve_migrar_o_banco_que_ja_tem_historico_sem_mexer_em_linha() throws SQLException {
+        // prova: a V8 vale sobre dado existente · mata: migration que apaga ou reescreve o histórico
+        DataSource antigo = ateAV7ComVigentes(1);
+        List<String> antes = linhasDeConsents(antigo);
+
+        Flyway.configure().dataSource(antigo).locations("classpath:db/migration").load().migrate();
+
+        assertThat(linhasDeConsents(antigo)).isEqualTo(antes);
+    }
+
+    @Test
+    void deve_recusar_a_migracao_sem_mexer_em_nada_quando_ja_ha_dois_vigentes() throws SQLException {
+        // prova: a migration não escolhe qual consentimento vale; quem decide é uma pessoa · mata: «corrigir» o dado na
+        // migration
+        DataSource antigo = ateAV7ComVigentes(2);
+        List<String> antes = linhasDeConsents(antigo);
+
+        assertThatThrownBy(() -> Flyway.configure().dataSource(antigo).locations("classpath:db/migration").load()
+                .migrate()).isInstanceOf(FlywayException.class);
+
+        assertThat(linhasDeConsents(antigo)).isEqualTo(antes);
     }
 
     // ---- M-0007: refresh_tokens (V4) ---------------------------------------------------------------------------

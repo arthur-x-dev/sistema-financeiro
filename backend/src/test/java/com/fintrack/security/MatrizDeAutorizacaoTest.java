@@ -95,6 +95,10 @@ class MatrizDeAutorizacaoTest {
         // prova (M-0012): editar o perfil e trocar a senha exigem token · mata: as rotas no permitAll
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("PATCH", "/api/v1/users/me", Nivel.USER),
                 new Linha("PUT", "/api/v1/users/me/password", Nivel.USER));
+        // prova (M-0013): os consentimentos exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/users/me/consents", Nivel.USER),
+                new Linha("POST", "/api/v1/users/me/consents", Nivel.USER),
+                new Linha("DELETE", "/api/v1/users/me/consents/{purpose}", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

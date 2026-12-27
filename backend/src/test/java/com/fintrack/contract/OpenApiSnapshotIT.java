@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Tag;
@@ -72,6 +73,23 @@ class OpenApiSnapshotIT {
         return (Map<String, Object>) new Yaml().load(texto);
     }
 
+    /**
+     * Um instante sem aspas no YAML versionado vira {@link Date}, cujo {@code toString()} depende do fuso da JVM; no
+     * documento gerado o mesmo valor é texto (M-0013, o primeiro exemplo com data e hora).
+     */
+    private static String texto(Object valor) {
+        return valor instanceof Date d ? d.toInstant().toString() : String.valueOf(valor);
+    }
+
+    @Test
+    void deve_tratar_o_instante_lido_do_yaml_como_o_mesmo_texto_e_ainda_acusar_o_que_mudou() {
+        // prova: a comparação não depende do fuso · mata: comparar o toString() do Date; ignorar toda data
+        Map<String, Object> versionado = lerYaml("quando: 2026-01-15T12:00:00Z");
+
+        assertThat(diferencas("", versionado, Map.of("quando", "2026-01-15T12:00:00Z"))).isEmpty();
+        assertThat(diferencas("", versionado, Map.of("quando", "2026-01-15T12:00:01Z"))).hasSize(1);
+    }
+
     @SuppressWarnings("unchecked")
     static List<String> diferencas(String caminho, Object esperado, Object obtido) {
         List<String> d = new ArrayList<>();
@@ -96,7 +114,7 @@ class OpenApiSnapshotIT {
                     d.addAll(diferencas(caminho + "[" + i + "]", le.get(i), lo.get(i)));
                 }
             }
-        } else if (!String.valueOf(esperado).equals(String.valueOf(obtido))) {
+        } else if (!texto(esperado).equals(texto(obtido))) {
             d.add(caminho + ": snapshot=" + esperado + " gerado=" + obtido);
         }
         return d;

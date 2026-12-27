@@ -22,9 +22,11 @@ import org.junit.jupiter.api.Test;
 class ContratoDoCadastroTest {
 
     @Test
-    void deve_ter_so_as_duas_finalidades_do_cadastro_quando_o_enum_e_lido() {
-        // então: BANK_SHARING entra na M-0013, não aqui
-        assertThat(Arrays.stream(ConsentPurpose.values()).map(Enum::name)).containsExactly("TERMS", "DATA_PROCESSING");
+    void deve_ter_as_tres_finalidades_do_adr_em_ordem_quando_o_enum_e_lido() {
+        // M-0013 (o teste antigo exigia só as duas do cadastro e dizia que BANK_SHARING entraria aqui): o cadastro segue
+        // aceitando só TERMS e DATA_PROCESSING, e quem prova é o ConsentimentosObrigatoriosValidatorTest. A ordem é a do GET
+        assertThat(Arrays.stream(ConsentPurpose.values()).map(Enum::name))
+                .containsExactly("TERMS", "DATA_PROCESSING", "BANK_SHARING");
     }
 
     @Test

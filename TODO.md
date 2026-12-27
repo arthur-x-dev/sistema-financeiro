@@ -67,9 +67,9 @@
   confirmada pelo Arthur em 2026-12-26: `I`, com `E` secundária (cabeçalho JOSE `null` virava 500 e nenhum teste o cobria). O usuário é relido no banco
   a cada pedido, então bloquear, excluir ou mudar papel vale na hora. A M-0009 encaixa a revogação por `jti` no
   `AuthenticateService`, entre a conferência do token e a leitura do usuário.
-- [x] **M-0009** (logout, revogação do access token e expurgo): fechada CONFORME no 2º confronto em 2026-12-26. Causa proposta do
-  1º (`E`: a ficha pediu o expurgo por família sem o índice em `parent_id`, 26 s por lote com 50 mil linhas), à espera da
-  confirmação do Arthur. Usou V6 e V7; a M-0014 passa a V8. Decisões adotadas sob o aval geral de 2026-12-26: a revogação é
+- [x] **M-0009** (logout, revogação do access token e expurgo): fechada CONFORME no 2º confronto em 2026-12-26. Causa do 1º,
+  confirmada pelo Arthur em 2026-12-26: `E` (a ficha pediu o expurgo por família sem o índice em `parent_id`, 26 s por lote com
+  50 mil linhas); `E` também no IT instável que derrubou o CI do PR #20. Usou V6 e V7. Decisões adotadas sob o aval geral de 2026-12-26: a revogação é
   confirmada no Postgres a cada pedido autenticado, e banco fora na autenticação ou no logout é 503.
 - [x] **M-0010** (rate limit e bloqueio progressivo do login e do cadastro): fechada CONFORME no 2º confronto em 2026-12-25.
   5 senhas erradas bloqueiam o e-mail por 1 min, dobrando até 15; 30 logins/min e 10 cadastros/h por IP.
@@ -82,9 +82,14 @@
   validade no banco; exceção do envio e da falha de banco fora do log; cota por e-mail com «İ»; `FilaDeEnvio` cheia recusa.
 - [x] **M-0012** (editar o próprio perfil e trocar a própria senha): fechada CONFORME no 2º confronto em 2026-12-26. O que sobe
   `users.version`: o perfil e a senha; o login passou a conferir um carimbo do hash, então editar o perfil não derruba quem
-  está entrando. A rota da senha mora em `auth` (nota no ADR-0001, decisão do Arthur). Causas propostas do 1º, à espera da
-  confirmação do Arthur: `I` (chave crua e exemplo de `If-Match` errado no `api.yml`) e `E` (a ficha não dizia o que é um nome
+  está entrando. A rota da senha mora em `auth` (nota no ADR-0001, decisão do Arthur). Causas do 1º,
+  confirmadas pelo Arthur em 2026-12-26: `I` (chave crua e exemplo de `If-Match` errado no `api.yml`) e `E` (a ficha não dizia o que é um nome
   visível; três testes comparavam `roles` de um jeito que dependia da ordem).
+- [x] **M-0013** (consentimentos LGPD): fechada CONFORME no 1º confronto em 2026-12-26. Um só consentimento vigente por
+  finalidade, garantido pela V8; a M-0014 passa a V9. `TERMS` e `DATA_PROCESSING` não se revogam: o caminho é excluir a conta
+  (M-0015).
+- [ ] **Exemplos de erro do OpenAPI com campo e caminho trocados** (confronto da M-0013): os 400 de várias rotas mostram
+  `field: email`, e as rotas com parâmetro, `instance: /`. Vem do `OpenApiConfig` (`shared/openapi`). Ficha própria.
 - [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
   Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
@@ -116,6 +121,11 @@
   paga 500 ms; se a confirmação do commit se perder, o 503 diz que nada foi revogado, mas foi.
 - **Troca de senha e perfil, riscos aceitos** (M-0012, aval geral de 2026-12-26): a troca não avisa por e-mail; os access tokens já
   emitidos valem até expirar (15 min); quem tem um access token roubado bloqueia a troca do dono, mas não o login.
+- **Consentimentos, riscos aceitos** (M-0013, aval geral de 2026-12-26): até a M-0015 ninguém retira sozinho os obrigatórios;
+  mudar a versão da política não obriga a reaceitar; sem limite de taxa, conceder e revogar em laço cresce `consents` e
+  `audit_log`; se o relógio do servidor voltar, `revoked_at` pode ficar antes de `granted_at`. O `ConsentRevoked` é síncrono e
+  em memória: a ficha da Fase 3 que criar o consumidor decide a durabilidade e o que fazer se ele falhar.
+- **PIT não cobre `users/**`** (M-0013): o `mutation:diff` passa sem olhar essas classes. Mesma ficha de configuração do PIT.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
   deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` pede
