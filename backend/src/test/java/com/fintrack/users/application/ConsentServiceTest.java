@@ -20,6 +20,7 @@ import com.fintrack.users.domain.event.ConsentRevoked;
 import java.lang.reflect.RecordComponent;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -126,6 +127,35 @@ class ConsentServiceTest {
                 publicados.add(evento);
                 publicadoNaTransacao.add(emTransacao);
             }, ATUAL);
+
+    /**
+     * O mesmo caso de uso com um relógio que anda um segundo a cada leitura e anota a leitura no diário. Com o
+     * {@code Clock.fixed} duas leituras são iguais, e a ordem delas em relação à trava não aparece.
+     */
+    private ConsentService comRelogioQueAnda() {
+        Clock queAnda = new Clock() {
+            private Instant proximo = AGORA;
+
+            @Override
+            public Instant instant() {
+                diario.add(anotado("relogio"));
+                Instant lido = proximo;
+                proximo = lido.plusSeconds(1);
+                return lido;
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zona) {
+                return this;
+            }
+        };
+        return new ConsentService(armazenamento, trilha, queAnda, transacao, publicados::add, ATUAL);
+    }
 
     private Consent semeado(UUID dono, ConsentPurpose finalidade, String versao, Instant revogadoEm) {
         Consent c = new Consent(UUID.randomUUID(), finalidade, versao, ONTEM, revogadoEm);
@@ -241,6 +271,19 @@ class ConsentServiceTest {
         assertThat(diario).doesNotContain("encerrar");
     }
 
+    @Test
+    void deve_ler_o_relogio_depois_da_trava_e_usar_um_so_instante_quando_troca_de_versao() {
+        // prova: quem esperou a trava não encerra um consentimento antes da hora em que ele nasceu · mata: instante lido
+        // antes da trava; um instante para o fim do antigo e outro para o começo do novo
+        Consent antigo = semeado(ANA, ConsentPurpose.BANK_SHARING, ANTIGA, null);
+
+        GrantResult r = comRelogioQueAnda()
+                .grant(new GrantConsentCommand(ANA, ConsentPurpose.BANK_SHARING, ATUAL, IP));
+
+        assertThat(diario).contains("relogio").first().isEqualTo("travar " + ANA + " BANK_SHARING");
+        assertThat(linhas.get(antigo.id()).consentimento().revokedAt()).isEqualTo(r.consent().grantedAt());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {ANTIGA, "TEST-POLITICA-V7", "test-politica-v7 ", "test-politica-v8"})
     void deve_recusar_com_conflito_a_versao_que_nao_e_a_vigente_sem_tocar_no_armazenamento(String versao) {
@@ -275,6 +318,19 @@ class ConsentServiceTest {
         });
         assertThat(publicados).containsExactly(new ConsentRevoked(ANA, "BANK_SHARING", GRAVADO));
         assertThat(publicadoNaTransacao).containsExactly(false);
+    }
+
+    @Test
+    void deve_ler_o_relogio_depois_da_trava_e_publicar_o_mesmo_instante_gravado_quando_revoga() {
+        // prova: o evento conta a hora que ficou em revoked_at, lida já com a trava · mata: instante lido antes da trava;
+        // segunda leitura do relógio no evento
+        Consent vigente = semeado(ANA, ConsentPurpose.BANK_SHARING, ATUAL, null);
+
+        comRelogioQueAnda().revoke(new RevokeConsentCommand(ANA, ConsentPurpose.BANK_SHARING, IP));
+
+        assertThat(diario).contains("relogio").first().isEqualTo("travar " + ANA + " BANK_SHARING");
+        assertThat(publicados).containsExactly(new ConsentRevoked(ANA, "BANK_SHARING",
+                linhas.get(vigente.id()).consentimento().revokedAt()));
     }
 
     @Test
