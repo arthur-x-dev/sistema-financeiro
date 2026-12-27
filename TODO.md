@@ -63,10 +63,14 @@
   DIVERGE e no defeito original (M-0001), confirmada pelo Arthur.
 - [x] **M-0031** (defeitos antigos do mascaramento): fechada CONFORME no 1º confronto em 2026-12-25. Cartão guardado como
   número no `details` ou escrito com ponto sai `[MASCARADO]`, e a regra de e-mail leva tempo linear.
-- [x] **M-0029** (validação do bearer e `GET /users/me`): fechada CONFORME no 2º confronto em 2026-12-26. A causa proposta do 1º
-  (`I`, com `E` secundária: cabeçalho JOSE `null` virava 500) espera a confirmação do Arthur. O usuário é relido no banco
+- [x] **M-0029** (validação do bearer e `GET /users/me`): fechada CONFORME no 2º confronto em 2026-12-26. Causa do 1º,
+  confirmada pelo Arthur em 2026-12-26: `I`, com `E` secundária (cabeçalho JOSE `null` virava 500 e nenhum teste o cobria). O usuário é relido no banco
   a cada pedido, então bloquear, excluir ou mudar papel vale na hora. A M-0009 encaixa a revogação por `jti` no
   `AuthenticateService`, entre a conferência do token e a leitura do usuário.
+- [x] **M-0009** (logout, revogação do access token e expurgo): fechada CONFORME no 2º confronto em 2026-12-26. Causa proposta do
+  1º (`E`: a ficha pediu o expurgo por família sem o índice em `parent_id`, 26 s por lote com 50 mil linhas), à espera da
+  confirmação do Arthur. Usou V6 e V7; a M-0014 passa a V8. Decisões adotadas sob o aval geral de 2026-12-26: a revogação é
+  confirmada no Postgres a cada pedido autenticado, e banco fora na autenticação ou no logout é 503.
 - [x] **M-0010** (rate limit e bloqueio progressivo do login e do cadastro): fechada CONFORME no 2º confronto em 2026-12-25.
   5 senhas erradas bloqueiam o e-mail por 1 min, dobrando até 15; 30 logins/min e 10 cadastros/h por IP.
 - [x] **M-0008** (refresh com rotação e detecção de reuso): fechada CONFORME no 1º confronto em 2026-12-25. Cada refresh vale
@@ -104,11 +108,13 @@
   ficha seguinte se outra área depender delas.
 - **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
   e no `PomGatesTest`; ficha de configuração própria.
-- **`refresh_tokens` só cresce** (M-0008): uma linha por renovação, sem expurgo das vencidas e sem limite de taxa na rota.
-  O job de limpeza da M-0009 é o lugar natural para o expurgo.
+- **Refresh sem limite de taxa** (M-0008): uma linha por renovação; o expurgo da M-0009 só apaga a família que venceu inteira.
+- **Logout, riscos aceitos** (M-0009, aval geral de 2026-12-26): access tokens anteriores da mesma sessão valem até expirar (15 min);
+  com o banco fora, cada pedido espera o timeout do pool (30 s) antes do 503; com o Redis pendurado, cada pedido autenticado
+  paga 500 ms; se a confirmação do commit se perder, o 503 diz que nada foi revogado, mas foi.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
-  deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` só cresce: expurgo no job da M-0009,
+  deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` pede
   exportação sem o hash na M-0014 e exclusão antes de `users` na M-0015.
 - **Limite de tentativas, riscos aceitos** (M-0010, aval geral de 2026-12-25): quem sabe o e-mail trava o login do dono com
   1 pedido a cada 15 min; IPv6 conta por endereço inteiro, não por /64; atrás do nginx todos dividem o limite por IP até a

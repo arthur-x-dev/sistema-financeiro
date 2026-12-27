@@ -55,6 +55,18 @@ public final class RedisAtrasDoProxy {
         }
     }
 
+    /** Apaga tudo, como um Redis reiniciado sem persistência (funciona com o proxy derrubado). */
+    public static void esvaziar() {
+        try {
+            REDIS.execInContainer("redis-cli", "flushall");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Conexão recusada ou derrubada. */
     public static void derrubar() {
         agir(PROXY::disable);

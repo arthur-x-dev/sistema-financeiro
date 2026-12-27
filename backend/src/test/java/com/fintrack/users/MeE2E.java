@@ -147,8 +147,9 @@ class MeE2E {
 
     @Test
     void deve_ler_o_usuario_uma_vez_para_autenticar_quando_o_bearer_vale(ApiClient api) {
-        // prova: «uma leitura por requisição»; /users/me faz mais uma, a do perfil · mata: filtro duas vezes; leitura
-        // por autoridade; perfil lido duas vezes
+        // prova: «uma leitura do usuário por requisição»; /users/me faz mais uma, a do perfil. M-0009: antes dela, uma
+        // consulta da revogação pela PK (o Redis que diz «não está» é confirmado no Postgres) · mata: filtro duas vezes;
+        // leitura por autoridade; perfil lido duas vezes; confiar no Redis; ler o usuário antes da revogação
         Sessao s = entrar(api);
         ApiClient cru = ApiClient.semContrato(api.porta());
 
@@ -157,8 +158,12 @@ class MeE2E {
                         .isEqualTo(404));
         List<String> perfil = consultas(() -> assertThat(eu(api, s.access()).statusCode()).isEqualTo(200));
 
-        assertThat(semRecurso).singleElement().asString().contains("from users");
-        assertThat(perfil).hasSize(2).allSatisfy(sql -> assertThat(sql).contains("from users"));
+        assertThat(semRecurso).hasSize(2);
+        assertThat(semRecurso.get(0)).contains("revoked_access_tokens");
+        assertThat(semRecurso.get(1)).contains("from users");
+        assertThat(perfil).hasSize(3);
+        assertThat(perfil.get(0)).contains("revoked_access_tokens");
+        assertThat(perfil.subList(1, 3)).allSatisfy(sql -> assertThat(sql).contains("from users"));
     }
 
     @Test

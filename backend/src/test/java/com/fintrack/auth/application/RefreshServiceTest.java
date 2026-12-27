@@ -101,6 +101,16 @@ class RefreshServiceTest {
         }
 
         @Override
+        public int encerrarFamilia(UUID familia, Instant quando) {
+            throw new AssertionError("o refresh não encerra por logout");
+        }
+
+        @Override
+        public int apagarFamiliasVencidas(Instant ate, int maximoDeFamilias) {
+            throw new AssertionError("o refresh não expurga");
+        }
+
+        @Override
         public int encerrarSessoes(UUID usuario, Instant quando) {
             throw new AssertionError("o refresh não encerra todas as sessões");
         }

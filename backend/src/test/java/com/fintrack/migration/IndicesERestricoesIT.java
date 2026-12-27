@@ -414,4 +414,60 @@ class IndicesERestricoesIT {
         recusado(reset(dono, hash, "now()"), "23505");
         recusado(reset(UUID.randomUUID(), hashNovo(), "null"), "23503");
     }
+
+    // ---- M-0009: revoked_access_tokens (V6) ----------------------------------------------------------------------
+
+    @Test
+    void deve_ter_so_o_jti_e_a_validade_quando_revoked_access_tokens_e_criada() throws SQLException {
+        // prova: M3 do ADR-0002: `jti` PK e `expires_at`, sem usuário, IP nem token · mata: coluna a mais; jti em texto;
+        // validade opcional; sem PK (o logout repetido duplicaria)
+        assertThat(colunas("revoked_access_tokens", "")).containsExactly(
+                Map.entry("jti", "uuid NOT NULL"),
+                Map.entry("expires_at", "timestamp with time zone NOT NULL"));
+        assertThat(colunasDaChavePrimaria("revoked_access_tokens")).containsExactly("jti");
+    }
+
+    @Test
+    void deve_ter_o_indice_da_validade_quando_revoked_access_tokens_e_criada() throws SQLException {
+        // prova: o expurgo não varre a tabela · mata: índice faltando
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'revoked_access_tokens'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(expires_at)"));
+    }
+
+    // ---- M-0009, emenda 1: o índice do pai em refresh_tokens (V7) ------------------------------------------------
+
+    @Test
+    void deve_ter_o_indice_do_pai_quando_o_expurgo_apaga_familias_de_refresh_tokens() throws SQLException {
+        // prova: a FK parent_id tem índice · mata: migration sem o índice; índice que não começa por parent_id
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'refresh_tokens'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("USING btree (parent_id)"));
+    }
+
+    @Test
+    void deve_procurar_o_filho_pelo_indice_quando_a_fk_confere_uma_linha_apagada() throws SQLException {
+        // prova: a consulta que a FK RESTRICT faz a cada linha apagada não lê a tabela inteira · mata: sem índice em
+        // parent_id o plano percorre outro índice (ou a tabela) com parent_id só como filtro. Plano genérico e sem
+        // seqscan: não depende de volume, de estatística nem de relógio
+        StringBuilder plano = new StringBuilder();
+        try (Connection c = banco.getConnection(); Statement st = c.createStatement()) {
+            st.execute("set enable_seqscan = off");
+            st.execute("set plan_cache_mode = force_generic_plan");
+            st.execute("prepare conferencia_da_fk (uuid) as "
+                    + "select 1 from only refresh_tokens x where x.parent_id = $1 for key share of x");
+            try (ResultSet rs = st.executeQuery("explain (costs off) execute conferencia_da_fk ('"
+                    + UUID.randomUUID() + "')")) {
+                while (rs.next()) {
+                    plano.append(rs.getString(1)).append('\n');
+                }
+            } finally {
+                // a conexão pode voltar para um pool: não deixa ajuste nem comando preparado para trás
+                st.execute("deallocate conferencia_da_fk");
+                st.execute("reset enable_seqscan");
+                st.execute("reset plan_cache_mode");
+            }
+        }
+        assertThat(plano.toString()).contains("Index Cond: (parent_id = $1)");
+    }
 }

@@ -45,7 +45,9 @@ public final class MatrizDeAutorizacao {
             new Linha("POST", "/api/v1/auth/password/forgot", Nivel.PUBLICO),
             new Linha("POST", "/api/v1/auth/password/reset", Nivel.PUBLICO),
             // M-0029: a primeira rota USER (ADR-0001 seção 4)
-            new Linha("GET", "/api/v1/users/me", Nivel.USER));
+            new Linha("GET", "/api/v1/users/me", Nivel.USER),
+            // M-0009: o logout não é marcado «público» no ADR-0001 seção 4: exige o bearer
+            new Linha("POST", "/api/v1/auth/logout", Nivel.USER));
 
     /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

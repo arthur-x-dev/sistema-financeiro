@@ -3,3 +3,7 @@
 logging:
   level:
     com.fintrack: INFO
+# Expurgo desligado: rodando sozinho, apagaria linhas no meio de um teste.
+fintrack:
+  limpeza:
+    cron: "-"

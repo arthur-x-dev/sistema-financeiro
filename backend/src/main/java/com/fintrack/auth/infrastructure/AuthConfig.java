@@ -3,17 +3,23 @@ package com.fintrack.auth.infrastructure;
 import com.fintrack.auth.application.AuthenticateService;
 import com.fintrack.auth.application.ForgotPasswordService;
 import com.fintrack.auth.application.LoginService;
+import com.fintrack.auth.application.LogoutService;
+import com.fintrack.auth.application.PurgeExpiredTokensService;
 import com.fintrack.auth.application.RefreshService;
 import com.fintrack.auth.application.ResetPasswordService;
 import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.Login;
+import com.fintrack.auth.application.port.in.Logout;
+import com.fintrack.auth.application.port.in.PurgeExpiredTokens;
 import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
 import com.fintrack.auth.application.port.out.AccessTokenVerifier;
+import com.fintrack.auth.application.port.out.AccessTokensRevogados;
 import com.fintrack.auth.application.port.out.AvisoDeRedefinicao;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
+import com.fintrack.auth.application.port.out.CacheDeRevogados;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.PasswordResetTokenStore;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
@@ -30,6 +36,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -59,8 +66,36 @@ class AuthConfig {
         }
 
         @Bean
-        Authenticate authenticate(AccessTokenVerifier verificador, FindActiveUser usuarios) {
-            return new AuthenticateService(verificador, usuarios);
+        AccessTokensRevogados accessTokensRevogados(JdbcTemplate jdbc) {
+            return new AccessTokensRevogadosJdbc(jdbc);
+        }
+
+        @Bean
+        CacheDeRevogados cacheDeRevogados(StringRedisTemplate redis, Clock clock) {
+            return new CacheDeRevogadosNoRedis(redis, clock);
+        }
+
+        @Bean
+        Authenticate authenticate(AccessTokenVerifier verificador, CacheDeRevogados cache,
+                AccessTokensRevogados revogados, FindActiveUser usuarios) {
+            return new AuthenticateService(verificador, cache, revogados, usuarios);
+        }
+
+        @Bean
+        Logout logout(RefreshTokenStore tokens, AccessTokensRevogados revogados, CacheDeRevogados cache,
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
+            return new LogoutService(tokens, revogados, cache, trilha, clock, new TransactionTemplate(transacoes));
+        }
+
+        @Bean
+        PurgeExpiredTokens purgeExpiredTokens(AccessTokensRevogados acessos, RefreshTokenStore sessoes,
+                PasswordResetTokenStore redefinicoes, Clock clock) {
+            return new PurgeExpiredTokensService(acessos, sessoes, redefinicoes, clock);
+        }
+
+        @Bean
+        LimpezaDeTokens limpezaDeTokens(PurgeExpiredTokens expurgo) {
+            return new LimpezaDeTokens(expurgo);
         }
 
         @Bean
@@ -129,6 +164,13 @@ class AuthConfig {
 
         @Bean
         Refresh refresh() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        Logout logout() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

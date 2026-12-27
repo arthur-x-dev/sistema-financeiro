@@ -26,6 +26,10 @@ class PasswordResetTokenStoreJdbc implements PasswordResetTokenStore {
     private static final String CONSOME = "update password_reset_tokens set used_at = ? where token_hash = ? "
             + "and used_at is null and expires_at > ? returning user_id";
 
+    // o array garante que o lote é escolhido uma vez só, antes do DELETE
+    private static final String APAGAR = "delete from password_reset_tokens where id = any(array("
+            + "select id from password_reset_tokens where expires_at <= ? limit ?))";
+
     private final JdbcTemplate jdbc;
 
     PasswordResetTokenStoreJdbc(JdbcTemplate jdbc) {
@@ -45,5 +49,10 @@ class PasswordResetTokenStoreJdbc implements PasswordResetTokenStore {
     public Optional<UUID> consumir(byte[] hash, Instant agora) {
         Timestamp quando = Timestamp.from(agora);
         return jdbc.queryForList(CONSOME, UUID.class, quando, hash, quando).stream().findFirst();
+    }
+
+    @Override
+    public int apagarVencidos(Instant ate, int maximo) {
+        return jdbc.update(APAGAR, Timestamp.from(ate), maximo);
     }
 }

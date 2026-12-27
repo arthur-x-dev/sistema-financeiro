@@ -23,17 +23,22 @@ import exemplo.fundacaohttp.ControladorDeContrato;
 import exemplo.fundacaohttp.ControladorDeIdentidade;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -69,7 +74,8 @@ class BearerWebTest {
 
     private void valeComo(String... papeis) {
         when(autenticar.authenticate(any())).thenReturn(Optional.empty());
-        when(autenticar.authenticate(BOM)).thenReturn(Optional.of(new AuthenticatedUser(ANA, List.of(papeis))));
+        when(autenticar.authenticate(BOM)).thenReturn(Optional.of(new AuthenticatedUser(ANA, List.of(papeis),
+                UUID.randomUUID(), Instant.parse("2026-01-15T12:15:00Z"))));
     }
 
     @Test
@@ -187,6 +193,26 @@ class BearerWebTest {
 
         mvc.perform(get(ROTA).header("Authorization", "Bearer " + BOM))
                 .andExpect(problema(500, "internal", ROTA));
+    }
+
+    static List<RuntimeException> bancoForaDoAr() {
+        return List.of(new DataAccessResourceFailureException("test SELECT 1"), new QueryTimeoutException("test"),
+                new CannotCreateTransactionException("test"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("bancoForaDoAr")
+    void deve_responder_503_provider_unavailable_quando_o_banco_esta_fora_na_autenticacao(RuntimeException falha)
+            throws Exception {
+        // prova: M-0009, indisponibilidade é 503, com o código do catálogo, sem o texto da exceção; substitui o D8 da
+        // M-0029 · mata: continuar em 500; 401 que faria o front jogar a sessão fora
+        when(autenticar.authenticate(BOM)).thenThrow(falha);
+
+        MvcResult r = mvc.perform(get(ROTA).header("Authorization", "Bearer " + BOM))
+                .andExpect(problema(503, "provider-unavailable", ROTA))
+                .andReturn();
+
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("SELECT").doesNotContain(BOM);
     }
 
     @Test
