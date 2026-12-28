@@ -77,16 +77,24 @@ class MatrizDeAutorizacaoE2E {
         assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
 
         for (Linha linha : protegidas) {
-            // o único parâmetro de caminho até aqui é a finalidade do consentimento (M-0013)
-            String caminho = linha.caminho().replace("{purpose}", "BANK_SHARING");
+            // os parâmetros de caminho: a finalidade do consentimento (M-0013) e o id da exportação (M-0014)
+            String caminho = linha.caminho().replace("{purpose}", "BANK_SHARING")
+                    .replace("{id}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
             Response sem = semContrato.requisicao().request(linha.metodo(), caminho);
             ProblemaHttp.exige(sem, 401, "unauthenticated", caminho);
             if (linha.nivel() == Nivel.USER) {
                 // um usuário e um token por linha: há rota que revoga o token (logout) e rota que troca a senha
                 String token = tokenDeUsuarioNovo(semContrato);
+                if (linha.caminho().equals("/api/v1/users/me/data-exports/{id}")) {
+                    // M-0014: o id é de um pedido do próprio usuário do token
+                    Response pedido = semContrato.requisicao().header("Authorization", "Bearer " + token)
+                            .post("/api/v1/users/me/data-exports");
+                    assertThat(pedido.statusCode()).as(pedido.asString()).isEqualTo(202);
+                    caminho = linha.caminho().replace("{id}", pedido.jsonPath().getString("id"));
+                }
                 Response com = fixture(semContrato, linha, token).request(linha.metodo(), caminho);
                 assertThat(com.statusCode()).as("%s %s com token de USER: %s", linha.metodo(), linha.caminho(),
-                        com.asString()).isIn(200, 201, 204);
+                        com.asString()).isIn(200, 201, 202, 204);
             }
         }
     }

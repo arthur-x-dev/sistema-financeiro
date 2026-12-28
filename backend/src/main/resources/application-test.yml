@@ -7,3 +7,6 @@ logging:
 fintrack:
   limpeza:
     cron: "-"
+  # Exportação desligada: o job atenderia um pedido no meio de um teste.
+  exportacao:
+    cron: "-"

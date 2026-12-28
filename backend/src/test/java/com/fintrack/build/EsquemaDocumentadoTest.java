@@ -122,6 +122,29 @@ class EsquemaDocumentadoTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void deve_documentar_data_exports_quando_a_v9_existe() {
+        // M-0014 · mata: migration sem o artefato
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("data_exports");
+        Map<String, Object> tabela = (Map<String, Object>) tabelas.get("data_exports");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) tabela.get("colunas");
+
+        assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "status", "content", "requested_at",
+                "completed_at", "expires_at");
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+        assertThat(colunas.get("content")).containsEntry("tipo", "jsonb").containsEntry("nulo", true);
+        List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
+        assertThat(indices).anySatisfy(i -> {
+            assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[user_id]");
+            assertThat(i).containsEntry("unico", true);
+            assertThat(String.valueOf(i.get("parcial"))).containsIgnoringCase("PENDING");
+        });
+        assertThat((List<Map<String, Object>>) esquema.get("migrations"))
+                .anySatisfy(m -> assertThat(String.valueOf(m.get("arquivo"))).startsWith("V9__"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void deve_documentar_refresh_tokens_com_colunas_indices_e_referencias_quando_a_v4_existe() {
         // M-0007 · mata: migration sem o artefato
         Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");

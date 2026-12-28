@@ -3,6 +3,7 @@ package com.fintrack.users.infrastructure;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.users.application.ChangePasswordService;
 import com.fintrack.users.application.ConsentService;
+import com.fintrack.users.application.DataExportService;
 import com.fintrack.users.application.OwnPasswordService;
 import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
@@ -11,15 +12,20 @@ import com.fintrack.users.application.VerifyCredentialsService;
 import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
+import com.fintrack.users.application.port.in.FindDataExport;
 import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.GrantConsent;
 import com.fintrack.users.application.port.in.ListConsents;
 import com.fintrack.users.application.port.in.OwnPassword;
+import com.fintrack.users.application.port.in.ProcessDataExports;
 import com.fintrack.users.application.port.in.RegisterUser;
+import com.fintrack.users.application.port.in.RequestDataExport;
 import com.fintrack.users.application.port.in.RevokeConsent;
 import com.fintrack.users.application.port.in.UpdateProfile;
 import com.fintrack.users.application.port.in.VerifyCredentials;
+import com.fintrack.users.application.port.out.ColetorDeDados;
 import com.fintrack.users.application.port.out.ConsentStore;
+import com.fintrack.users.application.port.out.DataExportStore;
 import com.fintrack.users.application.port.out.PasswordHasher;
 import com.fintrack.users.application.port.out.UserStore;
 import java.time.Clock;
@@ -106,6 +112,28 @@ class UsersConfig {
         }
 
         @Bean
+        DataExportStore dataExportStore(JdbcTemplate jdbc) {
+            return new DataExportStoreJdbc(jdbc);
+        }
+
+        @Bean
+        ColetorDeDados coletorDeDados(JdbcTemplate jdbc) {
+            return new ColetorDeDadosJdbc(jdbc);
+        }
+
+        /** Uma instância para as três portas de exportação. */
+        @Bean
+        DataExportService dataExportService(DataExportStore exportacoes, ColetorDeDados coletor,
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
+            return new DataExportService(exportacoes, coletor, trilha, clock, new TransactionTemplate(transacoes));
+        }
+
+        @Bean
+        GeracaoDeExportacoes geracaoDeExportacoes(ProcessDataExports processo) {
+            return new GeracaoDeExportacoes(processo);
+        }
+
+        @Bean
         RegisterUser registerUser(UserStore usuarios, PasswordHasher hasher, TrilhaDeAuditoria trilha, Clock clock,
                 PlatformTransactionManager transacoes, ApplicationEventPublisher eventos,
                 @Value("${fintrack.signup.mode:}") String modo,
@@ -144,6 +172,27 @@ class UsersConfig {
         @Bean
         RevokeConsent revokeConsent() {
             return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        RequestDataExport requestDataExport() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        FindDataExport findDataExport() {
+            return (usuario, id) -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        ProcessDataExports processDataExports() {
+            return () -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };
         }

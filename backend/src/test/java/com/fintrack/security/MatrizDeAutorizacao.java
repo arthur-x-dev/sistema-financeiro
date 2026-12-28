@@ -54,7 +54,10 @@ public final class MatrizDeAutorizacao {
             // M-0013: os consentimentos do próprio usuário (ADR-0001 seção 4)
             new Linha("GET", "/api/v1/users/me/consents", Nivel.USER),
             new Linha("POST", "/api/v1/users/me/consents", Nivel.USER),
-            new Linha("DELETE", "/api/v1/users/me/consents/{purpose}", Nivel.USER));
+            new Linha("DELETE", "/api/v1/users/me/consents/{purpose}", Nivel.USER),
+            // M-0014: a exportação dos próprios dados (ADR-0001 seção 4), o primeiro recurso com id
+            new Linha("POST", "/api/v1/users/me/data-exports", Nivel.USER),
+            new Linha("GET", "/api/v1/users/me/data-exports/{id}", Nivel.USER));
 
     /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

@@ -359,6 +359,48 @@ class IndicesERestricoesIT {
         assertThat(linhasDeConsents(antigo)).isEqualTo(antes);
     }
 
+    // ---- M-0014: data_exports (V9) -----------------------------------------------------------------------------
+
+    private static String export(UUID dono, String status, String conteudo) {
+        return "insert into data_exports (id, user_id, status, content, requested_at) values ('" + UUID.randomUUID()
+                + "', '" + dono + "', '" + status + "', " + conteudo + ", now())";
+    }
+
+    @Test
+    void deve_ter_as_colunas_de_data_exports_e_o_indice_por_usuario() throws SQLException {
+        // prova: D9, o JSON em jsonb · mata: conteúdo em texto; sem índice para o expurgo por usuário (M-0015)
+        assertThat(colunas("data_exports", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("status", "text NOT NULL"),
+                Map.entry("content", "jsonb NULL"),
+                Map.entry("requested_at", "timestamp with time zone NOT NULL"),
+                Map.entry("completed_at", "timestamp with time zone NULL"),
+                Map.entry("expires_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("data_exports")).containsExactly("id");
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'data_exports'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).endsWith("(user_id)"));
+    }
+
+    @Test
+    void deve_aceitar_um_so_export_pendente_por_usuario_com_dono_status_e_conteudo_coerentes() throws SQLException {
+        // prova: o banco segura a corrida e o estado impossível · mata: sem o índice; índice não parcial; status livre;
+        // READY sem conteúdo ou conteúdo fora do READY; FK sem restrict
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+
+        executar(export(dono, "PENDING", "null"));
+        recusado(export(dono, "PENDING", "null"), "23505");
+        executar(export(dono, "READY", "'{}'"));
+        executar(export(dono, "FAILED", "null"));
+        recusado(export(dono, "DONE", "null"), "23514");
+        recusado(export(dono, "READY", "null"), "23514");
+        recusado(export(dono, "FAILED", "'{}'"), "23514");
+        recusado(export(UUID.randomUUID(), "FAILED", "null"), "23503");
+        recusado("delete from users where id = '" + dono + "'", "23503");
+    }
+
     // ---- M-0007: refresh_tokens (V4) ---------------------------------------------------------------------------
 
     private static String refresh(UUID id, UUID dono, String hashHex, String pai, String motivo) {

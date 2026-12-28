@@ -563,4 +563,34 @@ class OpenApiCompletudeIT {
         assertThat(exemplos(ifMatch)).isNotEmpty().allSatisfy(
                 e -> assertThat(String.valueOf(e)).matches("\"(0|[1-9][0-9]{0,17})\""));
     }
+
+    @Test
+    void deve_documentar_a_exportacao_com_202_404_status_enumerado_e_exemplo_sem_hash() throws Exception {
+        // prova (M-0014): o front gera o cliente disto · mata: 200 no POST; sem 404 ou 400; status sem enum; corpo no
+        // pedido; exemplo com hash
+        Map<String, Object> doc = documento();
+        Map<String, Object> paths = mapa(doc.get("paths"));
+        Map<String, Object> pedir = mapa(mapa(paths.get("/api/v1/users/me/data-exports")).get("post"));
+        Map<String, Object> ler = mapa(mapa(paths.get("/api/v1/users/me/data-exports/{id}")).get("get"));
+
+        assertThat(mapa(pedir.get("responses")).keySet()).containsExactlyInAnyOrder("202", "401");
+        assertThat(pedir).doesNotContainKey("parameters").doesNotContainKey("requestBody");
+        assertThat(mapa(ler.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "404");
+        for (Map<String, Object> op : List.of(pedir, ler)) {
+            assertThat(op.get("security")).isEqualTo(List.of(Map.of("bearer", List.of())));
+        }
+        assertThat(lista(ler.get("parameters"))).singleElement().satisfies(p -> {
+            assertThat(mapa(p)).containsEntry("name", "id").containsEntry("in", "path");
+            assertThat(mapa(mapa(p).get("schema"))).containsEntry("format", "uuid");
+        });
+        Map<String, Object> midia = mapa(mapa(mapa(mapa(ler.get("responses")).get("200")).get("content"))
+                .get("application/json"));
+        Map<String, Object> esquema = resolver(doc, midia.get("schema"));
+        assertThat(mapa(esquema.get("properties")).keySet())
+                .containsExactlyInAnyOrder("id", "status", "requestedAt", "completedAt", "expiresAt", "data");
+        assertThat(lista(mapa(mapa(esquema.get("properties")).get("status")).get("enum")))
+                .containsExactly("PENDING", "READY", "FAILED");
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
+                assertThat(String.valueOf(e)).doesNotContain("password", "_hash"));
+    }
 }
