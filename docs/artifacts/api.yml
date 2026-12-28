@@ -99,6 +99,46 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/users/me/data-exports:
+    post:
+      tags:
+      - data-export-controller
+      summary: Pede a exportação dos próprios dados
+      description: Sem corpo. A geração é assíncrona e leva até um minuto. Repetir
+        o pedido enquanto há um pendente devolve o mesmo.
+      operationId: pedirExportacao
+      responses:
+        "202":
+          description: Pedido aceito.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExportResponse"
+              examples:
+                pedido:
+                  description: pedido
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    status: PENDING
+                    requestedAt: 2026-01-15T12:00:00Z
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me/data-exports
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/consents:
     get:
       tags:
@@ -811,6 +851,99 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/users/me/data-exports/{id}:
+    get:
+      tags:
+      - data-export-controller
+      summary: "Mostra um pedido de exportação e, quando pronto, os dados"
+      description: "Vale por 7 dias depois de atendido. Quando um pedido novo fica\
+        \ pronto, os anteriores são apagados: use o identificador do último."
+      operationId: lerExportacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador do pedido de exportação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        "200":
+          description: A situação do pedido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExportResponse"
+              examples:
+                exportacao:
+                  description: exportacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    status: READY
+                    requestedAt: 2026-01-15T12:00:00Z
+                    completedAt: 2026-01-15T12:01:00Z
+                    expiresAt: 2026-01-22T12:01:00Z
+                    data:
+                      users:
+                      - email: pessoa@exemplo.com
+                        display_name: Pessoa
+                      consents:
+                      - purpose: TERMS
+                        granted_at: 2026-01-10T12:00:00Z
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: "Não há exportação com este identificador para quem pediu:\
+            \ inexistente, vencida ou substituída."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/consents/{purpose}:
     delete:
       tags:
@@ -989,6 +1122,42 @@ components:
       - status
       - title
       - type
+    DataExportResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador do pedido de exportação.
+        status:
+          type: string
+          description: "PENDING enquanto espera, READY quando os dados estão prontos,\
+            \ FAILED se não deu para gerar (peça de novo)."
+          enum:
+          - PENDING
+          - READY
+          - FAILED
+        requestedAt:
+          type: string
+          format: date-time
+          description: Quando foi pedida.
+        completedAt:
+          type: string
+          format: date-time
+          description: Quando o pedido foi atendido ou falhou. Ausente enquanto está
+            pendente.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Até quando o resultado vale. Ausente enquanto está pendente.
+        data:
+          type: object
+          description: "Só em READY: uma chave por tabela, com o nome dela e a lista\
+            \ das linhas, nos nomes de coluna do banco."
+      required:
+      - id
+      - requestedAt
+      - status
     GrantConsentRequest:
       type: object
       properties:

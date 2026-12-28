@@ -7,4 +7,11 @@
   <Match>
     <Bug pattern="EI_EXPOSE_REP2"/>
   </Match>
+  <!-- M-0014: o export enumera tabelas e colunas do information_schema, e identificador não aceita parâmetro. Os nomes vêm só
+       do catálogo, vão citados com as aspas escapadas, e os valores vão sempre por parâmetro. -->
+  <Match>
+    <Class name="com.fintrack.users.infrastructure.ColetorDeDadosJdbc"/>
+    <Method name="linhas"/>
+    <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
+  </Match>
 </FindBugsFilter>

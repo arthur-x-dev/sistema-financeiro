@@ -2,14 +2,15 @@
 id: M-0014
 titulo: Exportar os próprios dados em JSON, por job, sem hash nenhum
 origem: docs/fases/fase-1.md, seção «M-0014» e decisão D9; ADR-0001 (seções 2 a 4); ADR-0002 (B16, matriz 4.2, E2E 6); ADR-0004
-status: expectativa
-expectativa_commit:
+status: confrontada
+expectativa_commit: 89aa2ee
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/resources/db/migration/V9__*.sql
   - backend/src/main/resources/messages*.properties
   - backend/src/main/resources/application.yml
   - backend/src/main/resources/application-test.yml
+  - backend/config/spotbugs/exclude.xml
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
   - docs/artifacts/README.md   # SÓ o parágrafo «Estado»
@@ -119,6 +120,12 @@ requested_at timestamptz not null, completed_at, expires_at)`; `check` de `statu
 `(status = 'READY') = (content is not null)`; `unique (user_id) where status = 'PENDING'`; índice em `(user_id)`.
 Tabela nova, sem tocar em dado.
 
+### Ampliação de `arquivos:`
+
+Em 2026-12-28, aprovada pelo Arthur: `backend/config/spotbugs/exclude.xml`. O coletor monta o SQL com os nomes do
+`information_schema`, e o SpotBugs acusa `SQL_INJECTION_SPRING_JDBC`. A exceção vale só para o método `linhas` do
+`ColetorDeDadosJdbc`: os nomes vêm do catálogo e vão citados, e os valores vão por parâmetro.
+
 ## Decisões do gate
 
 Aprovadas pelo Arthur em 2026-12-28: a 3 foi trocada no gate, as outras dez ficaram como recomendadas.
@@ -144,6 +151,7 @@ Cada método traz o seu `prova: … · mata: …`. Resumo:
 | Classe | Prova | Mata |
 |---|---|---|
 | `DataExportServiceTest` | pendente e trilha na transação; reuso; corrida perdida; prazo de 7 dias; falha isolada e sem dado no log; fronteira do prazo; expurgo; substituição na mesma transação; `FAILED` preserva o anterior; `toString` | linha por `POST`; duas leituras do relógio; laço que para; prazo inclusivo; sem expurgo; cópias convivendo; apagar no pedido ou fora da transação |
+| `DataExportServiceTest` (emenda de 2026-12-28) | `Error` na coleta, na gravação e no apagamento marca só aquele como `FAILED`, preserva o `READY`, atende o seguinte e chega ao expurgo, com o log sem mensagem nem pilha; `Error` ao marcar o `FAILED` não para a fila | captura só de `RuntimeException`, no pedido ou na marcação |
 | `GeracaoDeExportacoesTest`, `ExportacaoConfiguracaoTest` | job, agenda e lock | sem `@Scheduled` ou lock; cron fixo; agenda ligada nos testes |
 | `LgpdColetaIT` | toda tabela e coluna classificada, com o papel restrito; valores; isolamento; trilha; tabela e coluna futuras; lista vazia | lista fixa; `select *`; visão enumerada; sem aspas; sem `where`; `GRANT` faltando |
 | `LgpdExportacaoE2E` | fluxo, 404 alheio, prazo com expurgo, substituição, anterior mantido com gravação ou apagamento recusado pelo banco, `FAILED`, id inválido | busca só por id; hash na resposta; prazo não conferido; 500; delete sem dono ou só de `READY`; apagar antes em transação própria |
@@ -213,4 +221,162 @@ task test:filtro (IT e E2E desta ficha): 78 rodados, 23 vermelhos
 ```
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+Feito em 2026-12-28 por um `qa-tester` que não escreveu a expectativa nem o código, sobre a árvore sem commit em cima de
+89aa2ee (`expectativa_commit`).
+
+### Relatório mecânico
+
+`task confrontar -- M-0014` (rodado pelo loop principal): código 0, 24 arquivos dentro do escopo, nenhum fora,
+CONFORME (mecânico). Nenhum arquivo de `backend/src/test/**` ou `tests/**` mudou desde 89aa2ee.
+
+### Suíte
+
+Números do primeiro confronto, antes da correção; os atuais estão em «Segundo confronto».
+
+| Alvo | Resultado | Quem rodou |
+|---|---|---|
+| Classes de `testes:` (`task test:filtro`, num clone com o código) | 102 testes, 0 falhas | este confronto |
+| `task smoke` (projeto compose `m0014smoke`, volume novo) | 0; passo 7b3: 202, `READY`, sem hash | este confronto |
+| `task scan` | 0 vulnerabilidades HIGH/CRITICAL | este confronto |
+| `task test` (1099), `test:it` (241), `test:e2e` (178), `cover` (1099 + 419), `api:check`, `db:check` | 0 | `implementador` (relato dele, antes da mudança no `exclude.xml`) |
+| `task lint` (já com a exceção do SpotBugs), `task secrets` | 0 | loop principal |
+
+`task secrets` só examina commits: o código novo foi lido aqui, sem segredo em literal; o alvo vale de novo depois do
+commit.
+
+### Análise
+
+- **Faz o pedido:** rotas, contrato, job, lock, V9, coletor, substituição na mesma transação (decisão 3), prazo de 7
+  dias, auditoria só do pedido, `openapi`/`SemBanco`, textos nos dois bundles, `api.yml`, `schema.yml` e «Estado».
+- **Não faz uma parte (DIVERGE 1):** ver o veredito.
+- **A mais, dentro do escopo:** `concluir` falha se o pedido já não está `PENDING` (protege o apagamento quando duas
+  instâncias atendem o mesmo pedido); `falhar` só altera `PENDING`; segunda captura em `marcarFalha`;
+  `DataExportResponse.toString` sem os dados. A guarda do `concluir` não tem teste.
+- **Isolamento:** toda consulta do coletor filtra pelo dono; o `or` do `audit_log` está entre parênteses e não há outro
+  predicado para ele capturar; `ip_hash`, `password_hash` e `token_hash` ficam de fora. O `correlation_id` de evento
+  anônimo sobre a conta vem de quem fez o pedido, mas o filtro só aceita UUID: não leva texto de terceiro.
+- **SpotBugs:** a exceção está restrita à classe, ao método `linhas` e ao padrão `SQL_INJECTION_SPRING_JDBC`.
+- **Laço do pedido:** não há isolamento configurado (vale o `read committed`), em que a releitura vê a linha que causou o
+  conflito; o laço só dá outra volta se o job atender o pendente nesse intervalo. Em `repeatable read` o Postgres
+  devolveria erro de serialização, não zero linhas (comportamento documentado, não testado aqui).
+- **Contrato:** nenhuma chave de texto crua; `enum`, `format: uuid`, `security: bearer` e exemplos sem coluna de hash. O
+  400 do `GET` publica `errors[].field: email` e `instance: /`, e o 401/404 também `instance: /`: é a dívida de
+  `shared/openapi` já no `TODO.md` e em `fora_do_escopo`, agora também nesta rota.
+- **`artefatos:` e `regras: [2, 4]`:** os três artefatos mudaram; sem dependência nova, docs em pt-BR. O «mesmo commit»
+  fica para o `/session-end`.
+
+### Mutantes
+
+Cada um num clone do scratchpad, um por vez em cada clone (dois clones: unidade num, Testcontainers no outro), pelo
+`Edit`. **76 aplicados, 76 mortos, nenhum sobrevivente.** Ao fim os dois clones conferem com o sha256 dos 25 arquivos da
+árvore principal.
+
+| Alvo (sha256 original) | Mutantes | Quem matou |
+|---|---|---|
+| `DataExportService` (ed9176f0) | sem auditoria; auditoria fora da transação; nanossegundos; id que não é v7; pedido com prazo; uma linha por `POST`; audita o repetido; ignora o `false` da inserção; duas leituras do relógio; prazo do pedido; coleta de outro; sem `try`; `try` só na gravação; `FAILED` sem prazo; exceção no log; `FAILED` apaga o anterior; apagar antes em transação própria; prazo inclusivo; sem expurgo; expurga o que vale; cópias convivendo; apagar no pedido; apagar fora da transação | `DataExportServiceTest` |
+| `DataExport` (1bef09f9), `RequestDataExportCommand` (a6845220) | `toString` com os dados; com o IP | `DataExportServiceTest` |
+| `GeracaoDeExportacoes` (7d2abb0e) | corpo vazio; sem `@Scheduled`; cron fixo; sem lock; lock de outro job | `GeracaoDeExportacoesTest` |
+| `application.yml` (46491831), `application-test.yml` (5c3ce77b) | sem agenda; agenda ligada nos testes | `ExportacaoConfiguracaoTest` |
+| `schema.yml` (dc0162a8) | versão 8 | `EsquemaDocumentadoTest` |
+| `ColetorDeDadosJdbc` (c6fa38a5) | lista fixa de tabelas; `users` por `user_id`; trilha de fora; `select *`; lista fixa de colunas; só `bytea`; só nome; sem aspas; visão enumerada; tabela vazia vira `null`; leva `content`; só o ator; `entity_id` sem o tipo; `users`, enumeradas e trilha sem filtro; tudo como texto | `LgpdColetaIT` |
+| `V9__…sql` (0e98468c) | sem `SELECT` para `fintrack_app` | `LgpdColetaIT` |
+| `V9__…sql` | sem `check` de status; `check` de conteúdo frouxo; `on delete cascade`; sem índice por usuário | `IndicesERestricoesIT` |
+| `DataExportStoreJdbc` (10e60501), `V9` | sem `on conflict`; sem índice único e sem `on conflict` | `ExportacaoConcorrenteIT` |
+| `DataExportStoreJdbc`, `DataExportService` | busca sem o dono; `delete` sem o dono; `delete` só de `READY`; pendente sem filtro de status; engole a falha do `delete`; apaga antes em transação própria; prazo não conferido; `FAILED` vira 404; 403 no lugar do 404 | `LgpdExportacaoE2E` |
+| `DataExportController` (c30261e2), `DataExportResponse` (1aa30f7e), `UsersConfig` (d1058b5e) | 200 no `POST`; `id` como `String` (500); resposta em cache; `data: null` presente; `data` no `POST`; job sem bean | `LgpdExportacaoE2E` |
+| `UsersConfig` | porta fora do `SemBanco` | `LoginNoPerfilOpenApiIT` |
+| `DataExportController` | sem o 404 no contrato; sem `security` | `OpenApiCompletudeIT` |
+| `application.yml` | cron que não dispara na imagem | `smoke.sh` 7b3 (`PENDING` após 100 s) |
+
+Percalços do próprio confronto: duas restaurações por `Edit` não voltaram ao original (uma linha perdida no coletor, um
+espaço no `DataExportStoreJdbc`) e só foram vistas rodadas depois; os 5 e os 3 mutantes rodados empilhados foram
+**refeitos isolados**, e a tabela só traz os resultados isolados. «Uma linha por `POST`» trava a classe inteira (o duplo
+da corrida devolve `false` para sempre): foi medido só no método que o mata. Não aplicado: rota pública em
+`security/**` (fora de `arquivos:`).
+
+### Veredito
+
+**DIVERGE**: um item.
+
+1. **A fila não sobrevive a um `Error`** (`DataExportService.atender`, `catch (RuntimeException e)`). A ficha promete
+   «qualquer falha na coleta ou na gravação marca aquele como `FAILED` e segue». Sonda descartável, com o coletor lançando
+   `OutOfMemoryError` para o primeiro de dois pendentes, em 3 rodadas: o `Error` sobe nas três, `falhar` 0 vezes,
+   expurgo 0 vezes, o segundo nunca é coletado. O pedido continua o mais antigo, então a cada minuto a fila inteira para
+   nele e os vencidos deixam de ser apagados (a leitura continua 404 no prazo). Hoje é improvável (pede um export que
+   estoure a memória), mas não há limite de tamanho (decisões 1 e 2) e não se recupera sozinho.
+   **Causa proposta: `I`**: o texto diz «qualquer falha» e o código capturou só `RuntimeException`. Contribui `E`: os
+   casos só injetam `IllegalStateException`. Ajuste: capturar também o `Error` da coleta e da gravação, com um caso novo
+   no `DataExportServiceTest`; ou, se o Arthur preferir aceitar, emendar a regra e declarar o risco.
+   **Causa confirmada pelo Arthur em 2026-12-28:** `I`, com `E` secundária.
+
+### Riscos para o Arthur aceitar (além dos declarados acima)
+
+- `lockAtMostFor = PT10M`: fila que passe de 10 min pode ser atendida por duas instâncias. A guarda do `concluir` impede
+  apagamento errado, mas há trabalho dobrado, aviso falso no log e uma falha passageira na segunda pode marcar `FAILED`
+  um pedido que a primeira ainda ia concluir.
+- O agendador tem uma thread só (sem `spring.task.scheduling.pool.size`): uma fila longa atrasa a limpeza de tokens.
+- O log de falha leva só o id, sem nem a classe da exceção: não dá para diagnosticar pelo log.
+- Quando existir ação de um administrador sobre a conta, a trilha exportada levará o `actor_user_id` dele.
+- Sem cobertura: a guarda do `concluir`, o `marcarFalha` que também falha e o laço do pedido com o pendente atendido no
+  meio.
+
+### Emenda da expectativa (2026-12-28)
+
+Motivo: o item 1 do DIVERGE acima; os casos só injetavam `RuntimeException`. A regra «qualquer falha» fica como está e o
+`DataExportServiceTest` ganhou dois métodos (4 casos), vermelhos contra o código atual; o duplo de transação passou a
+desfazer também no `Error`, como a de verdade. O veredito acima é o do primeiro confronto.
+
+### Segundo confronto
+
+Feito em 2026-12-28, pelo mesmo `qa-tester`, só sobre o que mudou desde o primeiro.
+
+**O que mudou.** Em produção, só `DataExportService` (sha256 ed9176f0 → 096b39c6): `catch (RuntimeException | Error e)`
+em `atender` e em `marcarFalha`, e o javadoc de `atender`. Os outros 23 arquivos conferem por sha256 com o primeiro
+confronto. Na suíte, a emenda no `DataExportServiceTest`: a única linha removida desde 89aa2ee é o `catch` do duplo de
+transação, que passou a desfazer também no `Error`; nenhuma asserção existente mudou.
+
+**Análise.** A regra «qualquer falha na coleta ou na gravação marca aquele como `FAILED` e segue» agora vale também para
+`Error`. A transação do Spring já desfazia no `Error`, então a substituição continua inteira ou nada. O log segue sem
+mensagem nem pilha.
+
+**Suíte atual**
+
+| Alvo | Resultado | Quem rodou |
+|---|---|---|
+| `task cover` (inclui unidade, IT e E2E) | 1103 + 419, 0 falhas, gate atendido | loop principal, com a correção |
+| `task lint` | 0 | loop principal, num clone com o mesmo diff |
+| `task confrontar -- M-0014` | CONFORME (mecânico) | loop principal |
+| `task smoke` (imagem com a correção, volume `m0014smoke` já migrado) | 0; 7b3: 202, `READY`, sem hash | este confronto |
+| `task scan` | 0 (rodada anterior à correção) | este confronto |
+| `task api:check`, `task db:check` | 0 (rodada anterior à correção) | `implementador` |
+
+`scan`, `api:check` e `db:check` continuam valendo: dependências, `Dockerfile`, imagem base, contrato e migrations não
+mudaram. `task secrets` só vê commits e fica para depois do commit.
+
+**Mutantes da correção.** Um por vez, num clone, em `DataExportService`; sha256 096b39c6 antes de cada um e conferido de
+novo logo após cada restauração. Todos mortos pelo `DataExportServiceTest`.
+
+| Mutante | sha256 mutado | Casos que falharam |
+|---|---|---|
+| `atender` volta a capturar só `RuntimeException` | 88c1aa81 | 3 |
+| `marcarFalha` volta a capturar só `RuntimeException` | 77429e98 | 1 |
+| exceção no log de `atender`, no caminho do `Error` | 85c69b27 | 3 |
+| exceção no log de `marcarFalha` | 07c0c69d | 1 |
+| `Error` engolido sem marcar `FAILED` | 898a59b7 | 3 |
+| `FAILED` sem prazo | 5695c992 | 6 |
+| `FAILED` apaga o anterior | 60f5147c | 6 |
+| sem `try` | e281a359 | 8 |
+| `try` só na gravação | 72e1032d | 4 |
+
+**Dos 76 anteriores, 71 continuam valendo** sem repetir: ou mutam arquivo que não mudou, ou mutam linha de
+`DataExportService` que não mudou, e os casos que os mataram são os mesmos. Na tabela, 5 são anteriores refeitos por
+tocarem o trecho alterado (exceção no log de `atender`, `FAILED` sem prazo, `FAILED` apaga o anterior, sem `try` e `try`
+só na gravação) e 4 são novos. Ao todo, 80 distintos, nenhum
+sobrevivente.
+
+**Riscos.** Valem os do primeiro confronto, menos a falta de cobertura do `marcarFalha` que também falha. Um a mais: o
+`Error` agora é absorvido e o log leva só o id, então uma falta de memória no export aparece como `FAILED` sem dizer que
+foi memória. O caminho do `Error` é provado com duplo, não com memória esgotada de verdade, e o smoke não passa por ele.
+
+**Veredito do segundo confronto: CONFORME.**

@@ -1,9 +1,10 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V8 (M-0013, 2026-12-26): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V9 (M-0014, 2026-12-28): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
-# índice que o expurgo dos refresh tokens usa (V7) e o de um consentimento vigente por finalidade (V8).
-versao_do_esquema: 8
+# índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8) e os pedidos de
+# exportação dos próprios dados (V9).
+versao_do_esquema: 9
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -21,6 +22,8 @@ migrations:
     arquivo: V7__indice_do_pai_do_refresh_token.sql
   - versao: 8
     arquivo: V8__um_consentimento_vigente_por_finalidade.sql
+  - versao: 9
+    arquivo: V9__exportacao_de_dados.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -178,3 +181,25 @@ tabelas:
         colunas: [user_id]
         unico: true
         parcial: used_at IS NULL
+  data_exports:
+    descricao: >-
+      Pedidos de exportação dos próprios dados. status é PENDING, READY ou FAILED; content (o JSON) só existe em READY. Há no
+      máximo um pendente por usuário. O job atende os pendentes, apaga os atendidos anteriores quando um novo fica READY e
+      apaga os vencidos (7 dias depois da conclusão). A chave estrangeira para users é ON DELETE RESTRICT.
+      A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do esquema); TRUNCATE, ninguém.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      status: {tipo: text, nulo: false}
+      content: {tipo: jsonb, nulo: true}
+      requested_at: {tipo: timestamptz, nulo: false}
+      completed_at: {tipo: timestamptz, nulo: true}
+      expires_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_data_exports_pendente
+        colunas: [user_id]
+        unico: true
+        parcial: status = 'PENDING'
+      - nome: ix_data_exports_user
+        colunas: [user_id]
