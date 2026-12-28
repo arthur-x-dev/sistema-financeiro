@@ -3,7 +3,7 @@
 # (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), os consentimentos se concedem e se revogam, com 409 no obrigatório (M-0013), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), os consentimentos se concedem e se revogam, com 409 no obrigatório (M-0013), a exportação é pedida e fica pronta pelo job, sem hash (M-0014), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: bearer recusado no compose ou /users/me aberto; logout que não revoga (Redis ou V6 fora do ar no compose); serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
 #       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
@@ -138,6 +138,21 @@ for par in BANK_SHARING:204 BANK_SHARING:404 TERMS:409; do
   codigo="$(com_token -X DELETE "$consentimentos/${par%:*}")"
   [ "$codigo" = "${par##*:}" ] && ok "revogar ${par%:*}: $codigo" || falha "revogar ${par%:*}: $codigo (esperado ${par##*:})"
 done
+
+# 7b3. M-0014: exportação contra o compose, com o usuário do passo 7: o pedido é 202 e o job (cron de 1 min) o deixa
+#      READY em até 100 s, sem hash nenhum no corpo.
+codigo="$(com_token -X POST "$eu/data-exports")"
+[ "$codigo" = "202" ] && ok "pedir exportação: 202" || falha "pedir exportação: $codigo (esperado 202)"
+export_id="$(json "d['id']" < "$trabalho/eu")"
+situacao=""
+for _ in $(seq 1 50); do
+  codigo="$(com_token "$eu/data-exports/$export_id")"
+  situacao="$(json "d['status']" < "$trabalho/eu")"
+  [ "$situacao" = "PENDING" ] || break
+  sleep 2
+done
+[ "$situacao" = "READY" ] && ok "exportação: READY" || falha "exportação: '$situacao' (esperado READY em 100 s)"
+grep -Eq 'password_hash|token_hash|ip_hash' "$trabalho/eu" && falha "exportação: leva coluna de hash" || ok "exportação: sem hash"
 
 # 7c. M-0009: logout contra o compose, numa sessão própria: 204, e depois o access token é 401 e o refresh não renova.
 #     Token e cookie entram por --config na entrada padrão e não são impressos.

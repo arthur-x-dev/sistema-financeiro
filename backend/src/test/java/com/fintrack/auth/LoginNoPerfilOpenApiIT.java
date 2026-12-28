@@ -38,7 +38,8 @@ class LoginNoPerfilOpenApiIT {
             assertThat(r.body()).contains("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/password/forgot",
                     "/api/v1/auth/password/reset", "/api/v1/users/me", "/api/v1/auth/logout",
                     "/api/v1/users/me/password", "/api/v1/users/me/consents",
-                    "/api/v1/users/me/consents/{purpose}");
+                    "/api/v1/users/me/consents/{purpose}", "/api/v1/users/me/data-exports",
+                    "/api/v1/users/me/data-exports/{id}");
         }
     }
 }
