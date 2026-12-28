@@ -2,8 +2,9 @@
 id: M-0014
 titulo: Exportar os próprios dados em JSON, por job, sem hash nenhum
 origem: docs/fases/fase-1.md, seção «M-0014» e decisão D9; ADR-0001 (seções 2 a 4); ADR-0002 (B16, matriz 4.2, E2E 6); ADR-0004
-status: confrontada
+status: fechada
 expectativa_commit: 89aa2ee
+ultimo_commit: 3924c6f
 arquivos:
   - backend/src/main/java/com/fintrack/users/**
   - backend/src/main/resources/db/migration/V9__*.sql

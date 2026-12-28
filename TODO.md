@@ -88,6 +88,14 @@
 - [x] **M-0013** (consentimentos LGPD): fechada CONFORME no 1º confronto em 2026-12-26. Um só consentimento vigente por
   finalidade, garantido pela V8; a M-0014 passa a V9. `TERMS` e `DATA_PROCESSING` não se revogam: o caminho é excluir a conta
   (M-0015).
+- [x] **M-0014** (exportação dos próprios dados, LGPD): fechada CONFORME no 2º confronto em 2026-12-28. Um job por minuto monta o
+  JSON com a conta, toda tabela com `user_id` e a trilha da conta, sem hash; vale 7 dias, e o export novo apaga os atendidos
+  anteriores. Usou a V9. Causa do 1º, confirmada pelo Arthur em 2026-12-28: `I` (um `Error` no export travava a fila), com `E`
+  secundária. A M-0015 apaga `data_exports` antes de `users`, e o `audit_log` não entra na enumeração por `user_id`.
+- [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
+  financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
+- [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
+  quando o job atende o pendente no meio.
 - [ ] **Exemplos de erro do OpenAPI com campo e caminho trocados** (confronto da M-0013): os 400 de várias rotas mostram
   `field: email`, e as rotas com parâmetro, `instance: /`. Vem do `OpenApiConfig` (`shared/openapi`). Ficha própria.
 - [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
@@ -125,6 +133,10 @@
   mudar a versão da política não obriga a reaceitar; sem limite de taxa, conceder e revogar em laço cresce `consents` e
   `audit_log`; se o relógio do servidor voltar, `revoked_at` pode ficar antes de `granted_at`. O `ConsentRevoked` é síncrono e
   em memória: a ficha da Fase 3 que criar o consumidor decide a durabilidade e o que fazer se ele falhar.
+- **Exportação dos dados, riscos aceitos** (M-0014, pelo Arthur em 2026-12-28): fila que passe de 10 min (`lockAtMostFor`) pode ser atendida por duas
+  instâncias, com trabalho em dobro e `FAILED` indevido; o agendador tem uma thread só, e uma fila longa atrasa a limpeza de tokens;
+  o log da falha leva só o id, sem a classe da exceção, nem quando falta memória; sem limite de taxa nem de tamanho; quem tem um
+  access token roubado baixa tudo; quando um administrador agir sobre a conta, o id dele sai no export da pessoa.
 - **PIT não cobre `users/**`** (M-0013): o `mutation:diff` passa sem olhar essas classes. Mesma ficha de configuração do PIT.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
