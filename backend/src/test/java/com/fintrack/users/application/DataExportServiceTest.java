@@ -1,6 +1,7 @@
 package com.fintrack.users.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ch.qos.logback.classic.Logger;
@@ -88,6 +89,11 @@ class DataExportServiceTest {
     private DataExport vencedorDaCorrida;
     private UUID coletaQuebraPara;
     private UUID gravacaoQuebraPara;
+    /** Um {@code Error}, que não é {@code RuntimeException}: a memória que acaba num export enorme. */
+    private UUID coletaEstouraPara;
+    private UUID gravacaoEstouraPara;
+    private UUID apagamentoEstouraPara;
+    private UUID marcacaoEstouraPara;
 
     private final DataExportStore armazenamento = new DataExportStore() {
         @Override
@@ -125,6 +131,9 @@ class DataExportServiceTest {
             if (l.dono().equals(gravacaoQuebraPara)) {
                 throw new IllegalStateException("falha ao gravar " + dados);
             }
+            if (l.dono().equals(gravacaoEstouraPara)) {
+                throw new OutOfMemoryError("sem memoria ao gravar " + dados);
+            }
             linhas.put(id, new Linha(l.dono(), new DataExport(id, DataExportStatus.READY, l.export().requestedAt(),
                     quando, expira, dados)));
         }
@@ -132,6 +141,9 @@ class DataExportServiceTest {
         @Override
         public void falhar(UUID id, Instant quando, Instant expira) {
             Linha l = linhas.get(id);
+            if (l.dono().equals(marcacaoEstouraPara)) {
+                throw new OutOfMemoryError("sem memoria ao marcar " + DADOS);
+            }
             linhas.put(id, new Linha(l.dono(), new DataExport(id, DataExportStatus.FAILED, l.export().requestedAt(),
                     quando, expira, null)));
         }
@@ -141,6 +153,9 @@ class DataExportServiceTest {
             escritas.add("apagarAnteriores " + (emTransacao ? transacoes : 0));
             if (usuario.equals(apagamentoQuebraPara)) {
                 throw new IllegalStateException("falha ao apagar test-marcador-do-export@exemplo.com");
+            }
+            if (usuario.equals(apagamentoEstouraPara)) {
+                throw new OutOfMemoryError("sem memoria ao apagar " + DADOS);
             }
             linhas.values().removeIf(l -> l.dono().equals(usuario) && !l.export().id().equals(atual)
                     && l.export().status() != DataExportStatus.PENDING);
@@ -159,6 +174,9 @@ class DataExportServiceTest {
         if (usuario.equals(coletaQuebraPara)) {
             throw new IllegalStateException("falha com test-marcador-do-export@exemplo.com");
         }
+        if (usuario.equals(coletaEstouraPara)) {
+            throw new OutOfMemoryError("sem memoria com " + DADOS);
+        }
         return DADOS;
     };
 
@@ -170,7 +188,7 @@ class DataExportServiceTest {
             Map<UUID, Linha> antes = new LinkedHashMap<>(linhas);
             try {
                 return acao.doInTransaction(new SimpleTransactionStatus());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 linhas.clear();
                 linhas.putAll(antes);
                 throw e;
@@ -316,6 +334,66 @@ class DataExportServiceTest {
         });
         assertThat(registros.list).anySatisfy(r ->
                 assertThat(r.getFormattedMessage()).contains(deAna.id().toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"coleta", "gravacao", "apagamento"})
+    void deve_marcar_como_falho_o_que_estourou_com_error_e_seguir_a_fila(String onde) {
+        // prova: «qualquer falha», também a que não é RuntimeException, vale para um só pedido · mata: catch só de
+        // RuntimeException (a fila para no mais antigo e o expurgo não roda); engolir sem marcar FAILED; FAILED sem
+        // prazo; anterior apagado; mensagem ou pilha no log
+        UUID carla = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d");
+        DataExport vencido = pedir(carla);
+        servico.process();
+        relogio.agora = INICIO.plus(Duration.ofDays(6));
+        DataExport anterior = pedir(ANA);
+        servico.process();
+        DataExport pronto = linhas.get(anterior.id()).export();
+        DataExport deAna = pedir(ANA);
+        DataExport deBia = pedir(BIA);
+        relogio.agora = INICIO.plus(SETE_DIAS).plus(Duration.ofHours(1));
+        switch (onde) {
+            case "coleta" -> coletaEstouraPara = ANA;
+            case "gravacao" -> gravacaoEstouraPara = ANA;
+            default -> apagamentoEstouraPara = ANA;
+        }
+
+        assertThatCode(servico::process).as("o Error de um pedido não sai do job").doesNotThrowAnyException();
+
+        DataExport falho = linhas.get(deAna.id()).export();
+        assertThat(falho.status()).isEqualTo(DataExportStatus.FAILED);
+        assertThat(falho.data()).isNull();
+        assertThat(falho.expiresAt()).isEqualTo(falho.completedAt().plus(SETE_DIAS));
+        assertThat(linhas.get(anterior.id())).isEqualTo(new Linha(ANA, pronto));
+        assertThat(linhas.get(deBia.id()).export().status()).isEqualTo(DataExportStatus.READY);
+        assertThat(linhas).as("o expurgo rodou").doesNotContainKey(vencido.id());
+        exigirLogSemDado(deAna.id());
+    }
+
+    @Test
+    void deve_seguir_a_fila_quando_ate_a_marcacao_da_falha_estoura_com_error() {
+        // prova: nem a marcação do FAILED para a fila; o pedido fica PENDING para a rodada seguinte · mata: captura da
+        // marcação só de RuntimeException
+        DataExport deAna = pedir(ANA);
+        DataExport deBia = pedir(BIA);
+        coletaQuebraPara = ANA;
+        marcacaoEstouraPara = ANA;
+
+        assertThatCode(servico::process).as("o Error da marcação não sai do job").doesNotThrowAnyException();
+
+        assertThat(linhas.get(deAna.id()).export().status()).isEqualTo(DataExportStatus.PENDING);
+        assertThat(linhas.get(deBia.id()).export().status()).isEqualTo(DataExportStatus.READY);
+        exigirLogSemDado(deAna.id());
+    }
+
+    /** O log diz qual pedido falhou, sem mensagem nem pilha da exceção. */
+    private void exigirLogSemDado(UUID id) {
+        assertThat(registros.list).isNotEmpty().allSatisfy(r -> {
+            assertThat(r.getFormattedMessage()).doesNotContain("test-marcador-do-export", "sem memoria");
+            assertThat(r.getThrowableProxy()).isNull();
+        });
+        assertThat(registros.list).anySatisfy(r ->
+                assertThat(r.getFormattedMessage()).contains(id.toString()));
     }
 
     @Test
