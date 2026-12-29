@@ -32,8 +32,8 @@ services:
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: "1025"
     ports:
-      - "${APP_PORT:-8080}:8080"
-      - "${MGMT_PORT:-8081}:8081"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${MGMT_PORT:-8081}:8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,7 +94,7 @@ services:
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
 
   grafana:
     image: grafana/grafana:12.2.0
@@ -104,14 +104,14 @@ services:
     volumes:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     depends_on:
       - prometheus
 
   mailpit:
     image: axllent/mailpit:v1.27.11
     ports:
-      - "${MAILPIT_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
 
 volumes:
   postgres-data:
