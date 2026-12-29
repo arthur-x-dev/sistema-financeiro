@@ -69,6 +69,14 @@ class PaginacaoWebTest {
                 .andExpect(header().string("X-Teste-Direcao", "DESC"));
     }
 
+    @Test
+    void deve_responder_200_sem_ordem_quando_o_sort_vem_vazio() throws Exception {
+        // prova (M-0033): ?sort= não é erro · mata: exigir campo quando o parâmetro vem; ligar o sort como obrigatório
+        mvc.perform(get(ROTA).param("sort", ""))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Teste-Campo", "null"));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "size|101|size", "size|0|size", "size|-5|size", "size|abc|size",

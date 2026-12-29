@@ -1,5 +1,6 @@
 package com.fintrack.users.api;
 
+import com.fintrack.shared.web.TextoDeEntrada;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -17,6 +18,6 @@ final class TextoEstrito extends StdDeserializer<String> {
         if (!p.hasToken(JsonToken.VALUE_STRING)) {
             return (String) contexto.handleUnexpectedToken(String.class, p);
         }
-        return p.getString();
+        return TextoDeEntrada.exigir(p.getString(), contexto);
     }
 }

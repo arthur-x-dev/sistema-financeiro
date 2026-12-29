@@ -120,10 +120,11 @@
 - [x] **M-0039** (defeitos do `confrontar.py` e dos hooks): fechada CONFORME no 1º confronto em 2026-12-29. Janela inválida ou sem nada
   comparado é DIVERGE, campo só com comentário é vazio, `artefatos:` aceita glob, e o arquivo de outra ficha aberta sai do FORA com o
   dono à vista. O hook de escopo segue recusando rascunho de teste com a ficha `em-execucao`: a verificação roda num clone.
-- [ ] **E-mail com `Σ` no fim da parte local cadastra e depois não entra** (M-0006/M-0007, achado no confronto da M-0015): a falha do
-  login foi observada; a causa provável é o `toLowerCase` do Java gravar `ς` e o `citext` comparar com `σ`. Mesma ficha do U+0000.
-- [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
-  caractere em texto. Ficha própria, que também decide a regra para todo texto de entrada.
+- [x] **M-0033** (texto de entrada e caixa do e-mail): fechada CONFORME em 2026-12-29, com emenda de teste no mesmo confronto. Texto do
+  corpo com U+0000 ou surrogate solto é 400 em toda rota, senha inclusive; o e-mail é gravado com o `lower` do banco. Sem migration: conta
+  antiga com `ς` ou `İ` continua como está. `sort=` vazio segue valendo «sem ordem», agora com teste.
+- [ ] **Nome do cadastro aceita quebra de linha e inversor de escrita** (M-0033, decisão 7): o `PATCH /users/me` recusa e o cadastro não. Aplicar
+  `@NomeDeExibicao` também no cadastro muda o contrato de erro da rota. Ficha própria.
 
 ## Dívidas conhecidas
 
@@ -144,7 +145,6 @@
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
   não publica nada; proposta: liberar por lista (`noturno.yml`) no `config.json`, como `fix(framework):` com teste.
   Até lá, o disparo e o `gh run rerun` são do Arthur.
-- **`sort=` vazio vira «sem ordem»** (M-0004, causa `?`): nem a ficha nem os testes decidem se devia ser 400.
 - **Chaves `validation.*` dos bundles nomeadas pelo implementador** (M-0004): a ficha não as fixa; registrar numa
   ficha seguinte se outra área depender delas.
 - **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
