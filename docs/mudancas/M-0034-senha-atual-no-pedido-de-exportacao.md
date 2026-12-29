@@ -2,8 +2,9 @@
 id: M-0034
 titulo: Exigir a senha atual no pedido de exportação dos próprios dados
 origem: pedido do Arthur em 2026-12-28 (TODO.md, «Exigir a senha atual no `POST` da exportação», achado da M-0014); ADR-0001 (seções 2 e 4); ADR-0004
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 4f532e1
+ultimo_commit: 730746e
 arquivos:
   - backend/src/main/java/com/fintrack/auth/api/PedidoDeExportacaoController.java
   - backend/src/main/java/com/fintrack/auth/api/DataExportPasswordRequest.java
@@ -23,7 +24,7 @@ fora_do_escopo:
   - "`GET /users/me/data-exports/{id}`: continua só com o bearer (decisão 5)."
   - "Migration, apagar ou invalidar pedidos já feitos (decisão 4) e limite de taxa dos pedidos aceitos (decisão 2 da M-0014)."
   - "Revogar o access token na troca de senha, segundo fator e aviso por e-mail do pedido."
-  - "Exemplos de erro do OpenAPI com campo e caminho trocados (`shared/openapi`, dívida do TODO; é onde a M-0016 mexe)."
+  - "Geração dos exemplos de erro do OpenAPI (`shared/openapi`)."
   - "`security/**`, `shared/**`, `backend/pom.xml`, `Taskfile.yml`, compose, `.env.example`, CI, `frontend/**`, `TODO.md`."
 testes:
   - backend/src/test/java/com/fintrack/auth/application/RequestOwnDataExportServiceTest.java
@@ -36,6 +37,10 @@ testes:
   - backend/src/test/java/com/fintrack/users/LgpdExclusaoE2E.java
   - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacaoE2E.java
   - tests/smoke/smoke.sh
+  - backend/src/test/java/com/fintrack/auth/api/PedidosSemSegredoNoTextoTest.java   # confronto: prova: o corpo com senha ou token não a escreve como texto · mata: o toString gerado do record
+  - backend/src/test/java/com/fintrack/users/application/PedidoDeExportacaoNoLacoTest.java   # confronto: assinatura nova
+  - backend/src/test/java/com/fintrack/users/application/port/in/DadosForaDoToStringTest.java   # confronto: assinatura nova
+  - backend/src/test/java/com/fintrack/users/api/LeituraDeExportacaoWebTest.java   # confronto: prova: o GET busca pelo dono do bearer e entrega os dados como JSON · mata: corpo vazio; id de fora do Principal
 artefatos:
   - docs/artifacts/api.yml
 regras: [2, 4]
@@ -184,10 +189,10 @@ Na raiz, com `G='grep -rnI --exclude-dir=target --exclude-dir=.git --exclude-dir
 - Quem sabe a senha e tem o token baixa tudo: não há segundo fator.
 - Errar 5 vezes com um token roubado tranca por um tempo a troca e a exclusão do dono; já valia para a troca (M-0012).
 - A recusa não é auditada quando a senha muda entre a conferência e a gravação, como na exclusão.
-- Os exemplos de 400 do contrato seguem apontando `email` (dívida do `shared/openapi`), agora também no `POST`; nenhum caso
-  os afirma.
+- O exemplo de 400 do `POST` no contrato aponta `currentPassword` (M-0035); nenhum caso desta ficha o afirma.
 - Corpo JSON vazio ou malformado não tem caso próprio aqui (é do tratamento geral, `shared/problem`).
-- `task mutation:diff` vê `auth/**` e não vê `users/**`: a reconferência só tem a prova dos testes.
+- `task mutation:diff` vê `auth/**` e, desde a M-0037, `users/**`; os adaptadores JDBC seguem fora, e o `FOR SHARE` só
+  tem a prova dos testes.
 - `tests/smoke/smoke.sh`: só a sintaxe foi conferida (`bash -n`); `task smoke` **não foi rodado**.
 
 ## Pronto quando
@@ -232,3 +237,39 @@ entregue): com ela e o `api.yml` regenerado, as nove classes mais `OpenApiSnapsh
 SpotBugs. Um mutante: tirar o `for share` de `UserStoreJdbc` derruba os 3 casos do `ExportacaoComTrocaDeSenhaIT` (arquivo
 restaurado, `sha256sum` conferido). Ele está fora de `arquivos:`: no confronto, o equivalente é reconferir sem travar
 dentro do `DataExportService`. Os demais «mata:» não foram medidos.
+
+## Confronto
+
+**CONFORME** (2026-12-29): o diff faz o que a ficha pede, e só isso; uma lacuna de cobertura foi fechada no confronto.
+
+**Janela.** A expectativa é `0fe4206`; `expectativa_commit` aponta `4f532e1`, o último merge das M-0032, M-0033 e M-0035 (a M-0016 veio junto). Entre os dois, dos arquivos de `testes:` só mudaram `OpenApiCompletudeIT` (34 linhas a mais) e `MatrizDeAutorizacaoE2E` (24, uma delas trocada), por acréscimos da M-0016; os casos desta ficha não mudaram.
+
+**Lacuna fechada.** O `task cover` reprovava: `com.fintrack.auth.api` com 0,94 de linhas (mínimo 0,95), pelo `toString()` de `DataExportPasswordRequest` sem caso. Causa proposta: **E** — a ficha nomeia o tipo, o código segue o padrão das outras rotas, mas a ficha só pede caso de `toString` para o comando. Fechada com `PedidosSemSegredoNoTextoTest`; o `task cover` passou depois (1201 e 590 testes, 0 falhas, gates atendidos). `task lint` verde.
+
+**Caso novo.** `ExportacaoComTrocaDeSenhaIT`: exclusão da conta pedida com o export aberto espera por ele, as duas respondem 202 e não sobra linha em `data_exports`.
+
+**Mutantes** (num clone; arquivos restaurados e `sha256sum` conferido):
+
+| Mutante | Quem matou |
+|---|---|
+| chave própria da exportação | `RequestOwnDataExportServiceTest` e o limite compartilhado do `LgpdExportacaoE2E` |
+| liberar em `finally` | `RequestOwnDataExportServiceTest` (2) |
+| nunca liberar | `RequestOwnDataExportServiceTest` |
+| bloqueio fora da trilha | `RequestOwnDataExportServiceTest` |
+| reserva ignorada | `RequestOwnDataExportServiceTest` |
+| reconferir noutra transação (sem segurar a linha) | `ExportacaoComTrocaDeSenhaIT` (a troca e a exclusão) e `DataExportServiceTest` |
+| reconferir depois de devolver o pendente | `DataExportServiceTest` |
+| senha sem `@NotNull` | `PedidoDeExportacaoWebTest` |
+| sem o 429 no contrato | `OpenApiCompletudeIT` |
+| recusa fora da trilha | `RequestOwnDataExportServiceTest` (2) |
+| senha sem máximo de 128 | `PedidoDeExportacaoWebTest` |
+
+**Não medido:** o `toString()` de `DataExportPasswordRequest` com a senha. O hook de segredos recusou o mutante, que não foi refeito de outra forma; o caso novo só foi visto verde.
+
+**Observações, sem pedir mudança aqui.**
+- `CadastroRequest` não sobrescreve o `toString()` e, como record, escreveria a senha. Já era assim; fica fora de `arquivos:`.
+- Conta que entra em exclusão entre a autenticação e a reconferência recebe 400 em `currentPassword` e gasta uma tentativa.
+- `openapi.troca.429` ainda diz que só a troca fica bloqueada; a contagem é de três rotas.
+- `task smoke` e `task scan` não foram rodados no confronto.
+
+**Depois de entrar a M-0037.** `PedidoDeExportacaoNoLacoTest` e `DadosForaDoToStringTest` passaram a usar o construtor e o comando novos, sem mudar o que provam; no segundo, o carimbo também não pode sair no texto. O PIT agora mede `users`: o `GET` ganhou `LeituraDeExportacaoWebTest` (`DataExportController` estava em 0/1) e o caso do `toString` passou a recusar texto vazio (`DataExportPasswordRequest` estava em 0/1). `task mutation:diff`: 86 de 87, e todas as classes desta ficha que ele mede em 100%; o que sobra é do `TextoEstrito`. O mutante com a senha no `toString`, recusado pelo hook, segue como limite declarado.
