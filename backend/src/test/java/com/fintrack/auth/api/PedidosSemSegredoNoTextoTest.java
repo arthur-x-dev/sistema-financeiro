@@ -29,7 +29,8 @@ class PedidosSemSegredoNoTextoTest {
             Pattern.compile("(?i).*(password|senha|secret|segredo|token|hash|carimbo|chave|key|credential|cookie).*");
 
     /** Casam com o padrão e não são segredo: o tipo do token ({@code Bearer}) e a chave de uma mensagem do bundle. */
-    private static final Set<String> NAO_E_SEGREDO = Set.of("LoginResponse.tokenType", "Campo.chave");
+    private static final Set<String> NAO_E_SEGREDO = Set.of(
+            "com.fintrack.auth.api.LoginResponse.tokenType", "com.fintrack.shared.openapi.OpenApiConfig$Campo.chave");
 
     @Test
     void nao_deve_imprimir_a_senha_nem_o_token_no_corpo_do_pedido() {
@@ -48,6 +49,17 @@ class PedidosSemSegredoNoTextoTest {
         String texto = new CadastroRequest("test-ana@exemplo.com", SENHA, "Teste Ana", Set.of()).toString();
 
         assertThat(texto).startsWith("CadastroRequest[").doesNotContain(SENHA, "test-ana", "Teste Ana");
+    }
+
+    @Test
+    void nao_deve_imprimir_os_dados_na_resposta_da_exportacao() throws ReflectiveOperationException {
+        // prova: os dados do titular não vão a log, e o nome «data» escapa da varredura · mata: o toString gerado
+        Constructor<?> construtor =
+                Class.forName("com.fintrack.users.api.DataExportResponse").getDeclaredConstructors()[0];
+        construtor.setAccessible(true);
+
+        assertThat(construtor.newInstance(null, null, null, null, null, "test-dados-exportados").toString())
+                .startsWith("DataExportResponse[").doesNotContain("test-dados-exportados");
     }
 
     @Test
@@ -91,7 +103,7 @@ class PedidosSemSegredoNoTextoTest {
         Class<?> forma = componente.getType();
         return (CharSequence.class.isAssignableFrom(forma) || forma == char[].class || forma == byte[].class)
                 && NOME_DE_SEGREDO.matcher(componente.getName()).matches()
-                && !NAO_E_SEGREDO.contains(tipo.getSimpleName() + "." + componente.getName());
+                && !NAO_E_SEGREDO.contains(tipo.getName() + "." + componente.getName());
     }
 
     private static Object comMarcadores(Class<?> tipo) throws ReflectiveOperationException {
