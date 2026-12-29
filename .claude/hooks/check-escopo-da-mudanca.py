@@ -256,6 +256,9 @@ def main() -> None:
     for rel in fora:
         print(f"  • {rel} não está em `arquivos:` da mudança", file=sys.stderr)
     print("\nComo corrigir:", file=sys.stderr)
+    if ferramenta == "Bash":
+        print("  Se o alvo fica em outro lugar (um clone no scratchpad), escreva o caminho absoluto: o relativo é lido a\n"
+              "  partir do diretório da chamada, e um `cd` para destino com variável não é seguido.", file=sys.stderr)
     print("  A expectativa declarou o que pode mudar:\n" + declarados, file=sys.stderr)
     print("  Se este arquivo REALMENTE precisa mudar, acrescente-o à lista `arquivos:` em docs/mudancas/<id>.md\n"
           "  e registre o motivo no `## Confronto` — ampliar escopo é decisão escrita, não efeito colateral.\n"

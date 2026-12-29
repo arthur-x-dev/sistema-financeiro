@@ -13,6 +13,9 @@ argument-hint: <id da mudança, ex.: M-0003>
    Se outra ficha commitou **entre** a expectativa desta e a implementação dela, abra a janela depois
    desses commits: `task confrontar -- <id> --desde <sha>`, ou `inicio_commit: <sha>` no frontmatter.
    Sem isso, o relatório mede desde `expectativa_commit` e acusa os arquivos da outra ficha.
+   Linha `~ <arquivo> (M-NNNN)` é arquivo descontado do FORA porque outra ficha aberta o declara: confira cada uma com
+   `git log`/`git diff` do arquivo, porque o desconto não sabe quem o alterou. `referência inválida` e `nenhum arquivo
+   comparado` são DIVERGE: corrija a janela antes de delegar.
 
 2. **Delegue a um `qa-tester` novo** — nunca a quem implementou, nem ao que escreveu a expectativa — o confronto
    semântico. Quem escreveu os testes repete os próprios pontos cegos e relê a cada passo o histórico inteiro da
@@ -27,6 +30,9 @@ argument-hint: <id da mudança, ex.: M-0003>
    - Aplique os mutantes que a ficha pede, num clone, um de cada vez, pela licença da definição do agente
      (`.claude/agents/qa-tester.md`, «No confronto»), e relate cada um: o que mudou, quem o matou,
      e o sha256 antes e depois da restauração.
+   - Verificação que precise escrever (caso de investigação, mutante) roda num clone no scratchpad, sempre por caminho
+     absoluto: com a ficha `em-execucao`, o hook de escopo recusa o rascunho na árvore principal, e é de propósito, porque
+     ele não sabe quem escreve. O que só couber na árvore espera `status: confrontada`.
    - Leia `git diff <expectativa_commit>..HEAD` e o não commitado contra **O quê** e **Pronto quando**.
      O diff faz o pedido? **Só** o pedido? O que entrou a mais? O que ficou de fora?
    - Confira `artefatos:` e `regras:`.
