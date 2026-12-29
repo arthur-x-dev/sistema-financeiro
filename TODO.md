@@ -102,6 +102,9 @@
 - [ ] **Multipart truncado dá 500 `internal`**, até em rota pública (achado no 2º confronto da M-0016, anterior a ela). Ficha própria.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
+- [x] **M-0040** (cache do Maven completo no CI): fechada CONFORME no 1º confronto em 2026-12-29. `task deps:baixar` baixa tudo o que os
+  jobs com Java usam, e só roda quando o cache não veio; servidor parado por 30 s derruba o download em vez de prender o job.
+- [ ] **Conferir no CI o cache da M-0040**: na 2ª execução com a mesma chave, o passo `task deps:baixar` tem de sair pulado nos jobs com Java.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
 - [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
@@ -128,10 +131,8 @@
   seria pego. E 413 vindo do `InvalidParameterException` sairia `request-rejected`, não `content-too-large`: nenhuma rota chega lá hoje.
 - **`BigInteger` gigante no `details` da auditoria** (M-0031) custa tempo quadrático na conversão (13 s com 100 mil dígitos).
   Hoje o `details` só leva `roles`; antes de aceitar ali um número vindo do usuário, pôr um teto por `bitLength`.
-- **404 passageiro do Maven Central não é repetido** (M-0038): o plugin do failsafe falhou assim uma vez (PR #5, execução 50676530657),
-  e 404 é resposta definitiva para o Maven. Se voltar, um passo `dependency:go-offline` com nova tentativa.
-- **Conexão recusada, DNS, TLS e tempo esgotado não são repetidos no download de artefato** (M-0038); no do Maven pelo wrapper, são.
-- **Os jobs `image`, `scan` e `smoke` baixam tudo a cada execução** (M-0038): o runner não preserva o cache mount. Saída: camada de
+- **Os jobs `image`, `scan` e `smoke` baixam tudo a cada execução** (M-0038, M-0040): o runner não preserva o cache mount, e ali
+  404 passageiro, conexão, DNS, TLS e transferência travada não são repetidos. Saída: camada de
   dependências com `cache-to: type=gha`.
 - **`maven-wrapper.properties` sem `distributionSha256Sum`** (M-0038), e checksum errado de artefato só gera aviso.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
