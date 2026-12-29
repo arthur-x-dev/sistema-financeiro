@@ -54,6 +54,9 @@ class MultipartIT {
     @Value("${local.server.port}")
     int porta;
 
+    @Value("${local.management.port}")
+    int portaDeGestao;
+
     @Autowired
     JdbcTemplate jdbc;
 
@@ -186,6 +189,21 @@ class MultipartIT {
         }
     }
 
+    // ---- porta de gestão -----------------------------------------------------------------------------------------
+
+    // prova: o contexto de gestão também não lê multipart, e a sonda de saúde responde · mata: multipart ligado (o
+    // contexto filho herda o resolvedor, o servlet de gestão não tem a configuração de multipart e todo pedido dá 500)
+    @Test
+    void deve_responder_200_quando_o_multipart_truncado_chega_na_saude_da_porta_de_gestao(CapturedOutput saida)
+            throws Exception {
+        int antes = saida.getAll().length();
+
+        Resposta r = cru(portaDeGestao, "GET", "/actuator/health", MULTIPART, CAMPO, CAMPO.length());
+
+        assertThat(r.status()).as("status (corpo: %s)", r.corpo()).isEqualTo(200);
+        semRastro(saida.getAll().substring(antes));
+    }
+
     // ---- conexão que cai no meio do corpo ------------------------------------------------------------------------
 
     // prova: o corpo que para antes do Content-Length não é lido · mata: multipart ligado (400 request-rejected, o
@@ -267,16 +285,16 @@ class MultipartIT {
 
     private Resposta enviar(String metodo, String alvo, String tipo, String corpo, String... cabecalhos)
             throws IOException {
-        return cru(metodo, alvo, tipo, corpo, corpo.length(), cabecalhos);
+        return cru(porta, metodo, alvo, tipo, corpo, corpo.length(), cabecalhos);
     }
 
     /** Anuncia mais bytes do que manda e fecha a escrita: o servidor vê o fim do fluxo no meio do corpo. */
     private Resposta cortado(String metodo, String alvo, String tipo, String corpo) throws IOException {
-        return cru(metodo, alvo, tipo, corpo, corpo.length() + 5000);
+        return cru(porta, metodo, alvo, tipo, corpo, corpo.length() + 5000);
     }
 
-    private Resposta cru(String metodo, String alvo, String tipo, String corpo, int anunciado, String... cabecalhos)
-            throws IOException {
+    private Resposta cru(int destino, String metodo, String alvo, String tipo, String corpo, int anunciado,
+            String... cabecalhos) throws IOException {
         StringBuilder pedido = new StringBuilder(metodo + " " + alvo
                 + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nX-Correlation-Id: " + UUID.randomUUID()
                 + "\r\nContent-Type: " + tipo + "\r\nContent-Length: " + anunciado + "\r\n");
@@ -285,7 +303,7 @@ class MultipartIT {
         }
         pedido.append("\r\n").append(corpo);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (Socket socket = new Socket("localhost", porta)) {
+        try (Socket socket = new Socket("localhost", destino)) {
             socket.setSoTimeout(10_000);
             try {
                 socket.getOutputStream().write(pedido.toString().getBytes(StandardCharsets.ISO_8859_1));
