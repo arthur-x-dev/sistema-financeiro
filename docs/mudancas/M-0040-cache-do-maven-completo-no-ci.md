@@ -2,8 +2,9 @@
 id: M-0040
 titulo: Completa o cache do Maven no CI, repete o download que falha e desiste da transferência travada
 origem: pedido do Arthur em 2026-12-29 (job `test-it` do PR #26, execução 52556708905)
-status: expectativa
+status: fechada
 expectativa_commit: a06b467
+ultimo_commit: a0800ad
 arquivos:
   - .mvn/baixar.sh
   - .mvn/maven.config
@@ -168,4 +169,49 @@ O IT soma 45 s ao `task test:it`, medido com uma implementação de referência 
 
 ## Confronto
 
-_Preenchido pelo `qa-tester` depois do diff._
+**CONFORME** em 2026-12-29, 1º confronto: faz o pedido e só o pedido; o item 1 do «O quê» (nada baixado com o cache) depende do CI.
+
+- `task confrontar`: CONFORME, 6 arquivos no escopo. Testes da ficha e `ArchitectureRulesTest`: 28, 0 falhas.
+- Sem rede, a partir de um repositório que começou vazio: `task lint`, `task mutation` e `task cover` (1159 de unidade e 443 de
+  integração e E2E, gates atendidos) passaram sem download. O `task test` sem rede não foi repetido depois da emenda (a rodada
+  anterior só reprovou na R10); o `cover` roda os mesmos testes. O repositório não foi esvaziado depois de o script ganhar o
+  `compile spotbugs:spotbugs`: a segunda execução baixou só o `findsecbugs-plugin`.
+- `Como` 1 a 5 conferem. O passo está nos 9 jobs com Java (7 do `ci`, 2 do noturno), depois do aquecimento; os demais jobs não
+  mudaram. Os dois itens retirados do `TODO.md` ficam resolvidos nos jobs com Java (o item 1 ainda depende do CI); o que sobra
+  do `docker build` continua anotado.
+- `baixar.sh` com `mvnw` falso, em `dash` e `busybox sh`: três comandos no sucesso; na falha, 5 tentativas, código 1, e o comando
+  seguinte não roda.
+
+**Mutantes** (um por vez, num clone; o sha256 voltou ao de antes), todos mortos:
+
+| Mutante | Quem matou |
+|---|---|
+| `verify` fora do laço | `deve_repetir_o_verify_…` |
+| desistência engolida (`return 0`) | `deve_desistir_na_quinta_tentativa_…` |
+| `spotbugs:check` no lugar de `spotbugs:spotbugs` | `deve_rodar_a_analise_do_spotbugs_…` |
+| `-Dit.test` numa classe `*IT` | `deve_executar_um_teste_no_surefire_e_no_failsafe_…` |
+| `lint` sem o passo | `deve_baixar_as_dependencias_…` e `deve_pular_o_download_…` |
+| condição invertida num job do noturno | `deve_pular_o_download_…` |
+| chave sem o `baixar.sh` num job do noturno | `deve_trocar_a_chave_do_cache_…` |
+| nome errado do `requestTimeout` | `deve_desistir_em_menos_de_um_minuto_…` |
+
+**Cache** (código do `setup-java@v4` e lista de caches do repositório, só leitura):
+
+- Sem `restore-keys`: não há acerto parcial, e `cache-hit` só é `'true'` na chave exata.
+- Só grava o job que termina com sucesso. Se o `lint` falha, nada é gravado, os outros jobs com Java não rodam e o passo se
+  repete na execução seguinte.
+- `ci` e noturno calculam a mesma chave. Um PR lê o cache da própria referência e o da `main`; a `main` não lê o do PR. Logo, a
+  primeira execução na `main` depois do merge baixa e grava de novo (esperado).
+
+**Ressalvas, sem efeito no veredito:**
+
+- Com cache ausente, erro de compilação repete o comando 5 vezes: 40 s de pausas, mais cinco compilações (cerca de 2 min ao todo,
+  estimado, não medido). O erro do Maven aparece em cada tentativa, seguido de `baixar: tentativa N falhou`.
+- O limite de 30 s vale também na máquina local e no `docker build`, onde tempo esgotado não é repetido: um servidor que passe
+  30 s sem mandar nada passa a derrubar o build (D4).
+- `verify` deixa em `backend/target` classes, `.exec` e relatórios. Nenhum alvo seguinte lê resto dele: o JaCoCo usa
+  `append=false`, e o failsafe regrava o resumo.
+
+**Só o CI confirma:** o passo rodar no `lint` e gravar a chave nova; na segunda execução do mesmo commit, o passo pulado nos 9
+jobs e nenhum `Downloading from central`. A contagem zero não fala de `image`, `scan` e `smoke`: ali o Maven roda com `-q` e
+baixa sem imprimir.
