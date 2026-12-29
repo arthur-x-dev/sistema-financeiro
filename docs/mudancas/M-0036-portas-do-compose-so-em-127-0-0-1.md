@@ -2,8 +2,9 @@
 id: M-0036
 titulo: Publicar as portas do compose só em 127.0.0.1
 origem: pedido do Arthur em 2026-12-29 (item «Portas do compose só em `127.0.0.1`» do TODO.md, achado do confronto da M-0007)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 2708b49
+ultimo_commit: bee09fa
 arquivos:
   - docker-compose.yml
   - .gitignore
@@ -128,3 +129,53 @@ ambiente só com `PATH`, `HOME` e `DOCKER_CONFIG`, `--profile '*'`). Os nomes ab
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+Feito em 2026-12-29, sobre `2708b49` mais o diff sem commit.
+
+**Relatório mecânico** (`task confrontar -- M-0036`, rodado pelo loop principal): CONFORME, 4 arquivos, todos no escopo.
+
+**Suíte** (rodada neste confronto): `task test` com 1108 casos, 0 falhas, e `PortasDoComposeTest` 5/0 dentro dela;
+`task lint` verde. Nenhum teste mudou desde `2708b49`. `task smoke` **não foi rodado**: fica para o CI do PR. `task test:it`
+e `task test:e2e` não fizeram parte deste confronto.
+
+**Análise do diff**
+- Faz o pedido e só o pedido: as cinco publicações com `127.0.0.1` literal (variáveis e padrões iguais), a linha do
+  `.gitignore`, o comentário do `.env.example` e os dois trechos do README. `artefatos:` (README) atualizado; `regras: []`.
+- Receita do README, resolvida com `docker compose config` numa cópia no scratchpad (Compose 5.8.1): com `!override`,
+  `app` fica em `0.0.0.0:8080` e `127.0.0.1:8081`, e `APP_PORT` continua valendo; sem ele, `app` publica a 8080 em
+  `127.0.0.1` **e** em `0.0.0.0`, como o texto diz. O `!override` entrou no Compose 2.24.4: o `v2.24.3` usa `compose-go`
+  `rc.2`, sem a tag, e o `v2.24.4` usa `rc.3`, com ela (`loader/reset.go`).
+- Consumidores: `smoke.sh`, `api:export` e o README usam `localhost`; o `curl` tenta `::1` e `127.0.0.1` e conecta por um
+  servidor preso só em `127.0.0.1` (conferido). Prometheus (`app:8081`), datasource do Grafana e healthchecks são da rede
+  do compose. O `ci.yml` não acessa porta publicada por outro endereço.
+- Cookie: `RespostaDeSessao` marca `secure(true)`; a frase do README procede. O Engine local é 29.10.2 (>= 28.0).
+
+**Mutantes** (clone no scratchpad, um por vez, `sha256sum` conferido após cada restauração). 8 aplicados, 8 mortos.
+
+| # | mutante | quem matou |
+|---|---|---|
+| M1 | `app` 8080 sem endereço | arquivos do repositório, cinco portas, variáveis |
+| M2 | serviço novo em perfil, com porta aberta | os mesmos três |
+| M3 | publicação do `mailpit` removida | cinco portas, variáveis |
+| M4 | `[::1]` no `grafana` | cinco portas, variáveis |
+| M5 | porta fixa no `prometheus` | variáveis |
+| M6 | `APP_PORT` e `MGMT_PORT` trocadas | variáveis |
+| M7 | `network_mode: host` no `prometheus` | arquivos do repositório |
+| M8 | `.gitignore` sem a linha | override pessoal |
+
+Não aplicados: override ou compose E2E **versionado** (exige arquivo novo, fora de `arquivos:`) e os do detector (sem
+`--profile`, aceitar `host_ip` ausente, ignorar a rede do host), que mutam o próprio teste.
+
+**Riscos e ressalvas** (não reprovam; o Arthur decide)
+- O README manda pôr `FINTRACK_SIGNUP_MODE=FIRST_USER_ONLY` ao abrir o app, mas esse modo só fecha o cadastro **depois do
+  primeiro usuário** (`RegisterUserService`): com o banco vazio, o primeiro da rede se cadastra e vira `ADMIN`. O texto
+  segue o «Como» da ficha; sugestão: acrescentar «crie a sua conta antes de abrir».
+- O README não diz que o `.env` e o override só valem depois de recriar o contêiner (`task up`), nem que, com
+  `FIRST_USER_ONLY` e usuário já criado, o `task smoke` falha no cadastro.
+- «Outra máquina da rede não as alcança» vale com Docker Engine 28.0+ (risco já declarado; não está no README).
+- O efeito no kernel (outra máquina não conecta) segue sem teste nem verificação: nenhum `task up` neste confronto.
+
+**Veredito: CONFORME.**
+
+**Depois do confronto (loop principal, 2026-12-29).** As ressalvas do confronto entraram no `README.md`: criar a conta antes de abrir,
+o novo `task up`, o `task smoke` nesse modo e a versão do Docker Engine. Só texto; o `docker-compose.yml` confrontado não mudou.

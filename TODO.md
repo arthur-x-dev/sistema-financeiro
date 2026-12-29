@@ -98,8 +98,10 @@
   quando o job atende o pendente no meio.
 - [ ] **Exemplos de erro do OpenAPI com campo e caminho trocados** (confronto da M-0013): os 400 de várias rotas mostram
   `field: email`, e as rotas com parâmetro, `instance: /`. Vem do `OpenApiConfig` (`shared/openapi`). Ficha própria.
-- [ ] **Portas do compose só em `127.0.0.1`** (achado do confronto da M-0007): a 8080 e as portas de gestão, Prometheus,
-  Grafana e Mailpit são publicadas em todas as interfaces, e o compose agora sobe com cadastro `OPEN`. Ficha própria.
+- [x] **M-0036** (portas do compose só em `127.0.0.1`): fechada CONFORME no 1º confronto em 2026-12-29. Abrir para a rede é por
+  `docker-compose.override.yml` pessoal (README). O `PortasDoComposeTest` reprova qualquer porta publicada fora do loopback.
+- [ ] **Item 15 do ADR-0003 sem endereço na porta do `web`** (M-0036): escrito como está, `${WEB_PORT:-8088}:8080` é reprovado pelo teste.
+  O `tech-lead` acrescenta `127.0.0.1:` ao abrir a M-0021, com o OK do Arthur.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
   caractere em texto. Ficha própria, que também decide a regra para todo texto de entrada.
 
