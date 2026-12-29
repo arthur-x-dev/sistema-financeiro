@@ -2,8 +2,9 @@
 id: M-0037
 titulo: Reforçar os testes dos mutantes sobreviventes e alcançar `users` e `shared` no teste de mutação
 origem: pedido do Arthur em 2026-12-29 (TODO.md: reforços da M-0011 e da M-0014; PIT fora de `shared` e `users`)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 181982d
+ultimo_commit: bf9acb9
 arquivos:
   - backend/pom.xml            # só a configuração do pitest-maven
   - Taskfile.yml               # só o filtro de pacotes do mutation:diff
@@ -14,6 +15,19 @@ fora_do_escopo:
   - cobrir adaptadores JDBC com unidade
 testes:
   - backend/src/test/java/com/fintrack/build/PitAlcanceTest.java   # o único vermelho
+  - backend/src/test/java/com/fintrack/auth/application/ForgotPasswordLogTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/FilaDeEnvioTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/ValidadeDoTokenDeRedefinicaoIT.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/ChavesDoLimiteTest.java
+  - backend/src/test/java/com/fintrack/auth/infrastructure/ratelimit/TetosDasCotasTest.java
+  - backend/src/test/java/com/fintrack/shared/ParametrosNomeadosNasMensagensTest.java
+  - backend/src/test/java/com/fintrack/shared/problem/NegadoSemCredencialTest.java
+  - backend/src/test/java/com/fintrack/users/api/admin/AdminUsersWebTest.java
+  - backend/src/test/java/com/fintrack/users/application/PedidoDeExportacaoNoLacoTest.java
+  - backend/src/test/java/com/fintrack/users/application/RegisterUserServiceTest.java
+  - backend/src/test/java/com/fintrack/users/application/admin/ListUsersServiceTest.java
+  - backend/src/test/java/com/fintrack/users/application/port/in/DadosForaDoToStringTest.java
+  - backend/src/test/java/com/fintrack/users/infrastructure/ConclusaoDeExportacaoIT.java
 artefatos: []
 regras: [1]
 ---
@@ -125,3 +139,34 @@ Efeito a aceitar: quem mudar sozinha uma classe que hoje está abaixo de 70% ter
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito (2026-12-29): CONFORME.** O diff faz o `Como` e a nota do ADR, e só isso; duas ressalvas e um limite abaixo.
+
+**Medido sobre o diff.** `task cover` verde (1252 de unidade, 521 IT, limites do JaCoCo atendidos); `task lint` verde;
+`task mutation` BUILD SUCCESS em 9 min 36, 638/737 (87%; `users` 194/203), igual à soma prevista em «Medições».
+`task mutation:diff` só com `UserDirectoryJdbc` alterado: nenhum mutante, BUILD SUCCESS. `task test` com os dois
+reforços abaixo: 1253 verdes em 1 min 17, máquina carregada (teto de 90 s). `pom.xml`, `Taskfile.yml`, ADR e ficha
+batem entre si.
+
+**Reforços feitos no confronto** (`qa-tester`):
+- `PitAlcanceTest`: o caso das exclusões só via a amostra. Caso novo sobre todo o código: fora da conta, só `*Jdbc`,
+  `UsersConfig` e `TrilhaDeAuditoriaConfig`. Com `com.fintrack.users.*Exp*` a mais no `pom.xml`, só ele falhou.
+- `ChavesDoLimiteTest`: com `test-İris` minúsculo, `toLowerCase()` sem `Locale` passaria no locale turco da suíte. O
+  e-mail agora é `test-İRIS`. Verde; o mutante **não** foi aplicado (ver o limite).
+
+**Mutantes do confronto** (um por vez, em clone, `sha256` restaurado): `audit` fora do filtro do `mutation:diff` (morto
+pelo caso do gate); `com.fintrack.*Config*` nas exclusões (morto pelos dois casos de exclusão); `users.*Exp*` (acima).
+
+**Limite:** nenhum mutante em código de produção foi aplicado neste confronto. A licença do `qa-tester` só cobre arquivo
+em `arquivos:`, e esta ficha não lista produção. Os 20 do autor não foram repetidos. Como apoio, o relatório do PIT
+mostra os casos novos como primeiro a matar em `FilaDeEnvio` (6), `TetosDasCotas` (5), `toString` (9), no 403 sem
+credencial (2), no `AdminUsersController` e no cadastro. Sem essa prova independente: o que o PIT não gera (exceção no
+log, `CallerRunsPolicy`, guardas do `concluir`, `>=` no SQL, laço do pedido, `toLowerCase`).
+
+**Ressalvas (nenhuma muda o veredito; para o Arthur decidir):**
+1. O gate de PR não mede classe aninhada: o perfil `mutacao-diff` passa nomes exatos, sem `$*`. Medido: diff só em
+   `AccountDeletionStore` dá zero mutantes, mas o noturno muta o `toString` de `ContaVencida`, que está nele. O perfil é
+   anterior a esta ficha e vale também para `auth`. Dívida; conserto no `pom.xml` ou no `Taskfile.yml`.
+2. `UsersConfig*` e `*Jdbc*` tiram da mutação lógica própria: a recusa de partida (`modoDoCadastro`, `versaoDaPolitica`,
+   provada por `ConfiguracaoDeCadastroInvalidaIT`) e o filtro de colunas sensíveis da exportação
+   (`ColetorDeDadosJdbc`, `LgpdColetaIT`). É o que a decisão 2 aceitou.

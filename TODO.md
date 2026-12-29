@@ -16,7 +16,7 @@
 - [x] **ADR-0003** (D12: como a SPA é servida): aceito pelo Arthur em 2026-12-20 (PR #2).
 - [x] **M-0004** (fundação HTTP do kernel): fechada CONFORME em 2026-12-20 (`8afcf4f` → `a241741`).
 - [x] **Código de erro para 405, 415 e 406** (causa `M-0004 D`): ADR-0004 aceito em 2026-12-20 (PR #5), executado na M-0024.
-- [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
+- [ ] **Promessas da M-0004 sem teste**: as das linhas 117, 156, 160 e 174 da ficha. Os 2 mutantes sobreviventes morreram na M-0037.
 - [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
 - [x] **M-0024** (catálogo de códigos de erro, ADR-0004): fechada CONFORME no 2º confronto em 2026-12-20; causas I e E.
 - [x] **M-0032** (erro do `/error` e do conector do Tomcat no catálogo): fechada CONFORME no 2º confronto em 2026-12-29. Vale na porta
@@ -81,8 +81,9 @@
   linha raiz de cada uma: um `UPDATE` sozinho deixa vivo o sucessor de uma rotação ainda sem commit.
 - [x] **M-0011** (esqueci minha senha e redefinição): fechada CONFORME no 1º confronto em 2026-12-26. O link do e-mail vale 30
   minutos e uma vez, e redefinir encerra todas as sessões. Usou a migration V5; a M-0009 passa a V6.
-- [ ] **Reforço dos testes da M-0011**, do `qa-tester` (6 mutantes sobreviventes, sem defeito no código): fronteira exata da
-  validade no banco; exceção do envio e da falha de banco fora do log; cota por e-mail com «İ»; `FilaDeEnvio` cheia recusa.
+- [x] **M-0037** (reforço dos testes e alcance da mutação): fechada CONFORME no 1º confronto em 2026-12-29. O PIT mede também `users`,
+  `shared.paging`, `shared.problem` e `shared.audit`, no PR e no noturno, fora adaptadores JDBC e fiação (nota no ADR-0002). Morreram os
+  mutantes sobreviventes da M-0004, M-0011, M-0014 e M-0015. `task mutation`: 638 de 737 (87%).
 - [x] **M-0012** (editar o próprio perfil e trocar a própria senha): fechada CONFORME no 2º confronto em 2026-12-26. O que sobe
   `users.version`: o perfil e a senha; o login passou a conferir um carimbo do hash, então editar o perfil não derruba quem
   está entrando. A rota da senha mora em `auth` (nota no ADR-0001, decisão do Arthur). Causas do 1º,
@@ -112,8 +113,6 @@
 - [ ] **Conferir no CI o cache da M-0040**: na 2ª execução com a mesma chave, o passo `task deps:baixar` tem de sair pulado nos jobs com Java.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
-- [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
-  quando o job atende o pendente no meio.
 - [ ] **Exemplos de erro do OpenAPI com campo e caminho trocados** (confronto da M-0013): os 400 de várias rotas mostram
   `field: email`, e as rotas com parâmetro, `instance: /`. Vem do `OpenApiConfig` (`shared/openapi`). Ficha própria.
 - [x] **M-0036** (portas do compose só em `127.0.0.1`): fechada CONFORME no 1º confronto em 2026-12-29. Abrir para a rede é por
@@ -148,8 +147,10 @@
   Até lá, o disparo e o `gh run rerun` são do Arthur.
 - **Chaves `validation.*` dos bundles nomeadas pelo implementador** (M-0004): a ficha não as fixa; registrar numa
   ficha seguinte se outra área depender delas.
-- **PIT não cobre `shared.paging` nem `shared.problem`** (buraco declarado da M-0004): incluí-los mexe no `pom.xml`
-  e no `PomGatesTest`; ficha de configuração própria.
+- **Classes da M-0032 sem teste de unidade** (M-0037): os 29 mutantes que elas somam a `shared.problem` sobrevivem, porque só o
+  `ErroForaDoDispatcherIT` as exercita e o PIT não roda `*IT`. Um PR que mude só uma delas reprova no `mutation:diff` até ganhar o teste.
+- **O `mutation:diff` não mede classe aninhada** (M-0037): o perfil passa nomes exatos, sem `$*`, e o `record` dentro de uma interface só é
+  visto no noturno. Vale também para `auth`. O conserto é no `pom.xml` ou no `Taskfile.yml`.
 - **Refresh sem limite de taxa** (M-0008): uma linha por renovação; o expurgo da M-0009 só apaga a família que venceu inteira.
 - **Logout, riscos aceitos** (M-0009, aval geral de 2026-12-26): access tokens anteriores da mesma sessão valem até expirar (15 min);
   com o banco fora, cada pedido espera o timeout do pool (30 s) antes do 503; com o Redis pendurado, cada pedido autenticado
@@ -170,7 +171,6 @@
   o id; as contagens em memória, de quando o Redis esteve fora, não são limpas.
 - **Javadoc de `SenhaAtualIncorretaException`** (M-0015): só fala da troca de senha, e a exclusão também a lança; ajustar na próxima
   ficha que tocar `shared/problem`.
-- **PIT não cobre `users/**`** (M-0013): o `mutation:diff` passa sem olhar essas classes. Mesma ficha de configuração do PIT.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que
   deixou de ser ativa custa um Argon2 por tentativa até vencer. `password_reset_tokens` pede
@@ -185,7 +185,6 @@
   1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Na M-0007,
   1 min 39 s com a bateria do login: passou do limite, aceito no gate; reduzir numa ficha própria, sem cortar teste.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
-- **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
   `SPRING_FLYWAY_*`: estão documentadas só no `README.md` e no `.env.example` (decisão da ficha, ver
   `docs/artifacts/README.md`).
