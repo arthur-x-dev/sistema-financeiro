@@ -20,10 +20,13 @@ import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.shared.problem.LimiteExcedidoException;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.fintrack.testsupport.Mensagens;
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import com.fintrack.users.application.port.in.RegisterUser;
 import com.fintrack.users.application.port.in.RegisterUserCommand;
 import com.fintrack.users.application.port.in.RegisteredUser;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -276,6 +280,87 @@ class CadastroWebTest {
         mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(problema(400, "validation", Cadastros.ROTA));
         verifyNoInteractions(registrar);
+    }
+
+    // ---- M-0043: o nome segue a regra do PATCH /users/me ------------------------------------------------------
+
+    private String nomeRecebido() {
+        ArgumentCaptor<RegisterUserCommand> captor = ArgumentCaptor.forClass(RegisterUserCommand.class);
+        verify(registrar).register(captor.capture());
+        return captor.getValue().displayName();
+    }
+
+    private void cadastrar(Object nome) throws Exception {
+        aceitaComo(UUID.randomUUID(), EMAIL, List.of("USER"));
+        mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON)
+                .content(json(Cadastros.corpoCom(EMAIL, "displayName", nome))))
+                .andExpect(status().isCreated());
+    }
+
+    private void nomeRecusado(String corpo, String mensagem) throws Exception {
+        aceitaComo(UUID.randomUUID(), EMAIL, List.of("USER"));
+        MvcResult r = mvc.perform(post(Cadastros.ROTA).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(problema(400, "validation", Cadastros.ROTA)).andReturn();
+        String resposta = r.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(campos(resposta)).as("um erro só, no nome").containsExactly("displayName");
+        assertThat(JsonPath.<List<String>>read(resposta, "$.errors[*].message")).containsExactly(mensagem);
+        verifyNoInteractions(registrar, limite);
+    }
+
+    /** O corpo do cadastro com o nome escapado caractere a caractere: surrogate solto chega como foi escrito. */
+    private static String corpoComNome(String nome) {
+        StringBuilder escapado = new StringBuilder();
+        nome.chars().forEach(c -> escapado.append(String.format("\\u%04x", c)));
+        return json(Cadastros.corpoCom(EMAIL, "displayName", "NOME")).replace("NOME", escapado);
+    }
+
+    @ParameterizedTest
+    @MethodSource({"com.fintrack.testsupport.NomesDeExibicao#invalidos",
+        "com.fintrack.testsupport.NomesDeExibicao#emBranco"})
+    void deve_recusar_no_cadastro_o_nome_que_o_perfil_recusa(String nome) throws Exception {
+        // prova: M-0043, mesma lista do EditarPerfilWebTest, um erro só · mata: só @Size/@NotBlank; regra copiada pela
+        // metade; @NotBlank ou @Size mantidos ao lado (dois erros ou outra mensagem); validar depois de gastar o limite
+        boolean surrogateSolto = nome.codePoints().anyMatch(c -> c == 0 || c >= 0xD800 && c <= 0xDFFF);
+        // U+0000 e surrogate solto já param no leitor do JSON (M-0033), com a mensagem dele
+        nomeRecusado(corpoComNome(nome), Mensagens.ptBr(surrogateSolto ? "validation.tipo" : "validation.nome"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123", "1.5", "true"})
+    void deve_recusar_no_cadastro_o_nome_que_nao_e_texto_sem_converter(String valor) throws Exception {
+        // prova: M-0043, só string, como no PATCH · mata: a coerção padrão de número e booleano para texto
+        nomeRecusado(json(Cadastros.corpo(EMAIL)).replace("\"Teste Ana\"", valor),
+                Mensagens.ptBr("validation.tipo"));
+    }
+
+    static Stream<Arguments> nomesComPontas() {
+        return Stream.of(
+                Arguments.of("espaços", "  Teste Ana  ", "Teste Ana"),
+                Arguments.of("quebra de linha e tabulação", "\t Teste Ana\r\n", "Teste Ana"),
+                Arguments.of("espaço ideográfico", Character.toString(0x3000) + "Teste Ana", "Teste Ana"),
+                Arguments.of("100 depois de aparar", "  " + "a".repeat(100) + " ", "a".repeat(100)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nomesComPontas")
+    void deve_aparar_as_pontas_do_nome_antes_de_medir_e_de_entregar(String caso, String enviado, String entregue)
+            throws Exception {
+        // prova: M-0043, o mesmo strip do PATCH · mata: validar sem aparar; aparar só para validar; trim() (deixa o
+        // U+3000); medir antes de aparar
+        cadastrar(enviado);
+
+        assertThat(nomeRecebido()).isEqualTo(entregue);
+    }
+
+    @ParameterizedTest
+    @MethodSource({"com.fintrack.testsupport.NomesDeExibicao#validos",
+        "com.fintrack.testsupport.NomesDeExibicao#comAcompanhante"})
+    void deve_entregar_como_veio_o_nome_legitimo(String nome) throws Exception {
+        // fixa o comportamento atual (verde já) · mata: regra mais dura no cadastro que no PATCH (ZWJ, marca, emoji,
+        // teto em pontos de código menor); normalizar o acento decomposto
+        cadastrar(nome);
+
+        assertThat(nomeRecebido()).isEqualTo(nome);
     }
 
     // ---- erros que vêm do caso de uso -------------------------------------------------------------------------
