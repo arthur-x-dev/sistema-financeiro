@@ -104,6 +104,10 @@ class MatrizDeAutorizacaoTest {
                 new Linha("GET", "/api/v1/users/me/data-exports/{id}", Nivel.USER));
         // prova (M-0015): a exclusão exige token · mata: a rota no permitAll
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("DELETE", "/api/v1/users/me", Nivel.USER));
+        // prova (M-0016): tudo sob /api/v1/admin é ADMIN · mata: a rota de administração marcada como USER ou PUBLICO
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
+        assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> l.caminho().startsWith("/api/v1/admin"))
+                .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.ADMIN));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

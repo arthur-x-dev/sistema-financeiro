@@ -28,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o refresh e a
- * redefinição de senha são públicos; todo o resto exige o access token no {@code Authorization: Bearer}. A matriz
- * USER/ADMIN ainda não entrou.
+ * redefinição de senha são públicos; todo o resto exige o access token no {@code Authorization: Bearer}. Tudo sob
+ * {@code /api/v1/admin} exige ainda o papel {@code ADMIN}, em qualquer verbo, exista ou não a rota.
  *
  * <p>{@code /actuator/**} e {@code /error} ficam liberados na porta da aplicação para que o que não existe lá
  * responda 404 (o Actuator real vive na porta de gestão); o {@code /error} negado viraria 401 no lugar do 404.
@@ -70,6 +70,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(PUBLICAS).permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(new FiltroDoBearer(autenticar, PUBLICAS, json, fabrica),
                         AnonymousAuthenticationFilter.class)

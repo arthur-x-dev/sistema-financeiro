@@ -227,8 +227,8 @@ class ConsentimentoE2E {
     @ValueSource(strings = {"bank_sharing", "MARKETING", "BANK_SHARING%20"})
     void deve_recusar_a_finalidade_invalida_do_caminho_sem_500(String finalidade, ApiClient api) {
         // prova: nunca 500 na aplicação real, atrás do firewall do Spring e do Tomcat · mata: valueOf sem tratar; a
-        // conversão que apara o espaço. O %00 fica de fora: o Tomcat o recusa antes da aplicação (ADR-0004, buraco do
-        // /error)
+        // conversão que apara o espaço. O %00 fica de fora: o Tomcat o recusa antes da aplicação, e o corpo dessa
+        // recusa é provado no ErroForaDoDispatcherIT
         Sessao s = entrar(api);
 
         Response r = ApiClient.semContrato(api.porta()).requisicao().urlEncodingEnabled(false)
