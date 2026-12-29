@@ -37,6 +37,11 @@ tasks:
     cmds:
       - sh .mvn/aquecer.sh
 
+  deps:baixar:
+    desc: Baixa as dependências e os plugins que os alvos usam, com nova tentativa (o CI roda quando o cache não veio)
+    cmds:
+      - sh .mvn/baixar.sh
+
   build:
     desc: Compila e empacota o backend (sem testes; a verificação é task verify)
     cmds:

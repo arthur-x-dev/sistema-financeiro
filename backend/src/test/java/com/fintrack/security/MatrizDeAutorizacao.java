@@ -63,7 +63,7 @@ public final class MatrizDeAutorizacao {
             // M-0016: a primeira rota de administração (ADR-0001 seção 4)
             new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
 
-    /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
+    /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");
 
     private MatrizDeAutorizacao() {

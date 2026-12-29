@@ -19,9 +19,14 @@
 - [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
 - [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
 - [x] **M-0024** (catálogo de códigos de erro, ADR-0004): fechada CONFORME no 2º confronto em 2026-12-20; causas I e E.
-- [ ] **`/error` fora do catálogo** (medição da M-0024, P3 do ADR-0004): erro do conector do Tomcat sai em HTML e o
-  firewall do Spring Security em JSON do `BasicErrorController`, sem `ProblemDetail` nem `X-Correlation-Id`. Ficha
-  própria antes da M-0017.
+- [x] **M-0032** (erro do `/error` e do conector do Tomcat no catálogo): fechada CONFORME no 2º confronto em 2026-12-29. Vale na porta
+  da aplicação; no `TRACE`, o `Allow` é a lista do servidor (exceção da C6 no ADR-0004). Causas do 1º, propostas e a confirmar pelo
+  Arthur: `I` (notas a mais no ADR-0004) e `E` (faltava o caso do `correlationId` igual ao do log).
+- [ ] **Porta de gestão (8081) fora do catálogo** (M-0032): o firewall responde JSON sem `ProblemDetail` e a consulta malformada, HTML do Tomcat.
+- [ ] **Cabeçalhos de segurança e log dos erros fora do dispatcher** (M-0032): essas respostas saem sem os cabeçalhos do Spring Security, e
+  a linha `ERROR` do Tomcat para exceção em filtro sai sem `correlationId`.
+- [ ] **`sendError` e a C4 do ADR-0004** (M-0032): um `sendError` 401, 403, 409, 413, 415 ou 429 sairia `request-rejected`, e um 503,
+  `internal`. Nenhum código nosso chama `sendError` hoje; decidir quando o primeiro chamar.
 - [x] **M-0005** (trilha de auditoria com papel restrito): fechada CONFORME no 2º confronto em 2026-12-20; causas
   `I` (stub no fim do script do papel) e `E` (o teste de reaplicação contaminava o Postgres singleton e escondia a V2;
   confirmada pelo Arthur).
@@ -102,6 +107,9 @@
 - [ ] **Multipart truncado dá 500 `internal`**, até em rota pública (achado no 2º confronto da M-0016, anterior a ela). Ficha própria.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
+- [x] **M-0040** (cache do Maven completo no CI): fechada CONFORME no 1º confronto em 2026-12-29. `task deps:baixar` baixa tudo o que os
+  jobs com Java usam, e só roda quando o cache não veio; servidor parado por 30 s derruba o download em vez de prender o job.
+- [ ] **Conferir no CI o cache da M-0040**: na 2ª execução com a mesma chave, o passo `task deps:baixar` tem de sair pulado nos jobs com Java.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
 - [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
@@ -123,16 +131,16 @@
 
 ## Dívidas conhecidas
 
+- **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
+  «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
 - **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que
   abre o arquivo passa. Quem pega depois é o `task confrontar`, e só fora de `testes:`.
 - **Log em DEBUG** (M-0016): a suíte roda em INFO e o perfil `dev` liga `com.fintrack` em DEBUG; um `LOG.debug` com dado do pedido não
   seria pego. E 413 vindo do `InvalidParameterException` sairia `request-rejected`, não `content-too-large`: nenhuma rota chega lá hoje.
 - **`BigInteger` gigante no `details` da auditoria** (M-0031) custa tempo quadrático na conversão (13 s com 100 mil dígitos).
   Hoje o `details` só leva `roles`; antes de aceitar ali um número vindo do usuário, pôr um teto por `bitLength`.
-- **404 passageiro do Maven Central não é repetido** (M-0038): o plugin do failsafe falhou assim uma vez (PR #5, execução 50676530657),
-  e 404 é resposta definitiva para o Maven. Se voltar, um passo `dependency:go-offline` com nova tentativa.
-- **Conexão recusada, DNS, TLS e tempo esgotado não são repetidos no download de artefato** (M-0038); no do Maven pelo wrapper, são.
-- **Os jobs `image`, `scan` e `smoke` baixam tudo a cada execução** (M-0038): o runner não preserva o cache mount. Saída: camada de
+- **Os jobs `image`, `scan` e `smoke` baixam tudo a cada execução** (M-0038, M-0040): o runner não preserva o cache mount, e ali
+  404 passageiro, conexão, DNS, TLS e transferência travada não são repetidos. Saída: camada de
   dependências com `cache-to: type=gha`.
 - **`maven-wrapper.properties` sem `distributionSha256Sum`** (M-0038), e checksum errado de artefato só gera aviso.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
