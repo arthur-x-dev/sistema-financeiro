@@ -1,14 +1,21 @@
 package com.fintrack.users;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.ProblemaHttp;
 import com.jayway.jsonpath.JsonPath;
+import io.restassured.builder.ResponseBuilder;
+import io.restassured.http.Header;
+import io.restassured.http.Headers;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
+import java.io.IOException;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -506,5 +513,60 @@ class AdminUsersE2E {
         assertThat(com(cru, admin).queryParam("q", m).queryParam("sort", "x").get(ROTA).statusCode()).isEqualTo(400);
 
         assertThat(saida.getAll()).doesNotContain(m);
+    }
+
+    // ---- consulta que o contêiner não decodifica (emenda do 1º confronto) --------------------------------------
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "q=%s%%20Segredo%%zz", "q=%s%%FF", "q=%s%%ED%%A0%%80", "q=%s%%", "q=test&x=%s%%zz"})
+    void deve_responder_400_request_rejected_sem_o_valor_no_log_quando_a_consulta_nao_decodifica(String molde,
+            ApiClient api, CapturedOutput saida) throws IOException {
+        // prova: recusa do pedido inteiro, sem o valor no corpo, no log ou na trilha; quem não é ADMIN nem chega lá ·
+        // mata: sem o handler (500 e a mensagem do Tomcat no ERROR); handler que loga a exceção; status 500; validation
+        // com errors[]; query no instance; corpo com o valor; papel conferido depois de ler os parâmetros
+        Conta admin = admin(api);
+        Conta usuario = entrar(api);
+        String m = marca();
+        String consulta = String.format(molde, m);
+
+        Response doAdmin = porSocket(api, admin, consulta);
+        Response doUsuario = porSocket(api, usuario, consulta);
+
+        assertAll(
+                () -> ProblemaHttp.exige(doAdmin, 400, "request-rejected", ROTA),
+                () -> ProblemaHttp.exige(doUsuario, 403, "forbidden", ROTA),
+                () -> assertThat(doAdmin.asString()).as("corpo do ADMIN").doesNotContain(m),
+                () -> assertThat(doUsuario.asString()).as("corpo do USER").doesNotContain(m),
+                () -> assertThat(saida.getAll().contains(m)).as("o valor apareceu no log").isFalse(),
+                () -> assertThat(auditadas(admin)).isZero(),
+                () -> assertThat(auditadas(usuario)).isZero());
+    }
+
+    /**
+     * O pedido como foi escrito: o cliente HTTP recodificaria o {@code %} e o {@code URI} do Java recusaria o
+     * {@code %zz}. Vai em HTTP/1.0 para a resposta não vir em pedaços.
+     */
+    private static Response porSocket(ApiClient api, Conta conta, String consulta) throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", api.porta())) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(("GET " + ROTA + "?" + consulta + " HTTP/1.0\r\nHost: localhost\r\n"
+                    + "Authorization: Bearer " + conta.access() + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            String[] partes = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                    .split("\r\n\r\n", 2);
+            String[] linhas = partes[0].split("\r\n");
+            ResponseBuilder resposta = new ResponseBuilder()
+                    .setStatusCode(Integer.parseInt(linhas[0].split(" ")[1]))
+                    .setBody(partes[1]);
+            List<Header> cabecalhos = new ArrayList<>();
+            for (int i = 1; i < linhas.length; i++) {
+                String[] par = linhas[i].split(":", 2);
+                cabecalhos.add(new Header(par[0], par[1].trim()));
+                if (par[0].equalsIgnoreCase("Content-Type")) {
+                    resposta.setContentType(par[1].trim());
+                }
+            }
+            return resposta.setHeaders(new Headers(cabecalhos)).build();
+        }
     }
 }
