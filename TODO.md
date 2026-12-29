@@ -104,7 +104,6 @@
 - [x] **M-0016** (listagem administrativa de usuários): fechada CONFORME no 2º confronto em 2026-12-29. Tudo sob `/api/v1/admin` exige
   `ADMIN` na cadeia de segurança, e cada consulta fica na trilha sem o texto buscado. Causa do 1º, proposta e a confirmar pelo Arthur:
   `E` (a ficha não previu a consulta que o Tomcat não decodifica: 500, com o texto buscado no log).
-- [ ] **`content` e `page` opcionais no contrato da página** (M-0016): `Pagina` e `Metadados` (`shared/paging`) sem `required`. Entra na M-0035.
 - [ ] **Multipart truncado dá 500 `internal`**, até em rota pública (achado no 2º confronto da M-0016, anterior a ela). Ficha própria.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
@@ -113,8 +112,9 @@
 - [ ] **Conferir no CI o cache da M-0040**: na 2ª execução com a mesma chave, o passo `task deps:baixar` tem de sair pulado nos jobs com Java.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
-- [ ] **Exemplos de erro do OpenAPI com campo e caminho trocados** (confronto da M-0013): os 400 de várias rotas mostram
-  `field: email`, e as rotas com parâmetro, `instance: /`. Vem do `OpenApiConfig` (`shared/openapi`). Ficha própria.
+- [x] **M-0035** (exemplos de erro e `required` no contrato): fechada CONFORME em 2026-12-29, com emenda de teste no mesmo confronto. O
+  exemplo sai da própria rota, por uma regra só; `content`, `page`, os campos de `Metadados` e o `correlationId` são `required`. Causa da
+  emenda, proposta e a confirmar pelo Arthur: `E` (duas regras da ficha sem teste que as segurasse).
 - [x] **M-0036** (portas do compose só em `127.0.0.1`): fechada CONFORME no 1º confronto em 2026-12-29. Abrir para a rede é por
   `docker-compose.override.yml` pessoal (README). O `PortasDoComposeTest` reprova qualquer porta publicada fora do loopback.
 - [ ] **Item 15 do ADR-0003 sem endereço na porta do `web`** (M-0036): escrito como está, `${WEB_PORT:-8088}:8080` é reprovado pelo teste.

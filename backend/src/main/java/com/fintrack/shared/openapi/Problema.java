@@ -21,7 +21,8 @@ public record Problema(
         String detail,
         @Schema(description = "openapi.problema.instance", requiredMode = Schema.RequiredMode.REQUIRED)
         String instance,
-        @Schema(description = "openapi.problema.correlationId")
+        @Schema(description = "openapi.problema.correlationId",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         String correlationId,
         @Schema(description = "openapi.problema.errors")
         List<ErroDeCampo> errors) {

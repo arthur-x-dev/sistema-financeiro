@@ -1,9 +1,12 @@
 package com.fintrack.shared.paging;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 /** Resposta paginada do ADR-0001 seção 2: {@code {content, page:{number,size,totalElements,totalPages}}}. */
-public record Pagina<T>(List<T> content, Metadados page) {
+public record Pagina<T>(
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<T> content,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Metadados page) {
 
     /** Cópia imutável do conteúdo. */
     public Pagina {
@@ -16,7 +19,11 @@ public record Pagina<T>(List<T> content, Metadados page) {
     }
 
     /** Metadados da página. */
-    public record Metadados(int number, int size, long totalElements, int totalPages) {
+    public record Metadados(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int number,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int size,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) long totalElements,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int totalPages) {
     }
 
     public static <T> Pagina<T> de(List<T> content, PedidoDePagina pedido, long totalElements) {
