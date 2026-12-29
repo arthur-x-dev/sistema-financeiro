@@ -69,11 +69,11 @@ mostra). Foi ela que mostrou o UTF-16 e o JSON truncado válido. Não entra no c
 **Gate de mutação:** o `task mutation:diff` mede `shared.problem` (o `ManipuladorDeProblemas`, coberto pelo
 `RespostaComecadaTest`) e **não** mede `shared.web`: a recusa e o ajuste do Jackson só têm os mutantes do confronto.
 
-**Ordem de merge:** a M-0034 move o `POST` da exportação para `PedidoDeExportacaoController`, com corpo JSON e
-`consumes`. Quem entrar depois atualiza a linha da rota e a lista de controllers do `AcceptNaoAtendidoWebTest` (a
-completude reprova sozinha) e manda `{"currentPassword": …}` no caso de exportação do `AcceptNaoAtendidoIT` (sem corpo, o
-`consumes` responde 415 antes). A M-0043 mexe no `CadastroRequest`; o corpo de cadastro dos testes continua válido pelas
-regras de hoje.
+**Merge da M-0043 (que traz a M-0034):** feito antes do código. O `POST` da exportação passou para
+`PedidoDeExportacaoController`, com corpo JSON e `consumes`. Os testes foram atualizados: no `AcceptNaoAtendidoWebTest`, a
+linha da rota ganhou `currentPassword`, o controller entrou na fatia e o dublê passou a ser o `RequestOwnDataExport`; no
+`AcceptNaoAtendidoIT`, o pedido de exportação manda a senha atual (sem corpo, o `consumes` responderia 415 antes do 406).
+O `CadastroRequest` mudou na M-0043, e o corpo de cadastro dos testes continua válido.
 
 **Varredura (3a):**
 - `grep -rln "ManipuladorDeProblemas" backend/src`: `ErroForaDoMvcConfig` (só o menciona), `AcceptMalformadoWebTest`,
@@ -86,7 +86,8 @@ regras de hoje.
 - Docs: só o ADR-0004 e o `docs/fases/fase-1.md` citam o 406, e nenhum diz que ele vem depois do efeito.
 
 ## Testes
-Cada caso tem a linha `prova: … · mata: …`. Vermelhos em 2026-12-29 sem a implementação: **53**.
+Cada caso tem a linha `prova: … · mata: …`. Vermelhos em 2026-12-29 sem a implementação: **53** de 152, medidos num clone
+depois do merge da M-0043 (os mesmos números de antes dele).
 
 | Classe | Casos | Vermelhos | Motivo |
 |---|---|---|---|
@@ -95,7 +96,7 @@ Cada caso tem a linha `prova: … · mata: …`. Vermelhos em 2026-12-29 sem a i
 | `AcceptNaoAtendidoIT` (aplicação inteira) | 4 | 4 | conta gravada, exportação gravada, cookie emitido, 401 em vez de 406 |
 | `AcceptMalformadoIT` | 6 | 0 | guardas |
 
-Com a referência: `task cover` verde (1435 de unidade e 622 de integração e ponta a ponta, sem falha; gate do JaCoCo
+Com a referência, antes do merge: `task cover` verde (1435 de unidade e 622 de integração e ponta a ponta, sem falha; gate do JaCoCo
 atendido).
 
 A completude do `AcceptNaoAtendidoWebTest` reprova rota sem linha na tabela e controller em `*.api.*` fora da fatia.

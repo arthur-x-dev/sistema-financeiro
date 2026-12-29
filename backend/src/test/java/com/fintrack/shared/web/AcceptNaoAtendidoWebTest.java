@@ -17,6 +17,7 @@ import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.LoginResult;
 import com.fintrack.auth.application.port.in.Logout;
 import com.fintrack.auth.application.port.in.Refresh;
+import com.fintrack.auth.application.port.in.RequestOwnDataExport;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
@@ -26,7 +27,6 @@ import com.fintrack.users.application.port.in.GrantConsent;
 import com.fintrack.users.application.port.in.ListConsents;
 import com.fintrack.users.application.port.in.ListUsers;
 import com.fintrack.users.application.port.in.RegisterUser;
-import com.fintrack.users.application.port.in.RequestDataExport;
 import com.fintrack.users.application.port.in.RevokeConsent;
 import com.fintrack.users.application.port.in.UpdateProfile;
 import jakarta.servlet.http.Cookie;
@@ -78,7 +78,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.auth.api.CadastroController.class, com.fintrack.auth.api.ChangePasswordController.class,
     com.fintrack.auth.api.ExclusaoDeContaController.class, com.fintrack.auth.api.LoginController.class,
     com.fintrack.auth.api.LogoutController.class, com.fintrack.auth.api.PasswordResetController.class,
-    com.fintrack.auth.api.RefreshController.class, com.fintrack.users.api.ConsentController.class,
+    com.fintrack.auth.api.PedidoDeExportacaoController.class, com.fintrack.auth.api.RefreshController.class,
+    com.fintrack.users.api.ConsentController.class,
     com.fintrack.users.api.DataExportController.class, com.fintrack.users.api.MeController.class,
     com.fintrack.users.api.admin.AdminUsersController.class})
 @Import(FundacaoHttpDoSlice.class)
@@ -146,7 +147,8 @@ class AcceptNaoAtendidoWebTest {
             rota("POST", "/api/v1/users/me/consents", """
                     {"purpose": "BANK_SHARING", "policyVersion": "v1"}""", true),
             rota("DELETE", "/api/v1/users/me/consents/{purpose}", null, false),
-            rota("POST", "/api/v1/users/me/data-exports", null, true),
+            rota("POST", "/api/v1/users/me/data-exports", """
+                    {"currentPassword": "test-senha-longa-12345"}""", true),
             rota("GET", "/api/v1/users/me/data-exports/{id}", null, true),
             rota("GET", "/api/v1/admin/users", null, true));
 
@@ -172,7 +174,7 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean ListConsents listarConsentimentos;
     @MockitoBean GrantConsent conceder;
     @MockitoBean RevokeConsent revogar;
-    @MockitoBean RequestDataExport pedirExportacao;
+    @MockitoBean RequestOwnDataExport pedirExportacao;
     @MockitoBean FindDataExport lerExportacao;
     @MockitoBean ListUsers listarUsuarios;
 

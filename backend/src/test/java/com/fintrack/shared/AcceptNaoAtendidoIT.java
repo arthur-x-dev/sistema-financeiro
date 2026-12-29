@@ -91,7 +91,8 @@ class AcceptNaoAtendidoIT {
                 "$.accessToken");
 
         for (String accept : new String[] {XML, "application/json;charset=ISO-8859-1"}) {
-            HttpResponse<String> r = pedir("/api/v1/users/me/data-exports", null, accept, null, acesso);
+            HttpResponse<String> r = pedir("/api/v1/users/me/data-exports",
+                    Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)), accept, null, acesso);
             assertThat(r.statusCode()).as("%s: %s", accept, r.body()).isEqualTo(406);
         }
 
