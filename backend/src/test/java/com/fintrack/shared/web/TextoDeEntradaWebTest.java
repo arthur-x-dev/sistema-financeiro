@@ -21,10 +21,12 @@ import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfigura
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 /**
  * M-0033, a regra única do texto que entra no corpo: nenhuma string JSON leva U+0000 nem surrogate solto, esteja onde
@@ -65,6 +67,24 @@ class TextoDeEntradaWebTest {
 
         assertThat(campos(r.getResponse().getContentAsString())).containsExactly(campo);
         assertThat(r.getResponse().getContentAsString()).doesNotContain("Exception");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "{\"texto\":\"segredo-recusado\\u0000\"}",
+        "{\"texto\":\"segredo-recusado\\ud800\"}"})
+    void deve_deixar_o_valor_recusado_fora_da_excecao_e_da_resposta(String corpo) throws Exception {
+        // prova: o recusado pode ser uma senha, e é a exceção que o Spring e o log imprimem · mata: o valor na mensagem
+        // do InputMismatch (ou em qualquer causa dele); o valor no detail ou no errors[]
+        MvcResult r = mvc.perform(enviar(corpo)).andExpect(problema(400, "validation", ROTA)).andReturn();
+
+        Throwable resolvida = r.getResolvedException();
+        assertThat(resolvida).isInstanceOf(HttpMessageNotReadableException.class)
+                .hasCauseInstanceOf(MismatchedInputException.class);
+        for (Throwable causa = resolvida; causa != null; causa = causa.getCause()) {
+            assertThat(causa.toString()).doesNotContain("segredo-recusado");
+        }
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("segredo-recusado");
     }
 
     @Test
