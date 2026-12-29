@@ -22,8 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Persistência de {@code users} e {@code consents} por JDBC, na transação de quem chama. */
 class UserStoreJdbc implements UserStore {
 
-    /** Chave da trava de sessão do cadastro (um número fixo da aplicação). */
-    private static final long TRAVA_DO_CADASTRO = 7_006_001L;
+    /** Chave da trava de sessão do cadastro (um número fixo da aplicação); a exclusão de conta usa a mesma. */
+    static final long TRAVA_DO_CADASTRO = 7_006_001L;
 
     private static final String INSERT_USUARIO = "insert into users (id, email, password_hash, display_name, roles, "
             + "status, locale, timezone, email_verified_at, created_at, updated_at, created_by, version, deleted_at) "
@@ -37,7 +37,7 @@ class UserStoreJdbc implements UserStore {
      * O que identifica a senha atual sem ser o hash dela. Muda só quando a senha muda, ao contrário de {@code version}, que
      * a edição do perfil também sobe.
      */
-    private static final String CARIMBO = "encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')";
+    static final String CARIMBO = "encode(sha256(convert_to(password_hash, 'UTF8')), 'hex')";
 
     // o cast é o que faz a comparação ser a do citext: com o parâmetro como varchar o Postgres compararia como texto
     private static final String BUSCA_POR_EMAIL = "select id, password_hash, status, roles, " + CARIMBO

@@ -747,6 +747,103 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+    delete:
+      tags:
+      - exclusao-de-conta-controller
+      summary: Exclui a própria conta
+      description: A conta fica pendente de exclusão e perde o acesso na hora; 30
+        dias depois os dados são apagados. Pede a senha atual.
+      operationId: excluirConta
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteAccountRequest"
+            examples:
+              exclusao:
+                description: exclusao
+                value:
+                  currentPassword: exemplo-senha-longa-123
+        required: true
+      responses:
+        "202":
+          description: "Pedido aceito: a sessão foi encerrada e o cookie apagado."
+        "400":
+          description: "Corpo inválido, ou senha atual que não confere."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: deve ser um e-mail válido
+                      field: email
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: É o único administrador e há outros usuários.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "429":
+          description: "Muitos erros na senha atual; a contagem é a mesma da troca\
+            \ de senha, e o login não fica bloqueado."
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
+                    instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
     patch:
       tags:
       - me-controller
@@ -1396,6 +1493,17 @@ components:
       required:
       - consents
       - currentPolicyVersion
+    DeleteAccountRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          description: Senha atual.
+          maxLength: 128
+          minLength: 1
+      required:
+      - currentPassword
   securitySchemes:
     bearer:
       type: http

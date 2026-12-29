@@ -593,4 +593,21 @@ class OpenApiCompletudeIT {
         assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e ->
                 assertThat(String.valueOf(e)).doesNotContain("password", "_hash"));
     }
+
+    @Test
+    void deve_documentar_a_exclusao_da_conta_com_202_400_401_409_e_429_quando_e_a_m_0015() throws Exception {
+        // prova: o contrato da exclusão, com a senha no pedido · mata: rota sem corpo; 200 ou 204; sem 409 ou 429
+        Map<String, Object> doc = documento();
+        Operacao exclusao = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals("/api/v1/users/me") && o.metodo().equals("delete")).findFirst()
+                .orElseThrow(() -> new AssertionError("DELETE /api/v1/users/me não está no contrato"));
+
+        assertThat(exclusao.respostas().keySet()).containsExactlyInAnyOrder("202", "400", "401", "409", "429");
+        assertThat(mapa(exclusao.respostas().get("202"))).doesNotContainKey("content");
+        Map<String, Object> midia = mapa(mapa(mapa(exclusao.corpo().get("requestBody")).get("content"))
+                .get("application/json"));
+        Map<String, Object> esquema = resolver(doc, midia.get("schema"));
+        assertThat(mapa(esquema.get("properties")).keySet()).containsExactly("currentPassword");
+        assertThat(lista(esquema.get("required"))).containsExactly("currentPassword");
+    }
 }
