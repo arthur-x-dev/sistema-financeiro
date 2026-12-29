@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Value;
 class AcceptMalformadoIT {
 
     private static final String LOGIN = "/api/v1/auth/login";
+    private static final String EU = "/api/v1/users/me";
     private static final String ILEGIVEL = ";;;";
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
@@ -37,34 +38,53 @@ class AcceptMalformadoIT {
     @Value("${local.management.port}")
     int portaDeGestao;
 
-    // prova: o 401 e o 429 do login, os que o usuário vê, saem com corpo e o 429 com Retry-After · mata: corrigir só
-    // o handleExceptionInternal, deixando as exceções do FinTrack como estão
+    // prova: o 400 e o 429 de uma rota de produto saem com corpo e o 429 com Retry-After; a rota é a da exclusão,
+    // que responde sem corpo e por isso não recusa o Accept (M-0044) · mata: corrigir só o handleExceptionInternal,
+    // deixando as exceções do FinTrack como estão; recusar o Accept também na rota sem corpo
     @Test
-    void deve_responder_401_e_429_com_problem_detail_no_login_quando_o_accept_e_ilegivel() throws Exception {
-        String corpo = Cadastros.json(Map.of("email", Cadastros.emailUnico(), "password", "test-senha-errada-12345"));
-        HttpResponse<String> resposta = null;
+    void deve_responder_400_e_429_com_problem_detail_na_exclusao_quando_o_accept_e_ilegivel() throws Exception {
+        String acesso = entrar();
+        String senhaErrada = Cadastros.json(Map.of("currentPassword", "test-senha-errada-12345"));
         for (int i = 0; i < 5; i++) {
-            resposta = pedir(porta, "POST", LOGIN, corpo);
-            exige(resposta, 401, "unauthenticated", LOGIN);
+            exige(excluir(acesso, senhaErrada), 400, "validation", EU);
         }
 
-        resposta = pedir(porta, "POST", LOGIN, corpo);
+        HttpResponse<String> resposta = excluir(acesso, senhaErrada);
 
-        exige(resposta, 429, "rate-limited", LOGIN);
+        exige(resposta, 429, "rate-limited", EU);
         assertThat(resposta.headers().firstValue("Retry-After")).isPresent();
     }
 
     // prova: C1 no 409 e no 400 de rota de produto · mata: resposta() ou validacao() sem o Content-Type
     @Test
-    void deve_responder_409_e_400_com_problem_detail_no_cadastro_quando_o_accept_e_ilegivel() throws Exception {
-        String conta = Cadastros.json(Cadastros.corpo(Cadastros.emailUnico()));
-        assertThat(HTTP.send(requisicao(porta, "POST", Cadastros.ROTA, conta, "application/json"),
-                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(201);
+    void deve_responder_409_e_400_com_problem_detail_na_revogacao_quando_o_accept_e_ilegivel() throws Exception {
+        String acesso = entrar();
 
-        exige(pedir(porta, "POST", Cadastros.ROTA, conta), 409, "conflict", Cadastros.ROTA);
-        HttpResponse<String> invalido = pedir(porta, "POST", Cadastros.ROTA, "{}");
-        assertThat(invalido.statusCode()).isEqualTo(400);
-        assertThat(invalido.body()).contains("urn:fintrack:problem:validation", "\"errors\"");
+        for (var caso : Map.of("TERMS", 409, "NAO_EXISTE", 400).entrySet()) {
+            String rota = EU + "/consents/" + caso.getKey();
+            HttpRequest pedido = HttpRequest.newBuilder(URI.create("http://localhost:" + porta + rota))
+                    .header("Accept", ILEGIVEL).header("Authorization", "Bearer " + acesso).DELETE().build();
+            exige(HTTP.send(pedido, HttpResponse.BodyHandlers.ofString()), caso.getValue(),
+                    caso.getValue() == 409 ? "conflict" : "validation", rota);
+        }
+    }
+
+    private String entrar() throws Exception {
+        String email = Cadastros.emailUnico();
+        assertThat(HTTP.send(requisicao(porta, "POST", Cadastros.ROTA, Cadastros.json(Cadastros.corpo(email)),
+                "application/json"), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(201);
+        HttpResponse<String> login = HTTP.send(requisicao(porta, "POST", LOGIN,
+                Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA)), "application/json"),
+                HttpResponse.BodyHandlers.ofString());
+        return JsonPath.read(login.body(), "$.accessToken");
+    }
+
+    private HttpResponse<String> excluir(String acesso, String corpo) throws IOException, InterruptedException {
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + porta + EU))
+                .header("Accept", ILEGIVEL).header("Authorization", "Bearer " + acesso)
+                .header("Content-Type", "application/json")
+                .method("DELETE", HttpRequest.BodyPublishers.ofString(corpo)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     // prova: o contexto da porta de gestão e o springdoc passam pelo mesmo tratador · mata: correção por
