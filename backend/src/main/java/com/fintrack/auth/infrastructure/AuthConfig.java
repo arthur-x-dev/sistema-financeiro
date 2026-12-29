@@ -2,6 +2,7 @@ package com.fintrack.auth.infrastructure;
 
 import com.fintrack.auth.application.AuthenticateService;
 import com.fintrack.auth.application.ChangeOwnPasswordService;
+import com.fintrack.auth.application.DeleteOwnAccountService;
 import com.fintrack.auth.application.ForgotPasswordService;
 import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.LogoutService;
@@ -10,6 +11,7 @@ import com.fintrack.auth.application.RefreshService;
 import com.fintrack.auth.application.ResetPasswordService;
 import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.ChangeOwnPassword;
+import com.fintrack.auth.application.port.in.DeleteOwnAccount;
 import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.Logout;
 import com.fintrack.auth.application.port.in.PurgeExpiredTokens;
@@ -22,8 +24,10 @@ import com.fintrack.auth.application.port.out.AccessTokensRevogados;
 import com.fintrack.auth.application.port.out.AvisoDeRedefinicao;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.CacheDeRevogados;
+import com.fintrack.auth.application.port.out.DadosDeAutenticacao;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
 import com.fintrack.auth.application.port.out.PasswordResetTokenStore;
+import com.fintrack.auth.application.port.out.RastrosDeTentativas;
 import com.fintrack.auth.application.port.out.RefreshTokenStore;
 import com.fintrack.notifications.application.port.in.NotificationSender;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
@@ -31,6 +35,7 @@ import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.OwnPassword;
+import com.fintrack.users.application.port.in.RequestAccountDeletion;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
 import java.util.function.Supplier;
@@ -159,6 +164,24 @@ class AuthConfig {
             return new ChangeOwnPasswordService(senhas, links, sessoes, emissor, bloqueio, trilha, clock,
                     new TransactionTemplate(transacoes));
         }
+
+        @Bean
+        DeleteOwnAccount deleteOwnAccount(OwnPassword senhas, RequestAccountDeletion conta,
+                PasswordResetTokenStore links, RefreshTokenStore sessoes, BloqueioDeLogin bloqueio,
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
+            return new DeleteOwnAccountService(senhas, conta, links, sessoes, bloqueio, trilha, clock,
+                    new TransactionTemplate(transacoes));
+        }
+
+        @Bean
+        DadosDeAutenticacao dadosDeAutenticacao(JdbcTemplate jdbc) {
+            return new DadosDeAutenticacaoJdbc(jdbc);
+        }
+
+        @Bean
+        ExpurgoDaAutenticacao expurgoDaAutenticacao(DadosDeAutenticacao dados, RastrosDeTentativas rastros) {
+            return new ExpurgoDaAutenticacao(dados, rastros);
+        }
     }
 
     /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
@@ -203,6 +226,13 @@ class AuthConfig {
 
         @Bean
         ChangeOwnPassword changeOwnPassword() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        DeleteOwnAccount deleteOwnAccount() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };
