@@ -610,4 +610,38 @@ class OpenApiCompletudeIT {
         assertThat(mapa(esquema.get("properties")).keySet()).containsExactly("currentPassword");
         assertThat(lista(esquema.get("required"))).containsExactly("currentPassword");
     }
+
+    @Test
+    void deve_documentar_a_listagem_administrativa_com_parametros_seis_campos_e_403_quando_e_a_m_0016()
+            throws Exception {
+        // prova: o contrato publica só os seis campos, os cinco parâmetros e um exemplo de erro que a rota produz ·
+        // mata: hash ou version no item; parâmetro faltando ou Principal virando parâmetro; exemplo de 400 falando de
+        // «email», que esta rota não tem
+        Map<String, Object> doc = documento();
+        Operacao lista = deProduto(doc).stream()
+                .filter(o -> o.caminho().equals("/api/v1/admin/users") && o.metodo().equals("get")).findFirst()
+                .orElseThrow(() -> new AssertionError("GET /api/v1/admin/users não está no contrato"));
+
+        assertThat(lista.respostas().keySet()).containsExactlyInAnyOrder("200", "400", "401", "403");
+        assertThat(lista.corpo()).doesNotContainKey("requestBody");
+        assertThat(lista(lista.corpo().get("parameters"))).extracting(p -> String.valueOf(mapa(p).get("name")))
+                .containsExactlyInAnyOrder("page", "size", "sort", "q", "status");
+        assertThat(lista(lista.corpo().get("parameters"))).allSatisfy(p -> assertThat(mapa(p).get("required"))
+                .isNotEqualTo(Boolean.TRUE));
+        Map<String, Object> midia = mapa(mapa(mapa(lista.respostas().get("200")).get("content"))
+                .get("application/json"));
+        Map<String, Object> pagina = mapa(resolver(doc, midia.get("schema")).get("properties"));
+        assertThat(pagina.keySet()).containsExactlyInAnyOrder("content", "page");
+        Map<String, Object> item = resolver(doc, mapa(pagina.get("content")).get("items"));
+        assertThat(mapa(item.get("properties")).keySet()).containsExactlyInAnyOrder("id", "email", "displayName",
+                "roles", "status", "createdAt");
+        assertThat(exemplos(midia)).isNotEmpty().allSatisfy(e -> assertThat(lista(mapa(e).get("content")))
+                .isNotEmpty().allSatisfy(c -> assertThat(String.valueOf(mapa(c).get("email")))
+                        .endsWith("@exemplo.com")));
+        Map<String, Object> recusa = mapa(mapa(mapa(lista.respostas().get("400")).get("content"))
+                .get("application/problem+json"));
+        assertThat(exemplos(recusa)).isNotEmpty().allSatisfy(e -> assertThat(lista(mapa(e).get("errors")))
+                .allSatisfy(erro -> assertThat(String.valueOf(mapa(erro).get("field")))
+                        .isIn("page", "size", "sort", "q", "status")));
+    }
 }
