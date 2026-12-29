@@ -61,7 +61,7 @@ public final class MatrizDeAutorizacao {
             // M-0015: a exclusão da própria conta (ADR-0001 seção 4)
             new Linha("DELETE", "/api/v1/users/me", Nivel.USER));
 
-    /** {@code /error} é do BasicErrorController do Spring Boot: não é endpoint do produto. */
+    /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");
 
     private MatrizDeAutorizacao() {
