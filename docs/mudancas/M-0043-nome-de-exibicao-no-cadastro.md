@@ -2,8 +2,9 @@
 id: M-0043
 titulo: Aplicar no cadastro a mesma regra do nome de exibição do `PATCH /users/me`
 origem: TODO.md («Nome do cadastro aceita quebra de linha e inversor de escrita»); decisão 7 da M-0033; `@NomeDeExibicao` da M-0012
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 6cf71ea
+ultimo_commit: 3d3518d
 arquivos:
   - backend/src/main/java/com/fintrack/shared/web/NomeDeExibicao.java
   - backend/src/main/java/com/fintrack/shared/web/NomeDeExibicaoValidator.java
@@ -192,4 +193,42 @@ Nenhuma cria ou altera ADR.
 - [ ] `docs/artifacts/api.yml` regravado; `task test`, `task lint` e `task api:check` verdes
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+**Veredito: CONFORME** (2026-12-29), com um caso de teste acrescentado no próprio confronto. Sem causa a propor.
+
+**Base:** a expectativa é o `47423ce`; `expectativa_commit` aponta para o `6cf71ea`, o merge da `main` e da M-0035 feito depois dela
+e antes do código. O `task confrontar` mede desde o merge: 9 arquivos, todos em `arquivos:`. O código estava sem commit.
+
+**Evidência:** `task cover` (1243 de unidade, 589 de integração e E2E), `task lint` e `task api:check` (sem quebra acusada) já
+tinham rodado neste worktree com este código; li os logs, não repeti. Entre as classes verdes, as do «Pronto quando».
+
+- **O pedido, e só ele:** as duas rotas usam a mesma anotação, o mesmo `TextoEstrito` e o mesmo `strip`, sem cópia da regra em
+  `backend/src/main`. A validação lê o valor já aparado. Os três arquivos movidos só mudam pacote, `import` e visibilidade; o
+  `api.yml` e os bundles só mudam a descrição do campo.
+- **Diferença entre as rotas:** resta a mensagem do `null` explícito («não pode ser nulo» no cadastro, `validation.tipo` no
+  `PATCH`), que a ficha declara.
+- **Exceção no construtor compacto:** `strip` com o `null` preservado não lança. Lista e objeto no nome, testados no clone, são
+  400 `validation` com `validation.tipo`.
+- **Cota e conta:** o `@Valid` recusa antes do corpo do controller; o caso de uso e o limite ficam intocados
+  (`verifyNoInteractions`) e o E2E conta zero contas.
+- **Pacote:** `ArchitectureRulesTest` verde; `shared/web` não importa módulo.
+- **Conta antiga:** login, leitura, edição de outro campo e exportação fixados no E2E. A lista do administrador segue sem medição.
+
+**Buraco fechado:** nenhum caso mandava `displayName: null` (a ficha dava o nulo por coberto pelo «nome ausente», que só omite o
+campo). Entrou `nome nulo` em `corposInvalidos` do `CadastroWebTest`; o mutante abaixo sobreviveu sem ele e morreu com ele.
+
+**Mutantes** (clone, um por vez, `sha256sum` conferido na volta; só `CadastroWebTest`):
+
+| Mutante | Resultado |
+|---|---|
+| `TextoEstrito` troca o `null` explícito por um nome fixo | sobreviveu; morto pelo `nome nulo` |
+| `trim()` no lugar de `strip()` | morto (espaço ideográfico) |
+| `@Size` mantido ao lado de `@NomeDeExibicao` | morto (5 casos da lista de recusados) |
+| sem `@JsonDeserialize(using = TextoEstrito.class)` | morto (número, decimal, booleano) |
+| sem `@NotNull` | morto (nome ausente e nulo) |
+| `strip()` sem a guarda de `null` | morto (nome ausente e nulo) |
+
+**Sem cobertura:** os mutantes declarados que dependem do E2E ou do validador não foram aplicados (teto de 6; o vermelho da
+expectativa já mostra o «regra só no `PATCH`»). O `mutation:diff` não vê `shared.web`, como a ficha diz. Depois do caso novo
+rodou só o `CadastroWebTest` (99 verdes), não a suíte inteira.
+
+**Para o fecho:** o item do `TODO.md` segue aberto (fora do escopo desta ficha).
