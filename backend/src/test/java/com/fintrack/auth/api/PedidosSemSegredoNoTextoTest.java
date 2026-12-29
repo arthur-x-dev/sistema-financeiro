@@ -15,10 +15,12 @@ class PedidosSemSegredoNoTextoTest {
 
     @Test
     void nao_deve_imprimir_a_senha_nem_o_token_no_corpo_do_pedido() {
-        // prova: um log descuidado do corpo não leva o segredo · mata: o toString gerado do record
+        // prova: um log descuidado do corpo não leva o segredo · mata: o toString gerado do record; texto vazio
         assertThat(new DataExportPasswordRequest(SENHA).toString()).doesNotContain(SENHA);
         assertThat(new DeleteAccountRequest(SENHA).toString()).doesNotContain(SENHA);
         assertThat(new ChangePasswordRequest(SENHA, NOVA).toString()).doesNotContain(SENHA, NOVA);
         assertThat(new ResetPasswordRequest(TOKEN, NOVA).toString()).doesNotContain(TOKEN, NOVA);
+        // um texto vazio também passaria acima
+        assertThat(new DataExportPasswordRequest(SENHA).toString()).startsWith("DataExportPasswordRequest[");
     }
 }
