@@ -123,6 +123,11 @@ class MatrizDeAutorizacaoE2E {
             return pedido.contentType("application/json").body(Cadastros.json(Map.of("currentPassword",
                     Cadastros.SENHA, "newPassword", "test-senha-nova-da-matriz-123")));
         }
+        if (rota.equals("DELETE /api/v1/users/me")) {
+            // M-0015: a exclusão pede a senha atual
+            return pedido.contentType("application/json")
+                    .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)));
+        }
         // M-0013: conceder precisa de corpo, e revogar precisa de um consentimento opcional vigente
         String concessao = Cadastros.json(Map.of("purpose", "BANK_SHARING", "policyVersion", "v1"));
         if (rota.equals("POST /api/v1/users/me/consents")) {

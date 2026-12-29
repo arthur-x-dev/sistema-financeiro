@@ -1,0 +1,104 @@
+package com.fintrack.users;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.testsupport.ChavesDeTeste;
+import com.fintrack.testsupport.DoisPapeis;
+import com.fintrack.testsupport.RelogioDeTeste;
+import com.fintrack.testsupport.TestClock;
+import com.fintrack.users.infrastructure.ExpurgoDeContas;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * M-0015, ADR-0002 B16: o expurgo deixa zero linha em TODA tabela com {@code user_id}, com o papel restrito da
+ * aplicação, que não altera a trilha. Tabela nova com {@code user_id} quebra este teste até alguém semeá-la aqui, e
+ * semeada ela só passa se o expurgo a apagar.
+ */
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"management.server.port=0", ChavesDeTeste.PROPRIEDADE_AUDITORIA_IP_HMAC, "fintrack.signup.mode=OPEN"})
+@ActiveProfiles("test")
+@Import(RelogioDeTeste.class)
+@Tag("lgpd")
+@Tag("seguranca")
+class LgpdExpurgoIT {
+
+    @DynamicPropertySource
+    static void bancoComDoisPapeis(DynamicPropertyRegistry registro) {
+        DoisPapeis.registrar(registro);
+    }
+
+    @Autowired
+    ExpurgoDeContas job;
+
+    @Autowired
+    TestClock relogio;
+
+    private final JdbcTemplate dono = new JdbcTemplate(DoisPapeis.comoDono());
+
+    private final Map<String, Consumer<UUID>> semeaduras = Map.of(
+            "consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, granted_at, "
+                    + "created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
+                    UUID.randomUUID(), id),
+            // raiz e sucessor: a chave estrangeira de parent_id está em jogo
+            "refresh_tokens", id -> {
+                UUID raiz = UUID.randomUUID();
+                UUID familia = UUID.randomUUID();
+                String insert = "insert into refresh_tokens (id, user_id, family_id, token_hash, parent_id, created_at, "
+                        + "expires_at) values (?, ?, ?, sha256(convert_to(?, 'UTF8')), ?, now(), now())";
+                dono.update(insert, raiz, id, familia, "test-raiz-" + raiz, null);
+                dono.update(insert, UUID.randomUUID(), id, familia, "test-filho-" + raiz, raiz);
+            },
+            "password_reset_tokens", id -> dono.update("insert into password_reset_tokens (id, user_id, token_hash, "
+                    + "expires_at) values (?, ?, sha256(convert_to(?, 'UTF8')), now())", UUID.randomUUID(), id,
+                    "test-reset-" + id),
+            "data_exports", id -> dono.update("insert into data_exports (id, user_id, status, requested_at) "
+                    + "values (?, ?, 'PENDING', now())", UUID.randomUUID(), id));
+
+    private List<String> tabelasComDono() {
+        return dono.queryForList("select c.table_name from information_schema.columns c join information_schema.tables t "
+                + "using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'user_id' "
+                + "and t.table_type = 'BASE TABLE' order by 1", String.class);
+    }
+
+    @Test
+    void deve_apagar_toda_tabela_com_dono_como_o_papel_restrito_sem_alterar_a_trilha() {
+        // prova: nenhuma tabela esquecida, sem GRANT faltando, trilha intocada · mata: tabela fora do expurgo; delete ou
+        // update em audit_log (42501); ordem que bate em chave estrangeira
+        List<String> tabelas = tabelasComDono();
+        assertThat(tabelas).as("tabela nova com user_id: semeie-a aqui e apague-a no expurgo")
+                .containsExactlyInAnyOrderElementsOf(semeaduras.keySet());
+        UUID id = UUID.randomUUID();
+        dono.update("insert into users (id, email, password_hash, display_name, roles, status, locale, timezone, "
+                + "created_at, updated_at, version, deleted_at) values (?, ?, 'test-hash', 'Teste', array['USER'], "
+                + "'PENDING_DELETION', 'pt-BR', 'America/Sao_Paulo', now(), now(), 1, ?)", id,
+                "test-" + id + "@exemplo.com", Timestamp.from(relogio.instant().minus(Duration.ofDays(31))));
+        tabelas.forEach(t -> semeaduras.get(t).accept(id));
+        dono.update("insert into audit_log (actor_user_id, action, entity_type, entity_id, occurred_at, details) "
+                + "values (?, 'TESTE_ACAO', 'user', ?, now(), '{}')", id, id);
+        String antes = dono.queryForObject("select row_to_json(a)::text from audit_log a where actor_user_id = ?",
+                String.class, id);
+
+        job.expurgar();
+
+        tabelas.forEach(t -> assertThat(dono.queryForObject("select count(*) from " + t + " where user_id = ?",
+                Integer.class, id)).as(t).isZero());
+        assertThat(dono.queryForObject("select count(*) from users where id = ?", Integer.class, id)).isZero();
+        assertThat(dono.queryForObject("select row_to_json(a)::text from audit_log a where actor_user_id = ?",
+                String.class, id)).isEqualTo(antes);
+    }
+}
