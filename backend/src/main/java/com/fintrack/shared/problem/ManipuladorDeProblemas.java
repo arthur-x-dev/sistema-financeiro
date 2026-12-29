@@ -4,6 +4,7 @@ import com.fintrack.shared.paging.PaginacaoInvalidaException;
 import com.fintrack.shared.problem.FabricaDeProblemas.ErroDeCampo;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -148,8 +149,11 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Object> inesperado(Exception ex, HttpServletRequest req) {
+    ResponseEntity<Object> inesperado(Exception ex, HttpServletRequest req, HttpServletResponse resp) {
         LOG.error("Erro inesperado em {}", req.getRequestURI(), ex);
+        if (resp.isCommitted()) {
+            return null;
+        }
         return resposta(HttpStatus.INTERNAL_SERVER_ERROR, "internal", req);
     }
 
@@ -245,6 +249,9 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         if (status.is5xxServerError()) {
             LOG.error("Erro do servidor em {}", caminho(request), ex);
         }
+        if (jaComecou(request)) {
+            return null;
+        }
         ProblemDetail problema = fabrica.criar(status, codigoDe(ex, status), caminho(request), locale());
         return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problema);
@@ -303,6 +310,12 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     private ResponseEntity<Object> validacao(WebRequest request, List<ErroDeCampo> erros) {
         return erro(HttpStatus.BAD_REQUEST).body(fabrica.comErros(HttpStatus.BAD_REQUEST, "validation",
                 caminho(request), locale(), erros));
+    }
+
+    /** O que já saiu não volta: o erro escrito agora seria anexado ao corpo de um 200 (M-0044). */
+    private static boolean jaComecou(WebRequest request) {
+        HttpServletResponse resposta = request instanceof ServletWebRequest swr ? swr.getResponse() : null;
+        return resposta != null && resposta.isCommitted();
     }
 
     private static String caminho(WebRequest request) {
