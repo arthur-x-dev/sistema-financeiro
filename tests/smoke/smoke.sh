@@ -240,6 +240,10 @@ for par in "$senha:401" "$nova:200"; do
   [ "$codigo" = "${par##*:}" ] && ok "login depois da redefinição: $codigo" || falha "login depois da redefinição: $codigo (esperado ${par##*:})"
 done
 
+# 10. M-0017: os comandos do «Cadastro e login em 5 minutos» do README, como estão escritos, duas vezes. Mata: roteiro que
+#     não funciona. Gasta 2 dos 10 cadastros por hora do IP.
+APP_PORT="$APP_PORT" bash tests/docs/roteiro.sh && ok "roteiro do README" || falha "roteiro do README"
+
 if [ "$falhas" -gt 0 ]; then
   echo "$falhas verificação(ões) falharam"
   exit 1

@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ScriptsDeInfraTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"tests/taskfile/alvos.sh", "tests/db/db-check.sh"})
+    @ValueSource(strings = {"tests/taskfile/alvos.sh", "tests/db/db-check.sh", "tests/docs/security-secoes.sh"})
     void deve_passar_quando_o_script_de_infraestrutura_roda_na_raiz_do_repositorio(String script) throws Exception {
         // quando
         Process p = new ProcessBuilder("bash", script)
