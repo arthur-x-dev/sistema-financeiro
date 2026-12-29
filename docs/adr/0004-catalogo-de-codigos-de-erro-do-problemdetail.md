@@ -179,6 +179,15 @@ escopo, regras e critério de pronto. Não se embute na M-0006 (ver «Alternativ
 | # | Pergunta | Recomendação |
 |---|---|---|
 | P1 | Aceita o catálogo de 14 códigos (quatro novos de protocolo mais o resto `request-rejected`) e as regras C1 a C7? | Sim. |
-| P2 | `content-too-large` entra já na M-0024 ou só na primeira ficha com upload ou webhook (Fase 2/3)? | Já: o `DispatcherServlet` resolve multipart em qualquer rota, então um 413 pode sair hoje, e hoje ele sai como `validation`. |
+| P2 | `content-too-large` entra já na M-0024 ou só na primeira ficha com upload ou webhook (Fase 2/3)? | Já: o `DispatcherServlet` resolve multipart em qualquer rota, então um 413 pode sair hoje, e hoje ele sai como `validation`. (Premissa revista na nota de 2026-12-29, M-0041, abaixo.) |
 | P3 | O `/error` (conector do Tomcat, exceção em filtro) fica fora da M-0024, só medido e declarado como buraco, ou entra no escopo dela? | Fora, só medido: provocar erro de conector exige teste com socket cru, e nenhuma rota de produto existe ainda. Se a medição mostrar corpo que não é `ProblemDetail`, vira ficha própria antes da M-0017. |
 | P4 | Ficha nova M-0024 antes da M-0006 (em paralelo com a M-0005), ou embutida na M-0006? | M-0024, como em `docs/fases/fase-1.md`. |
+
+**Nota de 2026-12-29 (Arthur; origem: [M-0041](../mudancas/M-0041-multipart-nao-lido.md), D2).** A premissa da P2 deixa de
+valer: o multipart fica desligado (`spring.servlet.multipart.enabled: false`) até existir rota que receba arquivo, e o
+`DispatcherServlet` não o analisa mais em rota nenhuma. Ligado, um corpo truncado ou malformado, mesmo de anônimo, virava 500
+`internal`. Sem ele, o pedido multipart recebe a resposta da rota (415 na que só aceita JSON), e nenhum 413 sai por esse
+caminho. O código `content-too-large`, o status dele, as regras C1 a C7 e as tabelas das seções 2 e 3 não mudam. Quem criar a
+rota de upload religa o multipart e trata a `MultipartException` (400 `request-rejected`), mantendo o 413 da
+`MaxUploadSizeExceededException`. Alternativa recusada: manter o multipart ligado e só tratar a exceção, o que deixaria um
+anônimo fazer a aplicação analisar e gravar corpo de até 10 MB.
