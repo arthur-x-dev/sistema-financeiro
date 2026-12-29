@@ -95,6 +95,11 @@
   em `auth` (nota no ADR-0001). Sem migration: a V10 continua livre. Causa do 1º, proposta e a confirmar pelo Arthur: `E` nos três
   itens (senha trocada entre a conferência e a marca; 409 do último `ADMIN` gastando tentativa; mutante que sobrevivia). Tabela nova
   com `user_id`: o módulo dono ouve `AccountPurging` e a semeia no `LgpdExpurgoIT`.
+- [x] **M-0016** (listagem administrativa de usuários): fechada CONFORME no 2º confronto em 2026-12-29. Tudo sob `/api/v1/admin` exige
+  `ADMIN` na cadeia de segurança, e cada consulta fica na trilha sem o texto buscado. Causa do 1º, proposta e a confirmar pelo Arthur:
+  `E` (a ficha não previu a consulta que o Tomcat não decodifica: 500, com o texto buscado no log).
+- [ ] **`content` e `page` opcionais no contrato da página** (M-0016): `Pagina` e `Metadados` (`shared/paging`) sem `required`. Entra na M-0035.
+- [ ] **Multipart truncado dá 500 `internal`**, até em rota pública (achado no 2º confronto da M-0016, anterior a ela). Ficha própria.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
@@ -117,6 +122,10 @@
 
 ## Dívidas conhecidas
 
+- **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que
+  abre o arquivo passa. Quem pega depois é o `task confrontar`, e só fora de `testes:`.
+- **Log em DEBUG** (M-0016): a suíte roda em INFO e o perfil `dev` liga `com.fintrack` em DEBUG; um `LOG.debug` com dado do pedido não
+  seria pego. E 413 vindo do `InvalidParameterException` sairia `request-rejected`, não `content-too-large`: nenhuma rota chega lá hoje.
 - **`BigInteger` gigante no `details` da auditoria** (M-0031) custa tempo quadrático na conversão (13 s com 100 mil dígitos).
   Hoje o `details` só leva `roles`; antes de aceitar ali um número vindo do usuário, pôr um teto por `bitLength`.
 - **404 passageiro do Maven Central não é repetido** (M-0038): o plugin do failsafe falhou assim uma vez (PR #5, execução 50676530657),
