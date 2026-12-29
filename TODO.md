@@ -110,10 +110,9 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
-- [ ] **`Accept` que a rota não atende só é recusado depois de gravar** (M-0042, anterior a ela): com `application/xml` ou ilegível, o
-  `POST /register` cria a conta e responde 406, e o login responde 406 já com o cookie de sessão. Declarar `produces` nas rotas. Ficha própria.
-- [ ] **Falha no meio do JSON anexa o `ProblemDetail` ao corpo parcial** (M-0042, anterior a ela; visto só com MockMvc): o
-  `handleExceptionInternal` não confere se a resposta já começou. Entra na mesma ficha.
+- [x] **M-0044** (`Accept` recusado antes de gravar, e erro que não se anexa à resposta já começada): fechada CONFORME no 2º confronto em
+  2026-12-29. A API só responde JSON; o conversor de YAML, que vinha com o springdoc, saiu. Causa do 1º, proposta e a confirmar pelo
+  Arthur: `E` (a ficha não considerou o YAML).
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [x] **M-0040** (cache do Maven completo no CI): fechada CONFORME no 1º confronto em 2026-12-29. `task deps:baixar` baixa tudo o que os
