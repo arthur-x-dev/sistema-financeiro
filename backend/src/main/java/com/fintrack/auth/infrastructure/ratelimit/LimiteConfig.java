@@ -4,6 +4,7 @@ import com.fintrack.auth.application.LimiteDoCadastroService;
 import com.fintrack.auth.application.port.in.LimiteDoCadastro;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
+import com.fintrack.auth.application.port.out.RastrosDeTentativas;
 import com.fintrack.shared.audit.IpHmac;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -46,6 +47,11 @@ class LimiteConfig {
         BloqueioDeLogin bloqueioDeLogin(StringRedisTemplate redis, IpHmac hmac, Clock clock, QuedaParaMemoria queda) {
             return new BloqueioComReserva(new BloqueioNoRedis(redis, new ChavesDoLimite(hmac), clock),
                     new BloqueioEmMemoria(clock, MAX_CHAVES), queda);
+        }
+
+        @Bean
+        RastrosDeTentativas rastrosDeTentativas(StringRedisTemplate redis, IpHmac hmac) {
+            return new RastrosNoRedis(redis, new ChavesDoLimite(hmac));
         }
 
         @Bean

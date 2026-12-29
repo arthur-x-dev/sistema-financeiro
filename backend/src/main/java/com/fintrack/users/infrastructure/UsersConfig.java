@@ -1,6 +1,7 @@
 package com.fintrack.users.infrastructure;
 
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.users.application.AccountDeletionService;
 import com.fintrack.users.application.ChangePasswordService;
 import com.fintrack.users.application.ConsentService;
 import com.fintrack.users.application.DataExportService;
@@ -18,11 +19,14 @@ import com.fintrack.users.application.port.in.GrantConsent;
 import com.fintrack.users.application.port.in.ListConsents;
 import com.fintrack.users.application.port.in.OwnPassword;
 import com.fintrack.users.application.port.in.ProcessDataExports;
+import com.fintrack.users.application.port.in.PurgeDeletedAccounts;
 import com.fintrack.users.application.port.in.RegisterUser;
+import com.fintrack.users.application.port.in.RequestAccountDeletion;
 import com.fintrack.users.application.port.in.RequestDataExport;
 import com.fintrack.users.application.port.in.RevokeConsent;
 import com.fintrack.users.application.port.in.UpdateProfile;
 import com.fintrack.users.application.port.in.VerifyCredentials;
+import com.fintrack.users.application.port.out.AccountDeletionStore;
 import com.fintrack.users.application.port.out.ColetorDeDados;
 import com.fintrack.users.application.port.out.ConsentStore;
 import com.fintrack.users.application.port.out.DataExportStore;
@@ -134,6 +138,23 @@ class UsersConfig {
         }
 
         @Bean
+        AccountDeletionStore accountDeletionStore(JdbcTemplate jdbc) {
+            return new AccountDeletionStoreJdbc(jdbc);
+        }
+
+        /** Uma instância para o pedido e o expurgo. */
+        @Bean
+        AccountDeletionService accountDeletionService(AccountDeletionStore contas, TrilhaDeAuditoria trilha,
+                Clock clock, PlatformTransactionManager transacoes, ApplicationEventPublisher eventos) {
+            return new AccountDeletionService(contas, trilha, clock, new TransactionTemplate(transacoes), eventos);
+        }
+
+        @Bean
+        ExpurgoDeContas expurgoDeContas(PurgeDeletedAccounts expurgo) {
+            return new ExpurgoDeContas(expurgo);
+        }
+
+        @Bean
         RegisterUser registerUser(UserStore usuarios, PasswordHasher hasher, TrilhaDeAuditoria trilha, Clock clock,
                 PlatformTransactionManager transacoes, ApplicationEventPublisher eventos,
                 @Value("${fintrack.signup.mode:}") String modo,
@@ -192,6 +213,20 @@ class UsersConfig {
 
         @Bean
         ProcessDataExports processDataExports() {
+            return () -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        RequestAccountDeletion requestAccountDeletion() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        PurgeDeletedAccounts purgeDeletedAccounts() {
             return () -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

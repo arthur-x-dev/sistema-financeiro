@@ -112,6 +112,9 @@ fintrack:
   # Exportação dos próprios dados (M-0014): o job atende os pedidos pendentes e apaga os vencidos, a cada minuto, em UTC.
   exportacao:
     cron: "0 * * * * *"
+  # Exclusão da conta (M-0015): o job apaga, de hora em hora em UTC, as contas cujos 30 dias de carência acabaram.
+  expurgo-de-contas:
+    cron: "0 37 * * * *"
   # Endereço público da aplicação, a base do link de redefinição (M-0011); em branco ou inválido derruba a partida.
   app:
     base-url: ${FINTRACK_APP_BASE_URL:http://localhost:8088}

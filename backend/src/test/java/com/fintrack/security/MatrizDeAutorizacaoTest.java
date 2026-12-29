@@ -102,6 +102,8 @@ class MatrizDeAutorizacaoTest {
         // prova (M-0014): a exportação exige token · mata: as rotas no permitAll
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("POST", "/api/v1/users/me/data-exports", Nivel.USER),
                 new Linha("GET", "/api/v1/users/me/data-exports/{id}", Nivel.USER));
+        // prova (M-0015): a exclusão exige token · mata: a rota no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("DELETE", "/api/v1/users/me", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.PUBLICO));
     }

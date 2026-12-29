@@ -430,7 +430,7 @@ Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrad
 | PUT | `/api/v1/users/me/password` | auth (era users; ver nota de 2026-12-26) | 1 |
 | GET, POST | `/api/v1/users/me/consents`; DELETE `/api/v1/users/me/consents/{purpose}` | users | 1 |
 | POST | `/api/v1/users/me/data-exports` (202); GET `/api/v1/users/me/data-exports/{id}` | users | 1 |
-| DELETE | `/api/v1/users/me` (202, exclusão LGPD) | users | 1 |
+| DELETE | `/api/v1/users/me` (202, exclusão LGPD) | auth (era users; ver nota de 2026-12-29) | 1 |
 | GET | `/api/v1/admin/users` (ADMIN) | users | 1 |
 | GET | `/api/v1/institutions` | accounts | 2 |
 | GET, POST | `/api/v1/accounts`; GET, PATCH, DELETE `/api/v1/accounts/{id}` | accounts | 2 |
@@ -470,6 +470,12 @@ sessões e links de redefinição, emite sessão nova com o cookie `fintrack_rt`
 `auth`. Em `users`, o controller teria de conhecer token e cookie, duplicando código, e `users` depender de `auth`
 fecharia um ciclo (R4/R5), já que `auth` depende de `users`. O dado (a senha) continua de `users`, alterado só pela
 porta de entrada dele. Alternativa recusada: controller em `users` com porta implementada por `auth`.
+
+**Nota de 2026-12-29 (Arthur; origem: [M-0015](../mudancas/M-0015-exclusao-da-conta.md), decisão 2).** Pelo mesmo motivo,
+`DELETE /api/v1/users/me` mantém o endereço, mas o controller e o caso de uso do pedido moram em `auth`: a exclusão confere a
+senha com limite de tentativas, encerra as sessões e apaga o cookie. O dado continua de `users`, que marca a conta pela porta
+de entrada dele e é dono do expurgo; `auth` apaga as suas tabelas ao ouvir o evento de `users`. Alternativa recusada:
+rota em `users`, sem pedir a senha.
 
 ### 5. Integração bancária
 
