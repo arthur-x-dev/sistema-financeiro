@@ -2,8 +2,9 @@
 id: M-0038
 titulo: Repete o download do Maven que falha e cacheia o Maven no docker build
 origem: pedido do Arthur em 2026-12-29 (três dívidas do TODO.md sobre download do Maven)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: cfc2a5a
+ultimo_commit: afa5050
 arquivos:
   - .mvn/maven.config
   - .mvn/aquecer.sh
@@ -157,4 +158,55 @@ distribuição que o wrapper já baixou.
 
 ## Confronto
 
-_Preenchido pelo `qa-tester` depois do diff._
+Feito em 2026-12-29 pelo `qa-tester`, sobre `cfc2a5a` mais a implementação ainda sem commit.
+
+**Mecânico** (`task confrontar -- M-0038`, rodado pelo loop principal): CONFORME, 7 arquivos dentro do escopo.
+
+**Suíte.** `task test` (1109 testes, 0 falhas) e `task lint` (Checkstyle 0, SpotBugs 0), rodados no confronto. As 4 classes da
+ficha por `task test:filtro` (23 testes, 0 falhas), `task image` e `task image:test`, rodados pelo loop principal. O `task test:it`
+**inteiro não foi rodado** por nenhum dos dois: o item do «Pronto quando» fica em aberto. Nenhum teste mudou desde `cfc2a5a`.
+
+**Diff × ficha.** Faz o pedido e só o pedido. Os 9 jobs com Java (7 no `ci.yml`, `mutation` e `propriedades` no `noturno.yml`)
+ganharam o passo entre o `setup-task` e o alvo; nenhum outro job mudou. Saíram do `TODO.md` as três dívidas resolvidas (a do
+download no `docker build` só no local, e o resto dela voltou como item do CI); os 4 itens novos batem com a ficha.
+
+**Ataques**
+
+- `aquecer.sh` com `dash` e `busybox sh`, chamado de outra pasta, de dentro de `.mvn` e em caminho com espaço: passa; falha
+  permanente sai com 1 depois de 5 chamadas. Dentro do `docker build` sem rede e sem cache, repetiu 5 vezes o mesmo
+  `wget: Failed to fetch` dos logs do CI e derrubou o build (o `&&` propaga); pelo `task`, sai com 201.
+- `maven.config` é lido da raiz e de `backend/`, com `-f` ou não (uma opção inválida plantada quebra os dois). Só tem
+  propriedades de transporte do resolver; nada muda além do download.
+- Cache mount: depois de mudar um `.java` num clone, o build com `--network=none` terminou verde (o `RUN` do Maven levou
+  18,4 s): nem Maven nem dependências foram baixados. A imagem segue `nonroot`, sem `.m2` nem `wrapper/dists`.
+
+**Mutantes** (clone, um por vez, sha256 igual depois de cada restauração): 10 aplicados, 10 mortos.
+
+| Mutante | Quem matou |
+|---|---|
+| M1 500 fora da lista | `MavenNovaTentativaIT`, 429 e 5xx |
+| M2 404 na lista | `MavenNovaTentativaIT`, 404 |
+| M3 `count` com o nome do wagon | `MavenNovaTentativaIT`, 3 casos |
+| M4 `aquecer.sh` sai 0 ao desistir | `AquecerWrapperTest`, falha sempre |
+| M5 `sleep 1` | `AquecerWrapperTest`, 2 casos |
+| M6 aquecer depois do alvo no job `propriedades` | `WorkflowsCacheDoWrapperTest` |
+| M7 sem `sharing=locked` | `DockerfileEstaticoTest` |
+| M8 `RUN` sem aquecer | `DockerfileEstaticoTest` |
+| M9 aquecer com o goal `validate` | `AquecerWrapperTest`, sucesso |
+| M10 alvo `wrapper:aquecer` sem o script | `AquecerWrapperTest`, alvo |
+
+Fora da tabela, o `RUN` sem o cache mount foi morto também na prática (o build sem rede falhou no download do Maven).
+
+**Riscos que ficam**
+
+- Falha que não é de download (ex.: `JAVA_HOME` errado) também é repetida: 41 s a mais e a mensagem final «o Maven não baixou»,
+  que engana; a causa real aparece acima dela e o código continua diferente de zero. Cabe no que a ficha declarou.
+- Repositório fora do ar: cada arquivo pode levar até 75 s para falhar (D2).
+- «Conexão recusada, DNS e TLS não são repetidos» não foi medido de novo aqui.
+
+**Só o CI confirma:** os 9 jobs passam com o passo novo; `image`, `scan` e `smoke` aceitam o `--mount` no runner; uma falha
+real de download é absorvida.
+
+**Veredito: CONFORME.**
+
+**Depois do confronto (loop principal, 2026-12-29).** Com a `main` já mesclada, o `task test:it` inteiro passou: 258 testes, 0 falhas.

@@ -97,6 +97,8 @@
   em `auth` (nota no ADR-0001). Sem migration: a V10 continua livre. Causa do 1º, proposta e a confirmar pelo Arthur: `E` nos três
   itens (senha trocada entre a conferência e a marca; 409 do último `ADMIN` gastando tentativa; mutante que sobrevivia). Tabela nova
   com `user_id`: o módulo dono ouve `AccountPurging` e a semeia no `LgpdExpurgoIT`.
+- [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
+  Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
 - [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
