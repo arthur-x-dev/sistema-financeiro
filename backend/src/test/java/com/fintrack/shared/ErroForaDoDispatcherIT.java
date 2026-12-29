@@ -2,6 +2,7 @@ package com.fintrack.shared;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fintrack.shared.web.CorrelationIdFilter;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.IntegrationTest;
 import com.fintrack.testsupport.Mensagens;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -53,6 +56,8 @@ class ErroForaDoDispatcherIT {
     private static final String SESSAO_NA_URL = "exemplo-sessao-na-url";
     private static final String QUERY = "exemplo-query";
     private static final String ME = "/api/v1/users/me";
+    /** O que o filtro de teste viu no MDC, por marca do pedido. */
+    private static final Map<String, String> ID_NO_MDC = new ConcurrentHashMap<>();
 
     /** Um filtro de teste, logo depois do {@code CorrelationIdFilter}, que estoura quando o cabeçalho pede. */
     @TestConfiguration(proxyBeanMethods = false)
@@ -63,6 +68,10 @@ class ErroForaDoDispatcherIT {
                 @Override
                 protected void doFilter(HttpServletRequest pedido, HttpServletResponse resposta, FilterChain cadeia)
                         throws IOException, ServletException {
+                    String marca = pedido.getHeader("X-Exemplo-Marca");
+                    if (marca != null) {
+                        ID_NO_MDC.put(marca, String.valueOf(MDC.get(CorrelationIdFilter.CHAVE)));
+                    }
                     String tipo = pedido.getHeader("X-Exemplo-Estoura");
                     if ("excecao".equals(tipo)) {
                         throw new IllegalStateException(SEGREDO_DA_EXCECAO);
@@ -280,6 +289,33 @@ class ErroForaDoDispatcherIT {
         assertThat(r.bruta()).doesNotContain("exemplo-nao-uuid");
         assertThat(r.cabecalho("x-correlation-id")).as("header X-Correlation-Id").isNotBlank();
         assertThat(UUID.fromString(r.cabecalho("x-correlation-id"))).isNotNull();
+    }
+
+    static Stream<Arguments> semUuidDoCliente() {
+        String naoUuid = "X-Correlation-Id: exemplo-nao-uuid";
+        String estoura = "X-Exemplo-Estoura: excecao";
+        return Stream.of(
+                Arguments.of(ME + ";x=1", new String[] {}, 400, "request-rejected"),
+                Arguments.of(ME + ";x=1", new String[] {naoUuid}, 400, "request-rejected"),
+                Arguments.of(ME, new String[] {estoura}, 500, "internal"),
+                Arguments.of(ME, new String[] {estoura, naoUuid}, 500, "internal"));
+    }
+
+    // prova: sem id do cliente, ou com um que não é UUID, o corpo e o cabeçalho do erro despachado levam o id que o
+    // CorrelationIdFilter pôs no MDC, o mesmo do log · mata: ignorar o id já posto na resposta e recalcular do pedido
+    // no despacho (o corpo deixa de casar com o log)
+    @ParameterizedTest
+    @MethodSource("semUuidDoCliente")
+    void deve_manter_o_correlation_id_do_filtro_quando_o_cliente_nao_manda_uuid(String alvo, String[] cabecalhos,
+            int status, String codigo) throws Exception {
+        String marca = UUID.randomUUID().toString();
+        String[] comMarca = Stream.concat(Stream.of("X-Exemplo-Marca: " + marca), Stream.of(cabecalhos))
+                .toArray(String[]::new);
+
+        Resposta r = pedir("GET", alvo, comMarca);
+
+        exige(r, status, codigo, ME);
+        assertThat(r.cabecalho("x-correlation-id")).isEqualTo(ID_NO_MDC.get(marca));
     }
 
     // ---- apoio --------------------------------------------------------------------------------------------------
