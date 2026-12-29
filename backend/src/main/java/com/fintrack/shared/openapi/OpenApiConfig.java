@@ -36,6 +36,9 @@ public class OpenApiConfig {
     /** O corpo desta rota não tem e-mail: o exemplo de 400 dela aponta o token. */
     private static final String REDEFINICAO = "/api/v1/auth/password/reset";
 
+    /** Sem corpo nem e-mail: o exemplo de 400 aponta um parâmetro de paginação. */
+    private static final String LISTAGEM_DE_USUARIOS = "/api/v1/admin/users";
+
     @Bean
     OpenAPI fintrackOpenApi() {
         // só o esquema: quem o exige é cada operação, para as públicas não pedirem token
@@ -79,10 +82,18 @@ public class OpenApiConfig {
         if (codigo.equals("validation")) {
             // LinkedHashMap, e não Map.of: a ordem das chaves vai para o docs/artifacts/api.yml (M-0028)
             Map<String, Object> erro = new LinkedHashMap<>();
-            boolean redefinicao = caminho.equals(REDEFINICAO);
-            erro.put("message", fabrica.texto(
-                    redefinicao ? "validation.reset-token" : "jakarta.validation.constraints.Email.message", LOCALE));
-            erro.put("field", redefinicao ? "token" : "email");
+            String campo = switch (caminho) {
+                case REDEFINICAO -> "token";
+                case LISTAGEM_DE_USUARIOS -> "size";
+                default -> "email";
+            };
+            String chave = switch (caminho) {
+                case REDEFINICAO -> "validation.reset-token";
+                case LISTAGEM_DE_USUARIOS -> "validation.paginacao";
+                default -> "jakarta.validation.constraints.Email.message";
+            };
+            erro.put("message", fabrica.texto(chave, LOCALE));
+            erro.put("field", campo);
             mapa.put("errors", List.of(erro));
         }
         return mapa;
