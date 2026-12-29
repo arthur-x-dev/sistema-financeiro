@@ -566,15 +566,31 @@ class OpenApiCompletudeIT {
 
     @Test
     void deve_documentar_a_exportacao_com_202_404_status_enumerado_e_exemplo_sem_hash() throws Exception {
-        // prova (M-0014): o front gera o cliente disto · mata: 200 no POST; sem 404 ou 400; status sem enum; corpo no
-        // pedido; exemplo com hash
+        // prova (M-0014 e M-0034): o front gera o cliente disto · mata: 200 no POST; sem 404 ou 400; status sem enum;
+        // pedido sem a senha, ou sem o 429; descrição que ainda diz «Sem corpo»; exemplo com hash
         Map<String, Object> doc = documento();
         Map<String, Object> paths = mapa(doc.get("paths"));
         Map<String, Object> pedir = mapa(mapa(paths.get("/api/v1/users/me/data-exports")).get("post"));
         Map<String, Object> ler = mapa(mapa(paths.get("/api/v1/users/me/data-exports/{id}")).get("get"));
 
-        assertThat(mapa(pedir.get("responses")).keySet()).containsExactlyInAnyOrder("202", "401");
-        assertThat(pedir).doesNotContainKey("parameters").doesNotContainKey("requestBody");
+        assertThat(mapa(pedir.get("responses")).keySet()).containsExactlyInAnyOrder("202", "400", "401", "429");
+        assertThat(pedir).doesNotContainKey("parameters");
+        assertThat(String.valueOf(pedir.get("description"))).doesNotContain("Sem corpo").contains("senha");
+        assertThat(mapa(mapa(mapa(pedir.get("responses")).get("429")).get("headers"))).containsKey("Retry-After");
+        Map<String, Object> corpo = mapa(pedir.get("requestBody"));
+        assertThat(corpo).containsEntry("required", true);
+        Map<String, Object> entrada = mapa(mapa(corpo.get("content")).get("application/json"));
+        Map<String, Object> senha = resolver(doc, entrada.get("schema"));
+        assertThat(mapa(senha.get("properties")).keySet()).containsExactly("currentPassword");
+        assertThat(lista(senha.get("required"))).containsExactly("currentPassword");
+        assertThat(mapa(mapa(senha.get("properties")).get("currentPassword")))
+                .containsEntry("format", "password").containsEntry("minLength", 1).containsEntry("maxLength", 128);
+        assertThat(exemplos(entrada)).isNotEmpty().allSatisfy(e ->
+                assertThat(mapa(e).keySet()).containsExactly("currentPassword"));
+        Map<String, Object> aceito = mapa(mapa(mapa(mapa(pedir.get("responses")).get("202")).get("content"))
+                .get("application/json"));
+        assertThat(mapa(resolver(doc, aceito.get("schema")).get("properties")).keySet())
+                .containsExactlyInAnyOrder("id", "status", "requestedAt");
         assertThat(mapa(ler.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401", "404");
         for (Map<String, Object> op : List.of(pedir, ler)) {
             assertThat(op.get("security")).isEqualTo(List.of(Map.of("bearer", List.of())));

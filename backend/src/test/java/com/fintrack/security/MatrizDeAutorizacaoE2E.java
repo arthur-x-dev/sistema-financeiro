@@ -88,6 +88,8 @@ class MatrizDeAutorizacaoE2E {
                 if (linha.caminho().equals("/api/v1/users/me/data-exports/{id}")) {
                     // M-0014: o id é de um pedido do próprio usuário do token
                     Response pedido = semContrato.requisicao().header("Authorization", "Bearer " + token)
+                            .contentType("application/json")
+                            .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)))
                             .post("/api/v1/users/me/data-exports");
                     assertThat(pedido.statusCode()).as(pedido.asString()).isEqualTo(202);
                     caminho = linha.caminho().replace("{id}", pedido.jsonPath().getString("id"));
@@ -123,8 +125,8 @@ class MatrizDeAutorizacaoE2E {
             return pedido.contentType("application/json").body(Cadastros.json(Map.of("currentPassword",
                     Cadastros.SENHA, "newPassword", "test-senha-nova-da-matriz-123")));
         }
-        if (rota.equals("DELETE /api/v1/users/me")) {
-            // M-0015: a exclusão pede a senha atual
+        if (rota.equals("DELETE /api/v1/users/me") || rota.equals("POST /api/v1/users/me/data-exports")) {
+            // M-0015 e M-0034: a exclusão e o pedido de exportação pedem a senha atual
             return pedido.contentType("application/json")
                     .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)));
         }

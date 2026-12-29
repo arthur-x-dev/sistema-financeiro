@@ -36,6 +36,11 @@ class ExportacaoConcorrenteIT {
     @Autowired
     DataSource banco;
 
+    private static Response pedir(ApiClient api, String access) {
+        return api.requisicao().header("Authorization", "Bearer " + access).contentType("application/json")
+                .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA))).post(ROTA);
+    }
+
     @Test
     void deve_criar_um_so_pedido_quando_dois_chegam_juntos(ApiClient api)
             throws SQLException, InterruptedException, java.util.concurrent.ExecutionException,
@@ -59,9 +64,9 @@ class ExportacaoConcorrenteIT {
                 trava.setAutoCommit(false);
                 s.execute("lock table data_exports in exclusive mode");
                 um = CompletableFuture.supplyAsync(
-                        () -> api.requisicao().header("Authorization", "Bearer " + access).post(ROTA), threads);
+                        () -> pedir(api, access), threads);
                 outro = CompletableFuture.supplyAsync(
-                        () -> api.requisicao().header("Authorization", "Bearer " + access).post(ROTA), threads);
+                        () -> pedir(api, access), threads);
                 Awaits.PADRAO.until(() -> jdbc.queryForObject("select count(*) from pg_stat_activity "
                         + "where datname = current_database() and wait_event_type = 'Lock'", Integer.class) >= 2);
                 trava.rollback();
