@@ -2,8 +2,9 @@
 id: M-0039
 titulo: Corrigir os defeitos conhecidos do confrontar.py e dos hooks
 origem: pedido do Arthur em 2026-12-29 (itens do TODO.md, causas M-0001 R, M-0026 R e M-0026 E)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 2eedfa6
+ultimo_commit: a416ad1
 arquivos:
   - .claude/hooks/confrontar.py
   - .claude/hooks/check_escopo_lib.py
@@ -83,7 +84,9 @@ mostra o risco.
 | D5 | Item 4 sem mudança no hook: documentar o clone no scratchpad | Exceção para `testes:` da ficha em execução. O hook não sabe quem escreve: o implementador passaria a poder alterar o teste para passar (regra 5 do checklist). É porta aberta, e não está no aval geral |
 | D6 | Item 6 cabe só como recado | Expandir `VAR=/literal; cd $VAR`. Passaria a liberar comandos hoje recusados, com risco de resolver errado (variável reatribuída). Não está no aval geral |
 
-Gate de 2026-12-29: seguem as recomendadas, sob o aval geral do Arthur da mesma data. Nenhuma afrouxa proteção.
+Gate de 2026-12-29: seguem as recomendadas, sob o aval geral do Arthur da mesma data. O hook de escopo não
+afrouxa. O desconto (D1), pedido no `TODO.md`, afrouxa o confrontar: arquivo de teste ou de produção que outra ficha aberta declara
+por caminho exato deixa de dar DIVERGE e vira uma linha `~` (texto corrigido depois do confronto).
 
 ## O que não fica coberto
 
@@ -123,4 +126,59 @@ Gate de 2026-12-29: seguem as recomendadas, sob o aval geral do Arthur da mesma 
 - [ ] `task confrontar -- M-0039` CONFORME.
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+_`qa-tester` novo, 2026-12-29, sobre `2eedfa6` mais o não commitado._
+
+**Mecânico.** `task confrontar -- M-0039`: CONFORME, 6 arquivos dentro do escopo.
+
+**Suíte.** `task hooks:test` rodado por este confronto: 124, 88 e 13 ok, 0 falhas. Com os hooks de `2eedfa6`, o
+`escopo.sh` dá 72 ok e 16 falhas (os vermelhos prometidos). `git diff 2eedfa6 -- .claude/hooks/tests` vazio. Nas 23
+fichas fechadas: 22 CONFORME e a M-0001 DIVERGE com 11 FORA; entre hooks velhos e novos, na mesma árvore, só muda a
+frase final da M-0001.
+
+**O diff** faz o **Como** de 1 a 6, e nada além. Os trechos removidos do `TODO.md` correspondem ao resolvido (glob em
+`artefatos:`, campo vazio, testes da ficha seguinte, licença de confronto, caso do hook de segredos). `confrontar.md` e
+o `README.md` descrevem o comportamento visto.
+
+**Ataques** (repositórios de mentira, hooks velhos × novos):
+
+- **Mais frouxo, de propósito (D1):** arquivo fora do escopo declarado por outra ficha aberta vai de DIVERGE para
+  CONFORME com `~`. Vale também para **produção** em `arquivos:` alheio e para exclusão do arquivo, não só para o teste
+  de «O que não fica coberto». Duas abertas com o mesmo caminho: aparece o primeiro dono. Glob e `dir/` não descontam.
+- **Mais frouxo, novo:** `artefatos:` amplo (`docs/**`) é satisfeito pela própria ficha. `docs/artifacts/*.yml` não.
+- **Hook de escopo e parser:** decisão igual. `status:` e `escopo_travado:` comentados dão o mesmo resultado; `lista`
+  só deixa de devolver itens vazios ou de comentário. Nas fichas existentes, 0 diferença entre os parsers.
+- **Janela:** referência inexistente, `--ate` no primeiro commit sem início e índice corrompido sem commit na janela
+  passaram de CONFORME a DIVERGE.
+- **Já existiam, iguais antes:** mover produção de fora para dentro de `arquivos:` dá CONFORME (no `TODO.md`); nome com
+  ` -> ` não commitado é lido pelo trecho final; nome com acento ou aspas commitado vira `✗` mesmo dentro do escopo
+  (falha fechado); `--ate`/`--desde` sem valor cai, calado, na janela da ficha; falha do `git status` segue engolida.
+
+**Mutantes** (um por cópia de `.claude/hooks` no scratchpad, pelo `Edit`, restaurados pelo `Edit` inverso; os 45
+sha256 voltaram aos de antes):
+
+| # | Mutação | Quem matou |
+|---|---|---|
+| 1 | `valor` devolve o `# …` | 5 casos (campo comentado) |
+| 2 | item só comentário entra na lista em bloco | «item de lista que é só comentário» |
+| 3 | item vazio entra na lista **em linha** | **sobreviveu** |
+| 4 | referência inválida engolida | `--ate` e `--desde` inexistentes |
+| 5 | sem a checagem de nada comparado | 3 casos de janela |
+| 6 | `.claude/**` fora da conta | «só .claude/** na janela» |
+| 7 | descontado conta como comparado | «só o que é de outra ficha» |
+| 8 | `artefatos:` literal | `*` e `**` tocados |
+| 9 | glob de artefato amplia o escopo | «artefato com glob não entra no escopo» |
+| 10 | glob alheio desconta | «glob de outra ficha aberta» |
+| 11 | ficha fechada ou sem status desconta | o caso do mesmo nome |
+| 12 | só `expectativa` é aberta | «confrontada e em-execucao descontam» |
+| 13 | `artefatos:` alheio desconta | «artefato de outra ficha não desconta» |
+| 14 | recado sem `caminho absoluto` | «cd $CLONE e sed relativo» |
+| 15 | desconto calado | 4 casos com `~` |
+
+**Riscos e pendências** (nenhum muda o veredito):
+
+- Mutante 3: falta caso de lista em linha com item vazio (`[a, ]`). Dívida de teste.
+- **Como** 7 em parte: o `TODO.md` não registra o vizinho que só casa por glob nem o artefato com glob amplo; ficam
+  escritos só aqui e em «O que não fica coberto».
+- Faltam os commits `fix(framework):` por causa; o `confrontar.py` leva mais de uma e pede separação por trecho.
+
+**Veredito: CONFORME.**
