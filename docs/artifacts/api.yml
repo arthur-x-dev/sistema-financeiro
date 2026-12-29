@@ -75,8 +75,9 @@ paths:
                     instance: /api/v1/users/me/password
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "429":
-          description: "Muitos erros na senha atual; só a troca de senha fica bloqueada,\
-            \ não o login."
+          description: "Muitos erros na senha atual; a contagem é uma só para a troca\
+            \ de senha, a exclusão da conta e o pedido de exportação, e o login nã\
+            o fica bloqueado."
           headers:
             Retry-After:
               style: simple
@@ -168,8 +169,9 @@ paths:
                     instance: /api/v1/users/me/data-exports
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "429":
-          description: "Muitos erros na senha atual; a contagem é a mesma da troca\
-            \ de senha, e o login não fica bloqueado."
+          description: "Muitos erros na senha atual; a contagem é uma só para a troca\
+            \ de senha, a exclusão da conta e o pedido de exportação, e o login nã\
+            o fica bloqueado."
           headers:
             Retry-After:
               style: simple
@@ -873,8 +875,9 @@ paths:
                     instance: /api/v1/users/me
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "429":
-          description: "Muitos erros na senha atual; a contagem é a mesma da troca\
-            \ de senha, e o login não fica bloqueado."
+          description: "Muitos erros na senha atual; a contagem é uma só para a troca\
+            \ de senha, a exclusão da conta e o pedido de exportação, e o login nã\
+            o fica bloqueado."
           headers:
             Retry-After:
               style: simple
