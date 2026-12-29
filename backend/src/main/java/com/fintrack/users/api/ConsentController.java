@@ -1,5 +1,6 @@
 package com.fintrack.users.api;
 
+import com.fintrack.shared.openapi.ExemploDeCaminho;
 import com.fintrack.shared.openapi.Problema;
 import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.users.application.port.in.ConsentPurpose;
@@ -109,6 +110,8 @@ public class ConsentController {
         @ApiResponse(responseCode = "409", description = "openapi.consentimento.revogar.409",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
+    // TERMS, o primeiro do enum, é obrigatório: revogá-lo dá 409, e não 404
+    @ExemploDeCaminho(status = "404", parametro = "purpose", valor = "BANK_SHARING")
     ResponseEntity<Void> revogar(Principal quem,
             @Parameter(description = "openapi.consentimento.purpose", schema = @Schema(type = "string",
                     allowableValues = {"TERMS", "DATA_PROCESSING", "BANK_SHARING"}), example = "BANK_SHARING")
