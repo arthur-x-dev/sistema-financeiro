@@ -34,6 +34,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
@@ -98,7 +99,7 @@ class DeleteOwnAccountServiceTest {
         ordem.verify(senhas).check(ANA, SENHA);
         ordem.verify(inicio).run();
         ordem.verify(links).invalidar(ANA, AGORA);
-        ordem.verify(conta).request(new RequestAccountDeletionCommand(ANA, IP));
+        ordem.verify(conta).request(new RequestAccountDeletionCommand(ANA, "test-carimbo", IP));
         ordem.verify(sessoes).encerrarSessoes(ANA, AGORA);
         ordem.verify(fim).run();
         ordem.verify(bloqueio).liberar(CHAVE);
@@ -148,6 +149,45 @@ class DeleteOwnAccountServiceTest {
         assertThatThrownBy(() -> servico.delete(comando())).isInstanceOf(ConflitoException.class);
 
         verifyNoInteractions(sessoes, fim);
+    }
+
+    @Test
+    void deve_liberar_a_contagem_quando_a_recusa_e_por_conflito() {
+        // prova: o 409 com a senha certa não gasta o orçamento de palpites · mata: liberar só depois do commit
+        tentativaPermitida(false);
+        senhaConfere();
+        org.mockito.Mockito.doThrow(new ConflitoException()).when(conta).request(any());
+
+        assertThatThrownBy(() -> servico.delete(comando())).isInstanceOf(ConflitoException.class);
+
+        verify(bloqueio).liberar(CHAVE);
+    }
+
+    @Test
+    void deve_contar_como_erro_quando_a_senha_mudou_depois_de_conferida() {
+        // prova: como na troca de senha, a senha que já não vale gasta a tentativa · mata: liberar em qualquer recusa;
+        // exceção engolida; escrita depois da recusa
+        tentativaPermitida(false);
+        senhaConfere();
+        org.mockito.Mockito.doThrow(new SenhaAtualIncorretaException()).when(conta).request(any());
+
+        assertThatThrownBy(() -> servico.delete(comando())).isInstanceOf(SenhaAtualIncorretaException.class);
+
+        verify(bloqueio, never()).liberar(any());
+        verifyNoInteractions(sessoes, fim, trilha);
+    }
+
+    @Test
+    void deve_manter_a_contagem_quando_outra_falha_vem_depois_da_senha_certa() {
+        // prova: só o conflito libera · mata: liberar em finally ou em qualquer RuntimeException
+        tentativaPermitida(false);
+        senhaConfere();
+        org.mockito.Mockito.doThrow(new DataAccessResourceFailureException("test-banco-fora")).when(conta)
+                .request(any());
+
+        assertThatThrownBy(() -> servico.delete(comando())).isInstanceOf(DataAccessResourceFailureException.class);
+
+        verify(bloqueio, never()).liberar(any());
     }
 
     @Test

@@ -16,6 +16,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,8 +35,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * M-0015, B9: a exclusão contra o login e a renovação em curso. Cada caso prende o primeiro pedido antes do commit, por um
- * gatilho de teste num banco próprio, e só então dispara o segundo.
+ * M-0015, B9: a exclusão contra o login, a renovação, a redefinição e a troca de senha em curso. Cada caso prende o
+ * primeiro pedido antes do commit, por um gatilho de teste num banco próprio, e só então dispara o segundo.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -152,6 +153,71 @@ class ExclusaoConcorrenteIT {
     private int vivas(String email) {
         return new JdbcTemplate(banco).queryForObject("select count(*) from refresh_tokens t join users u "
                 + "on u.id = t.user_id where u.email = ?::citext and t.revoked_at is null", Integer.class, email);
+    }
+
+    /** Uma exportação pendente, para a recusa provar que não apagou nada. */
+    private void comExportacao(String email) {
+        new JdbcTemplate(banco).update("insert into data_exports (id, user_id, status, requested_at) "
+                + "select ?, id, 'PENDING', now() from users where email = ?::citext", UUID.randomUUID(), email);
+    }
+
+    /** A exclusão recusada não deixa rastro: conta ativa, exportação guardada e nada dela na trilha. */
+    private void nadaDaExclusaoFicou(HttpResponse<String> exclusao, String email) {
+        assertThat(exclusao.statusCode()).as(exclusao.body()).isEqualTo(400);
+        assertThat(exclusao.body()).contains("urn:fintrack:problem:validation", "\"field\":\"currentPassword\"");
+        JdbcTemplate jdbc = new JdbcTemplate(banco);
+        assertThat(jdbc.queryForObject("select count(*) from users where email = ?::citext and status = 'ACTIVE' "
+                + "and deleted_at is null", Integer.class, email)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from data_exports d join users u on u.id = d.user_id "
+                + "where u.email = ?::citext", Integer.class, email)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from audit_log a join users u on u.id = a.entity_id "
+                + "where u.email = ?::citext and a.action like 'ACCOUNT%'", Integer.class, email)).isZero();
+    }
+
+    private int loginCom(String email, String senha) throws Exception {
+        return pedir("POST", "/api/v1/auth/login", Cadastros.json(Map.of("email", email, "password", senha)), null,
+                null).statusCode();
+    }
+
+    @Test
+    void deve_recusar_a_exclusao_com_a_senha_antiga_quando_a_redefinicao_estava_no_meio() throws Exception {
+        // prova: quem redefine a senha não perde a conta para quem tinha a antiga · mata: marcar sem reconferir a senha
+        Conta conta = conta();
+        comExportacao(conta.email());
+        String token = "test-link-" + UUID.randomUUID();
+        new JdbcTemplate(banco).update("insert into password_reset_tokens (id, user_id, token_hash, expires_at) "
+                + "select ?, id, sha256(convert_to(?, 'UTF8')), '2030-01-01T00:00:00Z' from users "
+                + "where email = ?::citext", UUID.randomUUID(), token, conta.email());
+        String nova = "test-senha-nova-da-redefinicao-1";
+
+        List<HttpResponse<String>> r = juntos(ANTES_DE_GRAVAR_USUARIO,
+                () -> pedir("POST", "/api/v1/auth/password/reset",
+                        Cadastros.json(Map.of("token", token, "password", nova)), null, null),
+                () -> excluir(conta));
+
+        assertThat(r.get(0).statusCode()).as(r.get(0).body()).isEqualTo(204);
+        nadaDaExclusaoFicou(r.get(1), conta.email());
+        assertThat(loginCom(conta.email(), nova)).isEqualTo(200);
+    }
+
+    @Test
+    void deve_recusar_a_exclusao_com_a_senha_antiga_quando_a_troca_estava_no_meio() throws Exception {
+        // prova: a troca em curso vale mais que a senha conferida antes dela · mata: marcar sem reconferir a senha;
+        // encerrar a sessão nova da troca
+        Conta conta = conta();
+        comExportacao(conta.email());
+        String nova = "test-senha-nova-da-troca-1234";
+
+        List<HttpResponse<String>> r = juntos(ANTES_DE_GRAVAR_USUARIO,
+                () -> pedir("PUT", "/api/v1/users/me/password",
+                        Cadastros.json(Map.of("currentPassword", Cadastros.SENHA, "newPassword", nova)),
+                        conta.access(), null),
+                () -> excluir(conta));
+
+        assertThat(r.get(0).statusCode()).as(r.get(0).body()).isEqualTo(200);
+        nadaDaExclusaoFicou(r.get(1), conta.email());
+        assertThat(vivas(conta.email())).as("a sessão aberta pela troca").isEqualTo(1);
+        assertThat(loginCom(conta.email(), nova)).isEqualTo(200);
     }
 
     @Test

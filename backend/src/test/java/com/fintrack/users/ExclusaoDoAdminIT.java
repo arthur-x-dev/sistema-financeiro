@@ -99,6 +99,25 @@ class ExclusaoDoAdminIT {
                 Integer.class, admin.id())).isEqualTo(1);
     }
 
+    @Test
+    void nao_deve_gastar_tentativas_quando_o_unico_admin_insiste_na_exclusao() {
+        // prova: 409 com a senha certa não vira 429 nem tranca a troca de senha · mata: conflito contado como erro
+        Conta admin = conta(true);
+        conta(false);
+
+        for (int i = 0; i < 7; i++) {
+            Response r = excluir(admin);
+            assertThat(r.statusCode()).as("pedido " + (i + 1) + ": " + r.asString()).isEqualTo(409);
+        }
+        Response troca = RestAssured.given().baseUri("http://localhost").port(porta).contentType("application/json")
+                .header("Authorization", "Bearer " + admin.access())
+                .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA, "newPassword",
+                        "test-senha-nova-do-admin-123")))
+                .put("/api/v1/users/me/password");
+
+        assertThat(troca.statusCode()).as(troca.asString()).isEqualTo(200);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deve_excluir_o_admin_quando_nao_sobra_ninguem_sem_administrador(boolean comOutroApagado) {
