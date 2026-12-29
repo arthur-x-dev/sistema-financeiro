@@ -19,9 +19,14 @@
 - [ ] **Reforço dos testes da M-0004** (causa `M-0004 E`), do `qa-tester`: os 2 mutantes sobreviventes e as promessas das linhas 117, 156, 160 e 174 da ficha.
 - [x] **M-0023** (cache do Maven Wrapper no CI): fechada CONFORME em 2026-12-20; id fora da ordem porque M-0005 a M-0022 estão reservadas pela Fase 1.
 - [x] **M-0024** (catálogo de códigos de erro, ADR-0004): fechada CONFORME no 2º confronto em 2026-12-20; causas I e E.
-- [ ] **`/error` fora do catálogo** (medição da M-0024, P3 do ADR-0004): erro do conector do Tomcat sai em HTML e o
-  firewall do Spring Security em JSON do `BasicErrorController`, sem `ProblemDetail` nem `X-Correlation-Id`. Ficha
-  própria antes da M-0017.
+- [x] **M-0032** (erro do `/error` e do conector do Tomcat no catálogo): fechada CONFORME no 2º confronto em 2026-12-29. Vale na porta
+  da aplicação; no `TRACE`, o `Allow` é a lista do servidor (exceção da C6 no ADR-0004). Causas do 1º, propostas e a confirmar pelo
+  Arthur: `I` (notas a mais no ADR-0004) e `E` (faltava o caso do `correlationId` igual ao do log).
+- [ ] **Porta de gestão (8081) fora do catálogo** (M-0032): o firewall responde JSON sem `ProblemDetail` e a consulta malformada, HTML do Tomcat.
+- [ ] **Cabeçalhos de segurança e log dos erros fora do dispatcher** (M-0032): essas respostas saem sem os cabeçalhos do Spring Security, e
+  a linha `ERROR` do Tomcat para exceção em filtro sai sem `correlationId`.
+- [ ] **`sendError` e a C4 do ADR-0004** (M-0032): um `sendError` 401, 403, 409, 413, 415 ou 429 sairia `request-rejected`, e um 503,
+  `internal`. Nenhum código nosso chama `sendError` hoje; decidir quando o primeiro chamar.
 - [x] **M-0005** (trilha de auditoria com papel restrito): fechada CONFORME no 2º confronto em 2026-12-20; causas
   `I` (stub no fim do script do papel) e `E` (o teste de reaplicação contaminava o Postgres singleton e escondia a V2;
   confirmada pelo Arthur).
@@ -122,6 +127,8 @@
 
 ## Dívidas conhecidas
 
+- **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
+  «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
 - **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que
   abre o arquivo passa. Quem pega depois é o `task confrontar`, e só fora de `testes:`.
 - **Log em DEBUG** (M-0016): a suíte roda em INFO e o perfil `dev` liga `com.fintrack` em DEBUG; um `LOG.debug` com dado do pedido não

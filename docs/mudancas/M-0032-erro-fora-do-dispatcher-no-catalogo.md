@@ -2,8 +2,9 @@
 id: M-0032
 titulo: Fazer o erro do /error e do conector do Tomcat seguir o catálogo
 origem: ADR-0004 (P3, «vira ficha própria antes da M-0017») e TODO.md, item «`/error` fora do catálogo»
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 6c579e5
+ultimo_commit: e1e3e0a
 arquivos:
   - backend/src/main/java/com/fintrack/shared/problem/**
   - backend/src/main/java/com/fintrack/shared/web/CorrelationIdFilter.java
@@ -101,10 +102,85 @@ A aplicação alcança os dois grupos.
 - **Nginx (ADR-0003):** ainda não existe; o que ele recusar antes da aplicação não passa por aqui.
 
 ## Pronto quando
-- [ ] `task test:filtro -- ErroForaDoDispatcherIT` passa: 48 casos (hoje 43 vermelhos e 5 guardas verdes)
+- [ ] `task test:filtro -- ErroForaDoDispatcherIT` passa: 52 casos (48 da expectativa, que em 6c579e5 eram 43 vermelhos e 5
+  guardas verdes; 4 da emenda do confronto, sobre o `correlationId` sem UUID do cliente)
 - [ ] `task test:filtro -- 'ConteudoGrandeIT,OpenApiSnapshotIT,OpenApiCompletudeIT,MatrizDeAutorizacao*'` verde
 - [ ] `task test`, `task test:it`, `task test:e2e` e `task lint` verdes; `docs/artifacts/api.yml` sem diff
 - [ ] `GET /api/v1/users/me;x=1` responde 400 `request-rejected`, e `GET /api/v1/%zz` também, sem HTML
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+Feito em 2026-12-29 por um `qa-tester` que não escreveu a expectativa nem o código, sobre a árvore sem commit em cima de
+6c579e5 (`expectativa_commit`).
+
+**Veredito: DIVERGE**, por um item de documentação; o comportamento do código confere com a ficha.
+
+| # | O que precisa mudar | Causa proposta | Evidência |
+|---|---|---|---|
+| 1 | O ADR-0004 ganhou, além da exceção da C6, duas notas «em execução»/«segue aberto» (seção das consequências e linha P3 da tabela). Tirá-las, ou o Arthur ampliar o comentário de `arquivos:`. Ficando, envelhecem no fechamento. | `I` | `arquivos:` diz «só a exceção da C6 para o `TRACE`»; dois hunks do diff do ADR estão fora disso |
+
+A nota da C6 em si diz o decidido em P1; a frase «Nenhum cliente nosso usa `TRACE`» é justificativa que a P1 não traz.
+
+**Já rodado** (implementador, nesta árvore): `task confrontar` CONFORME, 7 arquivos no escopo; `task cover` com 1149 e 488
+testes, 0 falhas, `ErroForaDoDispatcherIT` 48/48; `task lint` e `task api:check` verdes. Neste confronto: a suíte inteira
+não foi repetida; `git diff 6c579e5` não mostra teste alterado; `api.yml` sem diff; `artefatos:` e `regras:` vazios conferem.
+
+**Diff contra a ficha:** faz o «O quê» e o «Como». Nenhuma rota de produto lia formulário em `PUT`, `PATCH` ou `DELETE`
+(todo corpo é `consumes` JSON). O `/error` fica fora do contrato, e a matriz já o ignorava.
+
+**Mutantes** (clone, um por vez, só `ErroForaDoDispatcherIT`, `sha256sum` de volta ao de antes em todos). 10 aplicados,
+8 mortos.
+
+| # | Mutante | Resultado |
+|---|---|---|
+| M1 | 405 sai `request-rejected` | morto (1): o caso do `TRACE` |
+| M2 | `instance` sem cortar no `;` | morto (4): firewall e `Accept` |
+| M3 | a válvula usa o caminho cru como `instance` | morto (8): casos do conector |
+| M4 | pedido direto a `/error` assume 500 | morto (4) |
+| M5 | `idPara` aceita qualquer texto | morto (2): id que não é UUID |
+| M6 | `FormContentFilter` ligado | morto (3): formulário quebrado |
+| M7 | sem instalar a válvula | morto (21) |
+| M8 | 5xx sai `request-rejected` | morto (5) |
+| M9 | ignora o id já posto na resposta e recalcula do pedido | **sobreviveu** |
+| M10 | sem `setErrorReportValveClass` | **sobreviveu**; provável equivalente hoje |
+
+- **M9 é buraco da expectativa** (`E` proposta): a regra «o que já está no cabeçalho da resposta» não tem caso. Sem id do
+  cliente, ou com um que não é UUID, o mutante troca o id que o `CorrelationIdFilter` pôs no MDC, e o corpo deixa de casar
+  com o log. Nenhum caso compara os dois. O código está certo.
+- **M10:** inferido, não provado: o host não acrescenta a válvula padrão porque o Spring Boot já pôs uma dessa classe.
+
+**Medido neste confronto** (sondas descartáveis, antes em 6c579e5 e depois com o diff):
+
+- **Porta de gestão (8081), antes não medida: igual antes e depois.** O controlador e a válvula não valem lá. Continuam o
+  JSON `{timestamp,…}` (firewall, `TRACE`), o `GET /error` com 200 e `"status":999` e o HTML do Tomcat no `%zz`.
+  O Actuator não mudou. Fora do «O quê», que fala da porta da aplicação; candidato a item no `TODO.md`.
+- `HEAD`: sem corpo, com o `Content-Length` do `GET`. 408 por corpo lento: `request-rejected` em `problem+json`; por
+  cabeçalho lento o Tomcat só fecha, como antes. `Accept-Language` em inglês ou malformado: corpo normal.
+- Conexão reusada: depois de `TRACE` e de `/error` direto, o pedido seguinte recebe a resposta certa; o conector fecha a
+  conexão nos 400, e no 417 não há segunda resposta, como antes.
+- Falha dentro da válvula (`RuntimeException` e `Error`): mesmo status e corpo vazio, sem a página do Tomcat.
+- **Resposta já começada:** o corpo parcial ganha um `ProblemDetail` no fim, com `"status":200` e `request-rejected`.
+  Antes já se anexava o JSON do `BasicErrorController`: não é regressão. Com `getWriter` já usado, nada se anexa e saem
+  linhas `ERROR` a mais.
+- `instance`: caractere cru inválido cai no conector (`/`); o codificado sai codificado. `%3b` não é cortado (não é
+  parâmetro de caminho).
+- **Log:** a primeira recusa do conector sai em `INFO` pelo Tomcat com o alvo e a consulta; `token=` saiu mascarado, e o
+  `Authorization` não apareceu. É a linha do Tomcat, fora do escopo; consulta com outro nome de parâmetro não foi medida.
+- **Para o Arthur:** pelo «Como», um `sendError` 401, 403, 409, 413, 415 ou 429 sai `request-rejected`, e um 503,
+  `internal`; a C4 do ADR reserva esses dois códigos aos status **sem** linha na tabela. Nenhum código da aplicação chama
+  `sendError` hoje.
+
+### Segundo confronto (2026-12-29)
+
+**Veredito: CONFORME.**
+
+- **Item 1:** resolvido. O diff do ADR-0004 ficou só com a célula da C6 e a nota dela.
+- **M9:** caso novo, `deve_manter_o_correlation_id_do_filtro_quando_o_cliente_nao_manda_uuid` (4 variações: firewall e
+  filtro que estoura, sem id e com id que não é UUID), que compara o cabeçalho e o corpo com o id visto no MDC. Passa com
+  o código atual; com o M9 reaplicado num clone, 4 falhas, todas nele, e `sha256sum` de volta ao de antes. A emenda é do
+  mesmo `qa-tester` que confronta, e só acrescenta linhas ao teste.
+- **Rodadas:** `task test:filtro -- 'ErroForaDoDispatcherIT,ArchitectureRulesTest'` com 68 casos (52 e 16), 0 falhas;
+  `task lint` verde; `task confrontar -- M-0032` CONFORME, 7 arquivos no escopo. `task cover` não foi repetido depois da
+  emenda.
+- **Ficam:** M10 como inferência; a porta 8081 e a diferença entre o `sendError` e a C4 vão para o `TODO.md`, pelo loop
+  principal, e não são desvio desta ficha.
