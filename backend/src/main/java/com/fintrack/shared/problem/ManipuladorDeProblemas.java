@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
@@ -136,6 +137,13 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     @ExceptionHandler(CampoInvalidoException.class)
     ResponseEntity<Object> campoInvalido(CampoInvalidoException ex, HttpServletRequest req) {
         return validacao(req, List.of(new ErroDeCampo(ex.campo(), texto(ex.chave()))));
+    }
+
+    /** Consulta que o Tomcat não decodifica (%zz, %FF). Sem log: a mensagem da exceção leva o valor recebido. */
+    @ExceptionHandler(InvalidParameterException.class)
+    ResponseEntity<Object> parametroIlegivel(InvalidParameterException ex, HttpServletRequest req) {
+        HttpStatus status = HttpStatus.valueOf(ex.getErrorCode());
+        return resposta(status, codigoDe(ex, status), req);
     }
 
     @ExceptionHandler(Exception.class)

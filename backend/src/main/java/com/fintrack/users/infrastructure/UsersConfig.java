@@ -10,6 +10,7 @@ import com.fintrack.users.application.RegisterUserService;
 import com.fintrack.users.application.SignupMode;
 import com.fintrack.users.application.UpdateProfileService;
 import com.fintrack.users.application.VerifyCredentialsService;
+import com.fintrack.users.application.admin.ListUsersService;
 import com.fintrack.users.application.port.in.ChangePassword;
 import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
@@ -17,6 +18,7 @@ import com.fintrack.users.application.port.in.FindDataExport;
 import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.GrantConsent;
 import com.fintrack.users.application.port.in.ListConsents;
+import com.fintrack.users.application.port.in.ListUsers;
 import com.fintrack.users.application.port.in.OwnPassword;
 import com.fintrack.users.application.port.in.ProcessDataExports;
 import com.fintrack.users.application.port.in.PurgeDeletedAccounts;
@@ -31,6 +33,7 @@ import com.fintrack.users.application.port.out.ColetorDeDados;
 import com.fintrack.users.application.port.out.ConsentStore;
 import com.fintrack.users.application.port.out.DataExportStore;
 import com.fintrack.users.application.port.out.PasswordHasher;
+import com.fintrack.users.application.port.out.UserDirectory;
 import com.fintrack.users.application.port.out.UserStore;
 import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,6 +66,16 @@ class UsersConfig {
         @Bean
         UserStore userStore(JdbcTemplate jdbc) {
             return new UserStoreJdbc(jdbc);
+        }
+
+        @Bean
+        UserDirectory userDirectory(JdbcTemplate jdbc) {
+            return new UserDirectoryJdbc(jdbc);
+        }
+
+        @Bean
+        ListUsers listUsers(UserDirectory contas, TrilhaDeAuditoria trilha) {
+            return new ListUsersService(contas, trilha);
         }
 
         @Bean
@@ -172,6 +185,13 @@ class UsersConfig {
         @Bean
         RegisterUser registerUser() {
             return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        ListUsers listUsers() {
+            return consulta -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };
         }
