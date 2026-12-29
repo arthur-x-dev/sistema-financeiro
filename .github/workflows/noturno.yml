@@ -58,6 +58,7 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - uses: go-task/setup-task@v1
+      - run: task wrapper:aquecer
       - run: task mutation
 
   propriedades:
@@ -78,6 +79,7 @@ jobs:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - uses: go-task/setup-task@v1
+      - run: task wrapper:aquecer
       - run: task test:noturno
 
   scan:

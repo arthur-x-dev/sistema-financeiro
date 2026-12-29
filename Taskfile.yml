@@ -32,6 +32,11 @@ tasks:
     cmds:
       - '{{.MVN}} spring-boot:run -Dspring-boot.run.profiles=dev'
 
+  wrapper:aquecer:
+    desc: Baixa o Maven do wrapper, com nova tentativa se o download falhar (o CI roda antes de cada alvo)
+    cmds:
+      - sh .mvn/aquecer.sh
+
   build:
     desc: Compila e empacota o backend (sem testes; a verificação é task verify)
     cmds:

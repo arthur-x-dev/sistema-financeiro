@@ -270,6 +270,13 @@ expect block check-secrets.py "1a: YAML, {noop} no valor não é mapa em linha" 
   "$(write config/app.yaml "  ${KP}: {noop}${VALOR_FALSO}")"
 expect allow check-secrets.py "1a: YAML, mapa em linha sem espaço" \
   "$(write docs/artifacts/schema.yml "      ${KP}_hash: {tipo:text}")"
+# M-0039 (causa `E` da M-0026): a lista em linha SEM espaço só passa pelo ramo `\[.*\]` (com espaço, a regra da prosa a pula).
+# prova: lista em linha do YAML não é literal · mata: `SEM_ASPAS_ESTRUTURA` sem o ramo `\[.*\]`
+expect allow check-secrets.py "M-0039: YAML, lista em linha sem espaço" \
+  "$(write docs/artifacts/schema.yml "      ${KP}_campos: [hash,sal]")"
+# prova: só a lista inteira é estrutura · mata: ramo afrouxado para `\[.*` (qualquer valor que comece com `[`)
+expect block check-secrets.py "M-0039: YAML, valor que só começa com colchete" \
+  "$(write config/app.yaml "  ${KP}: [hash]-${VALOR_FALSO}")"
 expect block check-secrets.py "1a: YAML sem aspas seguido de comentário" \
   "$(write config/app.yaml "  ${KP}: ${SEM_PREFIXO}  # comentário")"
 expect allow check-secrets.py "1a: YAML com prefixo liberado seguido de comentário" \

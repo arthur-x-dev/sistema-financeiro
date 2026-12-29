@@ -1,3 +1,4 @@
 backend/target/
 backend/.jqwik-database
 .env
+docker-compose.override.yml
