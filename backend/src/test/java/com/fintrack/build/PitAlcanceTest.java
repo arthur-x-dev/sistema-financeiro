@@ -3,6 +3,7 @@ package com.fintrack.build;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.testsupport.Repo;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,11 +53,28 @@ class PitAlcanceTest {
     void deve_excluir_so_o_adaptador_que_a_unidade_nao_alcanca(String classe, boolean excluida) throws Exception {
         // prova: nos pacotes novos, JDBC e fiação (só os IT os provam) ficam fora da conta · mata: sem exclusão (a
         // mudança só num adaptador dá 0% e reprova o PR); exclusão larga demais, que afrouxa o gate do `auth`
-        String nome = "com.fintrack." + classe;
+        assertThat(excluida(doPit("excludedClasses"), "com.fintrack." + classe)).isEqualTo(excluida);
+    }
 
-        assertThat(doPit("excludedClasses").stream()
-                .anyMatch(glob -> nome.matches(glob.replace(".", "\\.").replace("*", ".*"))))
-                .isEqualTo(excluida);
+    @Test
+    void deve_excluir_so_jdbc_e_fiacao_quando_se_olha_o_codigo_inteiro() throws Exception {
+        // prova: nenhuma outra classe de hoje cai fora da conta, não só as da amostra · mata: exclusão a mais que a
+        // amostra não vê (ex.: `com.fintrack.users.*Exp*`, que levaria o expurgo e a exportação)
+        List<String> globs = doPit("excludedClasses");
+        Path fontes = Repo.backend().resolve("src/main/java");
+        try (var arquivos = Files.walk(fontes)) {
+            assertThat(arquivos.filter(f -> f.toString().endsWith(".java"))
+                    .map(f -> fontes.relativize(f).toString().replace(".java", "").replace(File.separatorChar, '.'))
+                    .filter(nome -> excluida(globs, nome)))
+                    .isNotEmpty()
+                    .allSatisfy(nome -> assertThat(nome).matches("com\\.fintrack\\.(users\\..*Jdbc"
+                            + "|users\\.infrastructure\\.UsersConfig"
+                            + "|shared\\.audit\\.(.*Jdbc|TrilhaDeAuditoriaConfig))"));
+        }
+    }
+
+    private static boolean excluida(List<String> globs, String nome) {
+        return globs.stream().anyMatch(glob -> nome.matches(glob.replace(".", "\\.").replace("*", ".*")));
     }
 
     private static List<String> doPit(String lista) throws Exception {

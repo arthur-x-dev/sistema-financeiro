@@ -17,9 +17,9 @@ class ChavesDoLimiteTest {
 
     @Test
     void deve_contar_na_mesma_cota_quando_o_email_usa_o_i_maiusculo_com_ponto() {
-        // prova: «İ» não dá um balde novo à mesma conta · mata: cota com String.toLowerCase (leva «İ» a dois
-        // caracteres)
-        assertThat(chaves.daCota(Cota.ESQUECI_POR_EMAIL, 3, "test-\u0130ris@exemplo.com"))
+        // prova: «İ» e «I» não dão um balde novo à mesma conta · mata: cota com String.toLowerCase, com Locale.ROOT
+        // (leva «İ» a dois caracteres) ou no locale turco da suíte (leva «I» a «ı»)
+        assertThat(chaves.daCota(Cota.ESQUECI_POR_EMAIL, 3, "test-\u0130RIS@exemplo.com"))
                 .isEqualTo(chaves.daCota(Cota.ESQUECI_POR_EMAIL, 3, "test-iris@exemplo.com"));
     }
 }
