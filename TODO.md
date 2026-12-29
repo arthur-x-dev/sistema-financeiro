@@ -108,8 +108,12 @@
   arquivo (nota no ADR-0004); o pedido recebe a resposta da rota, e não 500.
 - [ ] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
-- [ ] **`Accept` malformado deixa o erro sem corpo** (achado no confronto da M-0041, anterior a ela): com `;;;` ou `a`, o 400, o 404, o 405, o
-  406 e o 415 saem sem `ProblemDetail`, contra as regras C1 e C7 do ADR-0004. Ficha própria.
+- [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
+  `application/problem+json`, seja qual for o `Accept`.
+- [ ] **`Accept` que a rota não atende só é recusado depois de gravar** (M-0042, anterior a ela): com `application/xml` ou ilegível, o
+  `POST /register` cria a conta e responde 406, e o login responde 406 já com o cookie de sessão. Declarar `produces` nas rotas. Ficha própria.
+- [ ] **Falha no meio do JSON anexa o `ProblemDetail` ao corpo parcial** (M-0042, anterior a ela; visto só com MockMvc): o
+  `handleExceptionInternal` não confere se a resposta já começou. Entra na mesma ficha.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [x] **M-0040** (cache do Maven completo no CI): fechada CONFORME no 1º confronto em 2026-12-29. `task deps:baixar` baixa tudo o que os

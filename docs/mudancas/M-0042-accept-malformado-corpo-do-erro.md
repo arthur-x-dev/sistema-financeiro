@@ -2,9 +2,10 @@
 id: M-0042
 titulo: Escrever o corpo do erro mesmo quando o cabeçalho Accept é ilegível
 origem: TODO.md, item «`Accept` malformado deixa o erro sem corpo» (achado no confronto da M-0041)
-status: expectativa
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: c284add
+ultimo_commit: 86ea9ec
 arquivos:
   - backend/src/main/java/com/fintrack/shared/problem/ManipuladorDeProblemas.java
 fora_do_escopo:
@@ -121,3 +122,43 @@ Vermelhos em 2026-12-29, sem a implementação: 27 de 29 falham, todos em `Conte
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME** (2026-12-29), com um caso de teste acrescentado no confronto.
+
+**Diff:** só o `ManipuladorDeProblemas`, como em **Como**: o auxiliar `erro(status)` nos quatro pontos diretos e o
+`contentType` depois de `headers` no `handleExceptionInternal`. Nada além do pedido.
+
+**Suíte:** `task cover` (1196 de unidade, 581 de integração e ponta a ponta, sem falha; gate do JaCoCo atendido),
+`task lint` e `task api:check` (sem mudança no contrato) verdes.
+
+**Mutantes** (um por vez, `AcceptMalformadoWebTest`, código restaurado e conferido por sha256): 6 de 6 mortos.
+
+| Mutante | Casos que falharam |
+|---|---|
+| `limite` sem o tipo | 1 (429) |
+| `resposta` sem o tipo | 4 (`Content-Type`) |
+| `validacao(HttpServletRequest)` sem o tipo | 1 (400 de paginação) |
+| `validacao(WebRequest)` sem o tipo | 1 (400 de corpo) |
+| `handleExceptionInternal` sem o tipo | 16, entre eles o caso novo |
+| `handleExceptionInternal` sem os cabeçalhos da exceção | 2 (`Allow` no 405, `Accept` no 415) |
+
+**Antes e depois** (sondas descartadas: 18 valores de `Accept` em rotas com erro na fatia, 3 deles no servidor real,
+com `HEAD` e porta de gestão). `Allow`, `Accept`, `Accept-Patch` e `Retry-After` iguais; o 406 com `Accept` válido sem
+JSON, igual; `HEAD` sai com `Content-Type` e sem corpo. As únicas diferenças, além dos casos da ficha:
+
+- `application/problem+json;charset=ISO-8859-1`, que é um `Accept` legível, também deixava o erro sem corpo (na fatia,
+  o 429 lançava `ServletException`; na porta de gestão, o `POST /actuator/health` respondia 406 em vez de 405). Ficou
+  certo. É o único caso em que o status mudou, e para o que a rota já deveria responder.
+- `application/problem+json;v=2` deixa de ser ecoado no `Content-Type` do erro, que agora é sempre
+  `application/problem+json`. O `charset=UTF-8` das respostas escritas fora do tratador não mudou.
+
+**Buraco de teste fechado:** o valor com `charset=ISO-8859-1` entrou em
+`deve_responder_o_problem_detail_em_qualquer_forma_de_accept_invalido` (a fatia passa a ter 24 casos, verdes). Ele
+mata a correção que só tratasse o `Accept` que não se lê.
+
+**Pendente para o fechamento:** no `TODO.md`, o item ainda não está marcado e a D2 não está anotada (último item de
+**Pronto quando**).
+
+**Fora da ficha, anterior a ela (candidato a `TODO.md`):** o `handleExceptionInternal` sobrescrito não confere se a
+resposta já começou, como faz a classe do Spring; uma falha no meio de um JSON grande anexa o `ProblemDetail` ao corpo
+parcial de um 200. Visto só na fatia (MockMvc), igual antes e depois.
