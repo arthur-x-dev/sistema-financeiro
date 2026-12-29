@@ -103,11 +103,13 @@ class AcceptMalformadoWebTest {
                 .andExpect(header().string("Accept-Patch", "application/json"));
     }
 
-    // prova: toda forma de Accept que o Spring recusa, não só as duas do achado · mata: correção que reconhece
-    // literais («;;;», «a») num filtro em vez de deixar de ler o Accept no erro
+    // prova: toda forma de Accept que tirava o corpo, não só as duas do achado; a de ISO-8859-1 é legível e
+    // também tirava · mata: correção que reconhece literais («;;;», «a») ou só trata o Accept que não se lê, num
+    // filtro, em vez de deixar de negociar o tipo do erro
     @ParameterizedTest(name = "[{index}] {0}")
     @ValueSource(strings = {"a", "text/html;q=2", "application/json;q=abc", "*/json", "a/b;q=\"",
         "application/json;charset=nao-existe", ";;;, application/json",
+        "application/problem+json;charset=ISO-8859-1",
         "text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,"
                 + "text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,"
                 + "text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,text/x,"
