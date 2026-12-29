@@ -2,8 +2,9 @@
 id: M-0035
 titulo: Publicar no api.yml só exemplo de erro que a rota produz e marcar como required o que a resposta nunca omite
 origem: TODO.md (achados dos confrontos da M-0013 e da M-0016); ADR-0001 (seção 2); ADR-0004 (seção 4)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: e9b2b14
+ultimo_commit: 23d181a
 arquivos:
   - backend/src/main/java/com/fintrack/shared/openapi/**
   - backend/src/main/java/com/fintrack/shared/paging/Pagina.java
@@ -107,8 +108,9 @@ mão, e roda o `ContratoPublicadoTest` e o `ExemplosDeErroReaisE2E`: rota ou cam
   recurso que precise existir para chegar à validação) vai reprová-lo, e o teste se estende então.
 - `required` em esquema embutido (sem nome em `components`): hoje não há; a regra só percorre os nomeados.
 - Gate de mutação: `shared/openapi` e `shared/paging` não estão nos pacotes do `mutation:diff`; ele não vê esta mudança.
-- A regra de derivação não tem teste unitário próprio, para não fixar o mecanismo; quem a cobra são os dois testes, sobre o
-  documento gerado.
+- A regra de derivação não tem teste unitário próprio, para não fixar o mecanismo; quem a cobra são o
+  `ContratoPublicadoTest`, que fixa o campo esperado por rota, e o `ExemplosDeErroReaisE2E`, sobre o documento gerado.
+  O ramo do `@NotBlank` e o do parâmetro inteiro não têm rota que os exerça.
 
 ## Pronto quando
 - [ ] `task test:filtro -- ContratoPublicadoTest` passa (vermelho em `expectativa_commit`)
@@ -119,3 +121,33 @@ mão, e roda o `ContratoPublicadoTest` e o `ExemplosDeErroReaisE2E`: rota ou cam
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito (2026-12-29): CONFORME**, com um achado na expectativa (causa proposta `E`, a confirmar pelo Arthur).
+
+- **Diff contra a ficha:** o `api.yml` muda só nos exemplos da lista medida e nos três blocos de `required`; nenhuma
+  extensão `x-exemplo-*` chega ao documento; duas gerações seguidas são idênticas à versionada. Nenhum teste mudou desde
+  `e9b2b14`. Em execução nada muda: são anotações e customizers do documento. O `grep` de «Pronto quando» não acha nada.
+- **Mutantes (um por regra, 8):** morrem o `instance` sem preencher, a regra do `@Email`, a do parâmetro tipado, a
+  declaração do `reset`, a exceção `BANK_SHARING` (só no E2E) e o `required` do `correlationId`.
+- **Achado `E`: as regras 3 e 4 de «Como» sobrevivem** aos três testes rodados (`ContratoPublicadoTest`,
+  `ExemplosDeErroTest`, `ExemplosDeErroReaisE2E`). Sem a do cabeçalho obrigatório, o `PATCH` publica `body` («corpo
+  malformado») em vez de `If-Match`; sem a do `@NotNull`/`@NotBlank`, a troca de senha, o consentimento e a exclusão de
+  conta caem no mesmo `body`. O exemplo continua sendo uma resposta que a rota dá, então os testes aceitam. O que esta
+  ficha diz («quem a cobra são os dois testes») não vale para essas duas regras; fixar os quatro pares no
+  `deve_manter_os_exemplos_que_ja_estavam_certos` fecharia.
+- **Rota futura (lido no código, não executado):** nome de JSON diferente do Java e rota sem corpo nem parâmetro são
+  acusados pelo teste de contrato; mensagem de restrição em texto literal (e não `{chave}`) sai cortada e só o E2E acusa;
+  corpo só com restrição aninhada ou de outro tipo (`@NotEmpty`) cai em `body` sem aviso, exemplo verdadeiro e pobre.
+  Nenhuma rota atual usa o ramo do `@NotBlank` nem o do parâmetro inteiro, ambos pedidos por «Como».
+- **`required`:** nenhum `ProblemDetail` sem `correlationId` foi visto. Fora da cadeia da aplicação (`//`, `;`, `TRACE`,
+  método desconhecido, `/error`, caminho recusado pelo Tomcat) a resposta nem é `ProblemDetail` (JSON padrão do Spring ou
+  HTML). É anterior a esta ficha e fica fora dela, mas contraria o contrato de erro.
+
+**Emenda (2026-12-29):** o `ContratoPublicadoTest` ganhou o caso
+`deve_mostrar_o_cabecalho_ou_o_campo_que_nao_pode_faltar_quando_a_entrada_o_tem`, com os quatro pares (`If-Match` no
+`PATCH`; o campo do `@NotNull` na troca de senha, no consentimento e na exclusão de conta); passa de 5 para 6 casos. Os
+dois mutantes que sobreviviam, sem a regra do cabeçalho obrigatório e sem a do `@NotNull`/`@NotBlank`, agora morrem só
+nesse caso, com o código restaurado conferido por sha256. Com o `ArchitectureRulesTest`, 39 de 39 verdes; `task lint`
+verde. O que o achado acima diz sobre a sobrevivência descreve o estado anterior à emenda.
+
+**Veredito final: CONFORME**, e o achado `E` está fechado pela emenda (a causa segue por confirmar).
