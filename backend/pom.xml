@@ -427,7 +427,7 @@
         </executions>
       </plugin>
 
-      <!-- Mutação (`task mutation`): só unidade; a Fase 0 só tem código mutável em shared.logging. -->
+      <!-- Mutação (`task mutation`): só unidade; alcance na seção 5 do ADR-0002. -->
       <plugin>
         <groupId>org.pitest</groupId>
         <artifactId>pitest-maven</artifactId>
@@ -447,7 +447,17 @@
             <param>com.fintrack.budgets.domain.*</param>
             <param>com.fintrack.integrations.domain.*</param>
             <param>com.fintrack.shared.logging.*</param>
+            <param>com.fintrack.shared.paging.*</param>
+            <param>com.fintrack.shared.problem.*</param>
+            <param>com.fintrack.shared.audit.*</param>
+            <param>com.fintrack.users.*</param>
           </targetClasses>
+          <excludedClasses>
+            <param>com.fintrack.users.*Jdbc*</param>
+            <param>com.fintrack.users.infrastructure.UsersConfig*</param>
+            <param>com.fintrack.shared.audit.*Jdbc*</param>
+            <param>com.fintrack.shared.audit.*Config*</param>
+          </excludedClasses>
           <targetTests>
             <param>com.fintrack.*Test</param>
           </targetTests>
