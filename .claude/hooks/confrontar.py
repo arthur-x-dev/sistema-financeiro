@@ -137,7 +137,7 @@ def main() -> int:
                       if not (a.startswith("docs/mudancas/") or a == "TODO.md" or a in descontados)]
         dentro = sorted(a for a in tocados if any(r.match(a) for r in regexes))
         testes_faltando = [t for t in testes if not os.path.exists(os.path.join(root, t))]
-        artefatos_parados = [a for a in artefatos if a not in tocados]
+        artefatos_parados = [a for a in artefatos if not any(map(glob_para_regex(a).match, tocados))]
         print(f"  dentro do escopo: {len(dentro)} arquivo(s)")
         for a in dentro: print(f"    ✓ {a}")
         if fora:

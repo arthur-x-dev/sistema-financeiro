@@ -29,7 +29,8 @@ mais o não commitado; `--desde <sha>`/`inicio_commit:` abre a janela depois e `
 fecha antes, quando os commits de outra ficha caem no meio. Referência que o git não resolve, ou janela sem nenhum
 arquivo além da ficha e do `TODO.md`, é DIVERGE: nada foi comparado. O arquivo fora do escopo que outra ficha aberta
 (`expectativa`, `em-execucao` ou `confrontada`) declara por caminho exato em `testes:` ou `arquivos:` é descontado do
-FORA e aparece como `~ <arquivo> (M-NNNN)`; glob alheio não desconta. A metade semântica é do `qa-tester`, nunca de
+FORA e aparece como `~ <arquivo> (M-NNNN)`; glob alheio não desconta. `artefatos:` aceita glob, que só decide se o
+artefato está parado e não amplia o escopo. A metade semântica é do `qa-tester`, nunca de
 quem implementou: o diff faz o **O quê**, só ele, e os testes de `testes:` viraram verdes **sem terem
 sido alterados para passar**. Teste ajustado ao diff é exatamente o que o confronto existe para
 impedir, e o relatório mecânico não o pega (os arquivos de `testes:` ficam fora da checagem de escopo):
