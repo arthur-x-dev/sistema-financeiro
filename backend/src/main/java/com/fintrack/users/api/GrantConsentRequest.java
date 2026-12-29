@@ -1,5 +1,6 @@
 package com.fintrack.users.api;
 
+import com.fintrack.shared.web.TextoEstrito;
 import com.fintrack.users.application.port.in.ConsentPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;

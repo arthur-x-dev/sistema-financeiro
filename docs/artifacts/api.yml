@@ -1462,7 +1462,8 @@ components:
           minLength: 12
         displayName:
           type: string
-          description: Nome de exibição.
+          description: "Nome de exibição, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
           example: Ana
           maxLength: 100
           minLength: 1
