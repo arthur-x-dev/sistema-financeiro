@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -27,6 +28,9 @@ class MatrizDeAutorizacaoE2E {
 
     @Autowired
     ApplicationContext contexto;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     void deve_ter_exatamente_as_rotas_da_matriz_quando_le_o_handler_mapping() {
@@ -70,11 +74,12 @@ class MatrizDeAutorizacaoE2E {
     }
 
     @Test
-    void deve_exigir_token_e_aceitar_o_de_usuario_em_toda_rota_nao_publica_da_matriz(ApiClient api) {
+    void deve_exigir_token_e_o_papel_certo_em_toda_rota_nao_publica_da_matriz(ApiClient api) {
         // prova: item (b) da 4.2 linha a linha · mata: rota USER no permitAll; rota USER que recusa o token de USER
         ApiClient semContrato = ApiClient.semContrato(api.porta());
         List<Linha> protegidas = MatrizDeAutorizacao.LINHAS.stream().filter(l -> l.nivel() != Nivel.PUBLICO).toList();
         assertThat(protegidas).as("sem rota protegida o laço passaria vazio").isNotEmpty();
+        assertThat(protegidas).as("item (c): sem rota ADMIN o 403 não é provado").anyMatch(l -> l.nivel() == Nivel.ADMIN);
 
         for (Linha linha : protegidas) {
             // os parâmetros de caminho: a finalidade do consentimento (M-0013) e o id da exportação (M-0014)
@@ -95,6 +100,23 @@ class MatrizDeAutorizacaoE2E {
                 Response com = fixture(semContrato, linha, token).request(linha.metodo(), caminho);
                 assertThat(com.statusCode()).as("%s %s com token de USER: %s", linha.metodo(), linha.caminho(),
                         com.asString()).isIn(200, 201, 202, 204);
+            }
+            if (linha.nivel() == Nivel.ADMIN) {
+                // M-0016, item (c): o mesmo token é 403 como USER e passa depois que o banco diz ADMIN
+                String token = tokenDeUsuarioNovo(semContrato);
+                RequestSpecification comoUsuario = semContrato.requisicao().header("Authorization", "Bearer " + token);
+                ProblemaHttp.exige(comoUsuario.request(linha.metodo(), caminho), 403, "forbidden", caminho);
+                String id = semContrato.requisicao().header("Authorization", "Bearer " + token)
+                        .get("/api/v1/users/me").jsonPath().getString("id");
+                jdbc.update("update users set roles = array['USER','ADMIN']::text[] where id = cast(? as uuid)", id);
+                try {
+                    Response com = semContrato.requisicao().header("Authorization", "Bearer " + token)
+                            .request(linha.metodo(), caminho);
+                    assertThat(com.statusCode()).as("%s %s com token de ADMIN: %s", linha.metodo(), linha.caminho(),
+                            com.asString()).isIn(200, 201, 202, 204);
+                } finally {
+                    jdbc.update("update users set roles = array['USER']::text[] where id = cast(? as uuid)", id);
+                }
             }
         }
     }

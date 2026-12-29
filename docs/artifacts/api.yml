@@ -1041,6 +1041,134 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/admin/users:
+    get:
+      tags:
+      - admin-users-controller
+      summary: Lista todas as contas
+      description: "Só para administradores. Inclui as contas que aguardam exclusã\
+        o. Cada consulta atendida fica na trilha de auditoria, sem o texto buscado."
+      operationId: listarUsuarios
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "createdAt, email ou displayName, com asc ou desc; o padrão é\
+          \ createdAt,asc."
+        required: false
+        schema:
+          type: string
+        example: "createdAt,asc"
+      - name: q
+        in: query
+        description: "Trecho do e-mail ou do nome, sem diferenciar maiúsculas; até\
+          \ 254 caracteres. Em branco não filtra."
+        required: false
+        schema:
+          type: string
+        example: ana
+      - name: status
+        in: query
+        description: Só as contas nesta situação.
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - LOCKED
+          - PENDING_DELETION
+        example: ACTIVE
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaAdminUserResponse"
+              examples:
+                usuarios:
+                  description: usuarios
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      email: ana@exemplo.com
+                      displayName: Ana
+                      roles:
+                      - USER
+                      status: ACTIVE
+                      createdAt: 2026-01-15T12:00:00Z
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/admin/users
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/admin/users
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "403":
+          description: Quem pede não é administrador.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                forbidden:
+                  value:
+                    type: urn:fintrack:problem:forbidden
+                    title: Acesso negado
+                    status: 403
+                    detail: Você não tem permissão para acessar este recurso.
+                    instance: /api/v1/admin/users
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/consents/{purpose}:
     delete:
       tags:
@@ -1493,6 +1621,67 @@ components:
       required:
       - consents
       - currentPolicyVersion
+    AdminUserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: E-mail do cadastro.
+          example: ana@exemplo.com
+        displayName:
+          type: string
+          description: Nome de exibição.
+          example: Ana
+        roles:
+          type: array
+          description: "Papéis de agora: USER e, se for o caso, ADMIN."
+          items:
+            type: string
+        status:
+          type: string
+          description: "ACTIVE, LOCKED ou PENDING_DELETION (aguarda exclusão)."
+          enum:
+          - ACTIVE
+          - LOCKED
+          - PENDING_DELETION
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a conta foi criada.
+      required:
+      - createdAt
+      - displayName
+      - email
+      - id
+      - roles
+      - status
+    Metadados:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PaginaAdminUserResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUserResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
     DeleteAccountRequest:
       type: object
       properties:
