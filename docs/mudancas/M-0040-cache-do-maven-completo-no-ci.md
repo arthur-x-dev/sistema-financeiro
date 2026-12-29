@@ -3,7 +3,7 @@ id: M-0040
 titulo: Completa o cache do Maven no CI, repete o download que falha e desiste da transferência travada
 origem: pedido do Arthur em 2026-12-29 (job `test-it` do PR #26, execução 52556708905)
 status: expectativa
-expectativa_commit:
+expectativa_commit: a06b467
 arquivos:
   - .mvn/baixar.sh
   - .mvn/maven.config
@@ -77,10 +77,16 @@ inteira cobre isso, e também conexão, DNS, TLS, corpo truncado e o 404 passage
 
 1. `.mvn/baixar.sh` (POSIX `sh`, mesmo laço do `aquecer.sh`: até 5 vezes, `sleep 10` só entre tentativas, sai diferente de zero
    e não segue se a quinta falhar), na raiz, **todo** comando com `./mvnw -B -f backend/pom.xml`:
-   - `dependency:go-offline` (plugins e dependências declaradas, inclusive as dos plugins de lint e mutação);
+   - `dependency:go-offline` (plugins e dependências declaradas);
+   - `compile spotbugs:spotbugs` (o `findsecbugs-plugin` só é resolvido quando o SpotBugs analisa; sem o `check`, para um
+     achado do lint não virar cinco repetições);
    - `verify -Dtest=<C> -Dit.test=<C> -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false
      -Djacoco.haltOnFailure=false`, com `<C>` uma classe `*Test` rápida e sem contêiner: é o que resolve os provedores, o
      `jar`, o `repackage` e o relatório do JaCoCo.
+
+   **A prova sem rede, na implementação, achou dois pontos:** o `task lint` falhava sem o
+   `com.h3xstream.findsecbugs:findsecbugs-plugin:1.14.0` (daí o segundo comando), e a suíte inteira reprovou o
+   `Thread.sleep` do `MavenTransferenciaTravadaIT` (R10), trocado por uma resposta agendada.
 2. `Taskfile.yml`: alvo `deps:baixar` com `sh .mvn/baixar.sh`; nenhum outro alvo passa a depender dele.
 3. `ci.yml` e `noturno.yml`, nos 9 jobs com Java: `id:` no `setup-java`; `cache-dependency-path` com `backend/pom.xml` e
    `.mvn/baixar.sh` (chave nova: a atual daria acerto exato no cache incompleto); depois do `wrapper:aquecer`,
@@ -115,7 +121,7 @@ inteira cobre isso, e também conexão, DNS, TLS, corpo truncado e o 404 passage
 - **`docker build`** (`image`, `scan`, `smoke` e o `scan` noturno): sem cache no CI, baixa **tudo** a cada execução. É a maior
   exposição que sobra; ali valem só o `maven.config` (nova tentativa e, agora, o limite de 30 s), sem repetir o build.
 - **Completude do conjunto:** nenhum teste da suíte prova, porque exige rede. Vale o item do «Pronto quando». O que só o PIT
-  resolva ao executar (`task mutation`) não foi conferido.
+  resolva ao executar aparece só na prova sem rede (o `task mutation` rodou nela).
 - Erro de compilação com cache ausente é repetido 5 vezes antes de falhar (o script não distingue), com mensagem de download.
 - Descarte do cache pelo GitHub (limite de 10 GB; hoje 3,6 GB, 20 entradas): o passo volta a rodar, por desenho.
 - Objetivo novo chamado só pela linha de comando (no `Taskfile.yml`, sem mudar `pom.xml` nem o script) não troca a chave: o
@@ -135,6 +141,7 @@ O `maven.config` passa a limitar também os quatro casos do `MavenNovaTentativaI
 | Caso | prova · mata | Antes |
 |---|---|---|
 | `BaixarDependenciasTest` sucesso | `-f` em tudo, `go-offline`, sem repetição · repetir no sucesso, faltar o go-offline | vermelho |
+| idem, SpotBugs | `compile spotbugs:spotbugs`, nenhum `:check` · só o go-offline, analisar sem compilar, `spotbugs:check` | vermelho sem a linha (emenda) |
 | idem, provedores | `verify` com `-Dtest`/`-Dit.test` de classe `*Test` existente · skipTests, seleção vazia, `*IT` | vermelho |
 | idem, falha 2 vezes (1º comando) e (`verify`) | repete igual, pausa 10 · sem laço, laço só no primeiro | vermelho |
 | idem, falha sempre | 5 chamadas, 4 pausas, erro, não segue · falha engolida | vermelho |

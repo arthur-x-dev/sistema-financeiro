@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -80,13 +81,23 @@ class MavenTransferenciaTravadaIT {
                 return;
             }
             String linha = new String(pedido, 0, lidos, StandardCharsets.US_ASCII).lines().findFirst().orElse("");
-            byte[] corpo = null;
             if (linha.contains(".pom.sha1")) {
-                corpo = sha1(POM_PAI).getBytes(StandardCharsets.US_ASCII);
+                responder(conexao, sha1(POM_PAI).getBytes(StandardCharsets.US_ASCII));
             } else if (linha.contains(".pom ")) {
-                Thread.sleep(atraso);
-                corpo = POM_PAI;
+                // agenda a resposta em vez de dormir (R10); a conexão fica aberta e calada até lá
+                CompletableFuture.delayedExecutor(atraso, TimeUnit.MILLISECONDS)
+                        .execute(() -> responder(conexao, POM_PAI));
+            } else {
+                responder(conexao, null);
             }
+        } catch (IOException ignorada) {
+            // o Maven desistiu ou o teste fechou a conexão
+        }
+    }
+
+    /** Sem corpo, responde 404. */
+    private static void responder(Socket conexao, byte[] corpo) {
+        try {
             String cabecalho = "HTTP/1.1 " + (corpo == null ? "404 X" : "200 OK") + "\r\nContent-Length: "
                     + (corpo == null ? 0 : corpo.length) + "\r\nConnection: close\r\n\r\n";
             conexao.getOutputStream().write(cabecalho.getBytes(StandardCharsets.US_ASCII));
@@ -96,8 +107,6 @@ class MavenTransferenciaTravadaIT {
             conexao.close();
         } catch (IOException ignorada) {
             // o Maven desistiu ou o teste fechou a conexão
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 

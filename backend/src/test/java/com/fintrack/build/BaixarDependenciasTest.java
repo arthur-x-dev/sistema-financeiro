@@ -106,6 +106,17 @@ class BaixarDependenciasTest {
     }
 
     @Test
+    void deve_rodar_a_analise_do_spotbugs_quando_baixa_o_que_o_lint_usa(@TempDir Path tmp) throws Exception {
+        // prova: um comando compila e roda `spotbugs:spotbugs`; o findsecbugs-plugin só é resolvido ao analisar, o
+        //        go-offline não o vê (achado na prova sem rede). Sem objetivo `:check`: achado do lint não é falha de download
+        // mata: confiar só no go-offline; analisar sem compilar (nada a analisar); `spotbugs:check`, que repetiria 5 vezes
+        Resultado r = baixar(tmp, "*", 0);
+
+        assertThat(r.chamadas()).anySatisfy(c -> assertThat(argumentos(c)).containsSubsequence("compile", "spotbugs:spotbugs"));
+        assertThat(r.chamadas()).allSatisfy(c -> assertThat(argumentos(c)).noneMatch(a -> a.endsWith(":check")));
+    }
+
+    @Test
     void deve_repetir_o_comando_apos_dez_segundos_quando_o_primeiro_download_falha(@TempDir Path tmp) throws Exception {
         // prova: a primeira chamada falha duas vezes, é repetida igual e o script segue até o fim
         // mata: sem laço; sem pausa
