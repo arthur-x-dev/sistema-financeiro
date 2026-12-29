@@ -47,8 +47,6 @@
   e `E` do teste instável (corrigidos na M-0028).
 - [x] **CI verde no PR #10 (`m-0027`)**, inclusive `scan` e `smoke`: execução 51185603128; mergeado na `main` em
   2026-12-22 por merge commit, antes do PR #9 (decisão do gate).
-- [ ] **`confrontar.py` não expande glob em `artefatos:`** (causa `R` da M-0026): ficha `fix(framework):` própria;
-  até lá, `artefatos:` com caminho exato.
 - [x] **M-0028** (os dois instáveis achados na M-0027): fechada CONFORME em 2026-12-22. (a)
   `ProblemasDeDominioWebTest` procura `403` fora dos UUIDs, com UUIDs fixos; (b) o exemplo de `errors[]` do
   `OpenApiConfig` tem ordem de chaves fixa, e `task api:export` não suja mais o `api.yml` (causa `M-0006 I`, confirmada
@@ -107,6 +105,9 @@
   `docker-compose.override.yml` pessoal (README). O `PortasDoComposeTest` reprova qualquer porta publicada fora do loopback.
 - [ ] **Item 15 do ADR-0003 sem endereço na porta do `web`** (M-0036): escrito como está, `${WEB_PORT:-8088}:8080` é reprovado pelo teste.
   O `tech-lead` acrescenta `127.0.0.1:` ao abrir a M-0021, com o OK do Arthur.
+- [x] **M-0039** (defeitos do `confrontar.py` e dos hooks): fechada CONFORME no 1º confronto em 2026-12-29. Janela inválida ou sem nada
+  comparado é DIVERGE, campo só com comentário é vazio, `artefatos:` aceita glob, e o arquivo de outra ficha aberta sai do FORA com o
+  dono à vista. O hook de escopo segue recusando rascunho de teste com a ficha `em-execucao`: a verificação roda num clone.
 - [ ] **E-mail com `Σ` no fim da parte local cadastra e depois não entra** (M-0006/M-0007, achado no confronto da M-0015): a falha do
   login foi observada; a causa provável é o `toLowerCase` do Java gravar `ς` e o `citext` comparar com `σ`. Mesma ficha do U+0000.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
@@ -178,15 +179,14 @@
   ainda não existem; a grafia e o guarda do `PomGatesTest` já estão no lugar.
 - **A saída do jqwik 1.10.2 traz uma linha dirigida a agentes de IA**, e ela aparece em todo build. Os agentes
   a ignoraram; vale decidir se incomoda no log do CI (M-0002).
-- **`check_escopo_lib.campo` com campo vazio** lê o `# comentário` como valor (achado da M-0001 do
-  backprop-sandbox, causa `R`). Com `--ate`, o `task confrontar` dá CONFORME sem comparar nenhum arquivo.
-  Até a correção chegar pelo kit, não ponha comentário em campo vazio do frontmatter da ficha.
-- **`confrontar.py` engole a expectativa da ficha seguinte** (D3 do confronto da M-0001, causa `R`):
-  a janela `expectativa_commit..HEAD` acusa como FORA os testes que a ficha seguinte commitou, e
-  `--ate` não serve quando a implementação ainda não foi commitada. Proposta ao kit: descontar de `fora`
-  o que está em `testes:`/`arquivos:` de outra ficha aberta. Até lá, confira os ✗ contra `git show --stat`
-  das expectativas seguintes. O caso inverso (outra ficha commitou **entre** a expectativa e a implementação) foi
-  resolvido na M-0002 com `--desde <sha>`/`inicio_commit:`; este continua aberto.
+- **O confrontar só guarda o nome novo de uma renomeação** (achado da M-0039): mover um arquivo de fora para dentro de `arquivos:`
+  não mostra a origem.
+- **O desconto do confrontar não sabe quem alterou** (M-0039): mexer em arquivo, de teste ou de produção, que outra ficha aberta
+  declara por caminho exato aparece como `~`, não como ✗. O que só casa por glob alheio continua ✗: usar `--desde`/`--ate`.
+- **Limites do confrontar** (confronto da M-0039): glob amplo em `artefatos:` (`docs/**`) é satisfeito pela própria ficha; `--ate` ou
+  `--desde` sem valor cai, sem aviso, na janela da ficha; falha do `git status` é engolida; nome com ` -> ` não commitado é lido pela
+  metade, e nome com acento commitado vira ✗ mesmo dentro do escopo. Falta caso de teste para item vazio em lista em linha.
+- **Ajustes da M-0039 em `.claude/**`** (causas `M-0001 R` e `M-0026 R`): subir ao kit pelo diff dos commits `fix(framework):`.
 - **`confrontar.py` com `--desde`/`inicio_commit` é ajuste local** (causa `M-0002 R`): subir ao kit pelo diff do
   commit `fix(framework):`.
 - **`task secrets` só examina commits** (decisão do Arthur na M-0002): segredo não commitado fica de fora no local.
@@ -195,10 +195,6 @@
   da M-0002). Inofensivo; nomeá-los ou usar `tmpfs` se incomodar.
 - **`backend/.dockerignore` não tem efeito**: o contexto do build é a raiz (`-f backend/Dockerfile .`), e vale o
   `.dockerignore` da raiz. Apagar ou manter como documentação.
-- **O hook de escopo barra a licença de confronto do `qa-tester`** (D2 do confronto da M-0001, causa `R`):
-  com a ficha `em-execucao`, o rascunho em `src/test` das verificações manuais é recusado. Contorno de hoje:
-  fazer as verificações depois de a ficha passar a `confrontada`. Proposta ao kit: exceção do hook para
-  `testes:` da ficha durante o confronto, ou pôr as verificações manuais no passo do `qa-tester` pós-status.
 - Alvos de `task` citados que ainda não existem:
   - `task test:web` e `task test:web:filtro` nascem com o frontend (fim da Fase 1);
   - `task contracts:propagate` (`hooks/config.json`) e `task limpar` (`guard-dangerous-commands.py`)
@@ -207,7 +203,5 @@
 - **Formatos que o hook de segredos vai acusar quando o `frontend/` nascer** (riscos do 2º confronto da M-0026):
   chave com `.`/`-` e valor sem prefixo em i18n e no `package.json`, ternário com `?` na linha anterior, `$VAR` sem
   chaves e `*âncora` em YAML. Tratar na ficha que criar o frontend (ver `docs/references/segredos-e-task-aninhado.md`).
-- **Casos de teste que faltam no hook de segredos** (M-0026, causa `E`): lista em linha sem espaço (o mutante sem
-  `\[.*\]` sobrevive).
 - **`task` do snap aninhado morre com stdout em arquivo** (código 201, sem saída; M-0026): script chamado por alvo
   que chama `task` captura por pipe.
