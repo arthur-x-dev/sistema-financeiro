@@ -49,16 +49,22 @@ jobs:
         with:
           ref: main
       - uses: actions/setup-java@v4
+        id: java
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
+          cache-dependency-path: |
+            backend/pom.xml
+            .mvn/baixar.sh
       - uses: actions/cache@v4
         with:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - uses: go-task/setup-task@v1
       - run: task wrapper:aquecer
+      - run: task deps:baixar
+        if: steps.java.outputs.cache-hit != 'true'
       - run: task mutation
 
   propriedades:
@@ -70,16 +76,22 @@ jobs:
         with:
           ref: main
       - uses: actions/setup-java@v4
+        id: java
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
+          cache-dependency-path: |
+            backend/pom.xml
+            .mvn/baixar.sh
       - uses: actions/cache@v4
         with:
           path: ~/.m2/wrapper
           key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - uses: go-task/setup-task@v1
       - run: task wrapper:aquecer
+      - run: task deps:baixar
+        if: steps.java.outputs.cache-hit != 'true'
       - run: task test:noturno
 
   scan:
