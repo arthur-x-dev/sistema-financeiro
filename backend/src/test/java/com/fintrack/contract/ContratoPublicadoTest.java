@@ -1,0 +1,249 @@
+package com.fintrack.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.testsupport.Mensagens;
+import com.fintrack.testsupport.Repo;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+/**
+ * M-0035: regras que valem para TODA operação do {@code docs/artifacts/api.yml}, presente e futura. Lê o arquivo
+ * versionado (o {@code OpenApiSnapshotIT} garante que ele é o que a aplicação gera), sem subir contexto. Que o exemplo
+ * é o que a rota devolve de verdade, quem prova é o {@code ExemplosDeErroReaisE2E}.
+ */
+@Tag("contrato")
+class ContratoPublicadoTest {
+
+    private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
+    private static final Pattern CHAVE_CRUA = Pattern.compile("[a-z][A-Za-z]*(\\.[A-Za-z0-9_-]+)+|.*\\{.*\\}.*");
+
+    /**
+     * Os campos de resposta que a API pode OMITIR, cada um porque o código os omite: {@code NON_NULL} no
+     * {@code ConsentResponse} e no {@code DataExportResponse}; {@code errors[]} só existe no código {@code validation}.
+     * Campo novo fora desta lista sai em {@code required}; entrar nela é afirmar que há resposta sem ele.
+     */
+    private static final Set<String> OMITIVEIS = Set.of(
+            "ConsentResponse.policyVersion", "ConsentResponse.grantedAt", "ConsentResponse.revokedAt",
+            "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
+            "Problema.errors");
+
+    private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
+            Map<String, Object> corpo) {
+    }
+
+    private record Erro(String operacao, String field, String message) {
+    }
+
+    private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_apontar_no_instance_o_caminho_da_propria_rota_em_todo_exemplo_de_erro() {
+        // prova: instance é o caminho pedido, com os parâmetros preenchidos · mata: «/» (template com chaves recusado
+        // pela fábrica); o template com {id}; o caminho de outra rota
+        List<String> errados = new ArrayList<>();
+        List<Exemplo> exemplos = exemplosDeErro();
+        assertThat(exemplos).as("exemplos de erro no contrato").isNotEmpty();
+        for (Exemplo e : exemplos) {
+            String forma = "^\\Q" + e.caminho().replaceAll("\\{[^}]+}", "\\\\E[^/{}]+\\\\Q") + "\\E$";
+            String instance = String.valueOf(e.corpo().get("instance"));
+            if (!instance.matches(forma)) {
+                errados.add(e.operacao() + " " + e.status() + ": instance=" + instance);
+            }
+        }
+        assertThat(errados).isEmpty();
+    }
+
+    @Test
+    void deve_apontar_em_errors_so_campo_do_corpo_ou_parametro_da_propria_operacao() {
+        // prova: o exemplo de 400 fala da entrada DESTA rota · mata: «email» como campo padrão; lista de exceções por
+        // rota que a rota nova esquece
+        List<String> errados = new ArrayList<>();
+        for (Exemplo e : exemplosDeErro()) {
+            for (Erro erro : errosDe(e)) {
+                Set<String> entradas = entradasDe(e.op());
+                if (!entradas.contains(erro.field())) {
+                    errados.add(erro.operacao() + ": field=" + erro.field() + ", a operação recebe " + entradas);
+                }
+            }
+        }
+        assertThat(errados).isEmpty();
+    }
+
+    @Test
+    void deve_trazer_em_errors_texto_pronto_e_nunca_chave_ou_marcador_cru() {
+        // prova: a mensagem derivada passou pelo bundle e pela interpolação · mata: a chave no lugar do texto;
+        // «o tamanho deve estar entre {min} e {max}»
+        List<Erro> erros = exemplosDeErro().stream().flatMap(e -> errosDe(e).stream()).toList();
+        assertThat(erros).isNotEmpty();
+        assertThat(erros).allSatisfy(e -> assertThat(e.message()).isNotBlank().doesNotMatch(CHAVE_CRUA));
+    }
+
+    @Test
+    void deve_manter_os_exemplos_que_ja_estavam_certos() {
+        // prova: a regra geral não troca o que já era verdade e informativo · mata: derivar tudo de «campo ausente» e
+        // perder o e-mail inválido, o link que não vale e o parâmetro de paginação
+        Map<String, List<String>> visto = new LinkedHashMap<>();
+        for (Exemplo e : exemplosDeErro()) {
+            errosDe(e).forEach(erro -> visto.computeIfAbsent(erro.operacao(), k -> new ArrayList<>())
+                    .add(erro.field() + ": " + erro.message()));
+        }
+        String email = "email: " + Mensagens.ptBr("jakarta.validation.constraints.Email.message");
+        assertThat(visto).containsEntry("POST /api/v1/auth/register", List.of(email))
+                .containsEntry("POST /api/v1/auth/login", List.of(email))
+                .containsEntry("POST /api/v1/auth/password/forgot", List.of(email))
+                .containsEntry("POST /api/v1/auth/password/reset",
+                        List.of("token: " + Mensagens.ptBr("validation.reset-token")))
+                .containsEntry("GET /api/v1/admin/users",
+                        List.of("size: " + Mensagens.ptBr("validation.paginacao")));
+    }
+
+    @Test
+    void deve_mostrar_o_cabecalho_ou_o_campo_que_nao_pode_faltar_quando_a_entrada_o_tem() {
+        // prova: sem @Email, o exemplo de 400 aponta a entrada obrigatória da rota, não o corpo genérico · mata: sem a
+        // regra do cabeçalho obrigatório ou sem a do @NotNull, a rota cai em «body», que ela também devolve e por isso
+        // passa nos outros casos
+        Map<String, List<String>> visto = new LinkedHashMap<>();
+        for (Exemplo e : exemplosDeErro()) {
+            errosDe(e).forEach(erro -> visto.computeIfAbsent(erro.operacao(), k -> new ArrayList<>())
+                    .add(erro.field() + ": " + erro.message()));
+        }
+        String naoNulo = Mensagens.ptBr("jakarta.validation.constraints.NotNull.message");
+        assertThat(visto)
+                .containsEntry("PATCH /api/v1/users/me",
+                        List.of("If-Match: " + Mensagens.ptBr("validation.obrigatorio")))
+                .containsEntry("PUT /api/v1/users/me/password", List.of("currentPassword: " + naoNulo))
+                .containsEntry("POST /api/v1/users/me/consents", List.of("purpose: " + naoNulo))
+                .containsEntry("DELETE /api/v1/users/me", List.of("currentPassword: " + naoNulo));
+    }
+
+    @Test
+    void deve_marcar_como_required_todo_campo_de_resposta_que_a_api_nunca_omite() {
+        // prova: o cliente gerado não trata como opcional o que sempre vem · mata: Pagina e Metadados sem required;
+        // correlationId opcional; registro de resposta novo sem requiredMode
+        Set<String> semRequired = new TreeSet<>();
+        Set<String> omitiveisVistos = new HashSet<>();
+        Set<String> esquemas = esquemasDeResposta();
+        assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse");
+        for (String nome : esquemas) {
+            Map<String, Object> esquema = esquema(nome);
+            List<?> required = (List<?>) esquema.getOrDefault("required", List.of());
+            Object propriedades = esquema.get("properties");
+            if (propriedades == null) {
+                continue;
+            }
+            for (String campo : mapa(propriedades).keySet()) {
+                String completo = nome + "." + campo;
+                if (OMITIVEIS.contains(completo)) {
+                    omitiveisVistos.add(completo);
+                    assertThat(required.contains(campo)).as("%s pode ser omitido", completo).isFalse();
+                } else if (!required.contains(campo)) {
+                    semRequired.add(completo);
+                }
+            }
+        }
+        assertThat(semRequired).as("campos sempre presentes sem required").isEmpty();
+        assertThat(omitiveisVistos).as("entrada de OMITIVEIS que não existe mais no contrato")
+                .containsExactlyInAnyOrderElementsOf(OMITIVEIS);
+    }
+
+    // ---- leitura do contrato ----------------------------------------------------------------------------------
+
+    private List<Exemplo> exemplosDeErro() {
+        List<Exemplo> todos = new ArrayList<>();
+        operacoes().forEach((nome, op) -> mapa(op.get("responses")).forEach((status, resposta) -> {
+            if (status.matches("[45]\\d\\d")) {
+                Map<String, Object> midia = mapa(mapa(mapa(resposta).get("content")).get("application/problem+json"));
+                List<Object> valores = new ArrayList<>();
+                if (midia.containsKey("example")) {
+                    valores.add(midia.get("example"));
+                }
+                if (midia.get("examples") instanceof Map<?, ?> nomeados) {
+                    nomeados.values().forEach(x -> valores.add(mapa(x).get("value")));
+                }
+                valores.forEach(v -> todos.add(
+                        new Exemplo(nome, nome.substring(nome.indexOf(' ') + 1), op, status, mapa(v))));
+            }
+        }));
+        return todos;
+    }
+
+    private static List<Erro> errosDe(Exemplo e) {
+        if (!(e.corpo().get("errors") instanceof List<?> lista)) {
+            return List.of();
+        }
+        return lista.stream().map(ContratoPublicadoTest::mapa).map(m -> new Erro(e.operacao(),
+                String.valueOf(m.get("field")), String.valueOf(m.get("message")))).toList();
+    }
+
+    /** Nomes que um {@code errors[].field} pode ter nesta operação: parâmetros, campos do corpo e {@code body}. */
+    private Set<String> entradasDe(Map<String, Object> op) {
+        Set<String> entradas = new LinkedHashSet<>();
+        if (op.get("parameters") instanceof List<?> parametros) {
+            parametros.forEach(p -> entradas.add(String.valueOf(mapa(p).get("name"))));
+        }
+        if (op.get("requestBody") != null) {
+            Map<String, Object> midia = mapa(mapa(mapa(op.get("requestBody")).get("content")).get("application/json"));
+            String ref = String.valueOf(mapa(midia.get("schema")).get("$ref"));
+            entradas.addAll(mapa(esquema(ref.substring(ref.lastIndexOf('/') + 1)).get("properties")).keySet());
+            entradas.add("body");
+        }
+        return entradas;
+    }
+
+    private Map<String, Map<String, Object>> operacoes() {
+        Map<String, Map<String, Object>> todas = new LinkedHashMap<>();
+        mapa(doc.get("paths")).forEach((caminho, item) -> mapa(item).forEach((metodo, op) -> {
+            if (METODOS.contains(metodo)) {
+                todas.put(metodo.toUpperCase(java.util.Locale.ROOT) + " " + caminho, mapa(op));
+            }
+        }));
+        return todas;
+    }
+
+    /** Todo esquema alcançado por alguma resposta, de sucesso ou de erro, direta ou indiretamente. */
+    private Set<String> esquemasDeResposta() {
+        Set<String> vistos = new TreeSet<>();
+        operacoes().values().forEach(op -> seguir(op.get("responses"), vistos));
+        return vistos;
+    }
+
+    private void seguir(Object no, Set<String> vistos) {
+        if (no instanceof Map<?, ?> m) {
+            if (m.get("$ref") instanceof String ref && ref.startsWith("#/components/schemas/")) {
+                String nome = ref.substring("#/components/schemas/".length());
+                if (vistos.add(nome)) {
+                    seguir(esquema(nome), vistos);
+                }
+            }
+            m.forEach((chave, valor) -> {
+                // exemplo é dado, não esquema
+                if (!"example".equals(chave) && !"examples".equals(chave)) {
+                    seguir(valor, vistos);
+                }
+            });
+        } else if (no instanceof List<?> lista) {
+            lista.forEach(item -> seguir(item, vistos));
+        }
+    }
+
+    private Map<String, Object> esquema(String nome) {
+        return mapa(mapa(mapa(doc.get("components")).get("schemas")).get(nome));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapa(Object o) {
+        assertThat(o).isInstanceOf(Map.class);
+        return (Map<String, Object>) o;
+    }
+}

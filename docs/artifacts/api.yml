@@ -56,8 +56,8 @@ paths:
                     instance: /api/v1/users/me/password
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: não pode ser nulo
+                      field: currentPassword
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -258,8 +258,8 @@ paths:
                     instance: /api/v1/users/me/consents
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: não pode ser nulo
+                      field: purpose
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -785,8 +785,8 @@ paths:
                     instance: /api/v1/users/me
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: não pode ser nulo
+                      field: currentPassword
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -911,8 +911,8 @@ paths:
                     instance: /api/v1/users/me
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: Parâmetro obrigatório ausente.
+                      field: If-Match
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -1002,11 +1002,11 @@ paths:
                     status: 400
                     detail: Os dados enviados não são válidos. Corrija os campos indicados
                       e tente de novo.
-                    instance: /
+                    instance: /api/v1/users/me/data-exports/exemplo-invalido
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -1021,7 +1021,7 @@ paths:
                     title: Não autenticado
                     status: 401
                     detail: É preciso se autenticar para acessar este recurso.
-                    instance: /
+                    instance: /api/v1/users/me/data-exports/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "404":
           description: "Não há exportação com este identificador para quem pediu:\
@@ -1037,7 +1037,7 @@ paths:
                     title: Não encontrado
                     status: 404
                     detail: O recurso pedido não foi encontrado.
-                    instance: /
+                    instance: /api/v1/users/me/data-exports/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -1206,11 +1206,11 @@ paths:
                     status: 400
                     detail: Os dados enviados não são válidos. Corrija os campos indicados
                       e tente de novo.
-                    instance: /
+                    instance: /api/v1/users/me/consents/exemplo-invalido
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
                     errors:
-                    - message: deve ser um e-mail válido
-                      field: email
+                    - message: O valor informado não tem o formato esperado.
+                      field: purpose
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -1225,7 +1225,7 @@ paths:
                     title: Não autenticado
                     status: 401
                     detail: É preciso se autenticar para acessar este recurso.
-                    instance: /
+                    instance: /api/v1/users/me/consents/TERMS
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "404":
           description: Não há consentimento vigente dessa finalidade.
@@ -1240,7 +1240,7 @@ paths:
                     title: Não encontrado
                     status: 404
                     detail: O recurso pedido não foi encontrado.
-                    instance: /
+                    instance: /api/v1/users/me/consents/BANK_SHARING
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "409":
           description: O consentimento é obrigatório e não pode ser revogado.
@@ -1256,7 +1256,7 @@ paths:
                     status: 409
                     detail: O recurso foi alterado por outra operação ou está em um
                       estado que não permite esta ação. Atualize e tente de novo.
-                    instance: /
+                    instance: /api/v1/users/me/consents/TERMS
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -1342,6 +1342,7 @@ components:
           items:
             $ref: "#/components/schemas/ErroDeCampo"
       required:
+      - correlationId
       - detail
       - instance
       - status
@@ -1673,6 +1674,11 @@ components:
         totalPages:
           type: integer
           format: int32
+      required:
+      - number
+      - size
+      - totalElements
+      - totalPages
     PaginaAdminUserResponse:
       type: object
       properties:
@@ -1682,6 +1688,9 @@ components:
             $ref: "#/components/schemas/AdminUserResponse"
         page:
           $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
     DeleteAccountRequest:
       type: object
       properties:

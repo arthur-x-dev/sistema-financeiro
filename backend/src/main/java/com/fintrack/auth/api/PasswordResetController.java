@@ -4,6 +4,7 @@ import com.fintrack.auth.application.port.in.ForgotPasswordCommand;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.auth.application.port.in.ResetPasswordCommand;
+import com.fintrack.shared.openapi.ExemploDeCampo;
 import com.fintrack.shared.openapi.Problema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -72,6 +73,7 @@ public class PasswordResetController {
         @ApiResponse(responseCode = "400", description = "openapi.redefinir.400",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
+    @ExemploDeCampo(campo = "token", chave = "validation.reset-token")
     ResponseEntity<Void> redefinir(@Valid @RequestBody ResetPasswordRequest corpo, HttpServletRequest http) {
         redefinicao.reset(new ResetPasswordCommand(corpo.token(), corpo.password(), http.getRemoteAddr()));
         return ResponseEntity.noContent().build();
