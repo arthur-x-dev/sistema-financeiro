@@ -2,9 +2,10 @@
 id: M-0017
 titulo: Documentar o backend da Fase 1 no README e no docs/security.md
 origem: docs/fases/fase-1.md, seção M-0017; D2 da mesma decomposição; ADR-0001 (seções 8 e 9); ADR-0002 (seção 4) e ADR-0004
-status: expectativa
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 0ab81cd
+ultimo_commit: 5e94e39
 arquivos:
   - README.md
   - docs/security.md
@@ -145,5 +146,49 @@ cabeçalho, e-mail fixo, variável de fora e perfil ausente reprovam.
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
+**Veredito (2026-12-29): DIVERGE** — três frases falsas, quatro mais fortes ou mais vagas que o código, um passo que falta no README e um mutante prometido que sobrevive.
+
+**Rodado:** `security-secoes.sh` passa; `task confrontar -- M-0017` CONFORME (mecânico); `task lint` verde; `task test` com 1510 casos e 49 falhas, todas da M-0044 ainda sem código (`AcceptNaoAtendidoWebTest` e `RespostaComecadaTest`); `ScriptsDeInfraTest` 3 de 3.
+
+**Falsas** (correção sugerida; causa proposta):
+1. «Redis fora do ar»: «O limite e o bloqueio não se abrem». A memória começa vazia: contagem e bloqueio que estavam no Redis não passam para ela (e ela guarda até 10 000 chaves). Trocar por «O limite e o bloqueio continuam valendo, contados na memória de cada instância, a partir do zero e sem partilha entre instâncias». Fonte: `BloqueioComReserva`, `LimiteConfig`, `MemoriaLimitada`. Causa `I`.
+2. Mesma seção: a métrica «conta essas quedas». Conta cada operação atendida na memória, não as quedas. Fonte: `QuedaParaMemoria`. Causa `I`.
+3. «Rate limit»: «As chaves do Redis são calculadas por HMAC». As de revogação levam o `jti` sem HMAC. Trocar por «As chaves de limite e de bloqueio no Redis…». Fonte: `ChavesDoLimite`, `CacheDeRevogadosNoRedis`. Causa `E` (a tabela de conteúdo diz «chaves do Redis por HMAC»).
+
+**Mais fortes ou vagas:**
+4. «Rotação e reuso»: a tabela não tem a linha do reuso, e «A sessão inteira cai» deixa crer que o access token cai junto. Acrescentar «Reuso de refresh token | a sessão daquele token | valem até expirar». Fonte: `RefreshService`, `AuthenticateService`. Causa `I`.
+5. «Tokens de acesso»: «Bloqueio […] vale na hora» confunde com o bloqueio progressivo do login, que não derruba token. Trocar por «Conta que deixa de estar ativa, e mudança de papel, valem na hora». Fonte: `UserStoreJdbc.buscarAtivo`. Causa `E` (a ficha usa a mesma palavra).
+6. «Trilha de auditoria»: o contêiner da aplicação também recebe o papel dono, para o Flyway na partida. Acrescentar «As migrations, na partida, usam o papel dono». Fonte: `docker-compose.yml`, `SPRING_FLYWAY_*`. Causa `E` (a ficha diz «não é alterável pela aplicação»).
+7. «Entrada»: «Os erros saem como `ProblemDetail`» vale para a API, não para todo erro do processo. Trocar por «Os erros da API saem…». Causa `I`.
+
+**Roteiro do README:**
+8. O parágrafo de abrir a porta não manda criar a própria conta antes de abrir: com o banco vazio e `FIRST_USER_ONLY`, quem chegar primeiro pela rede vira `ADMIN`. A ordem é `FIRST_USER_ONLY`, `task up`, criar a conta ainda em `127.0.0.1`, e só então o override e outro `task up`. Vale avisar no roteiro que a conta de exemplo, criada no modo aberto, deixa aquele banco sem administrador. Causa `I`. Menor: os pré-requisitos justificam o Docker sem citar o `task up`.
+
+**Mutantes** (cópia dos documentos, só o script):
+
+| Mutante | Resultado |
+|---|---|
+| `SameSite=Lax` no bloco do cookie | **sobrevive**: a prosa ainda diz `SameSite=Strict`, e o script só procura o atributo em algum ponto da seção |
+| `/admin/users` como `USER` na matriz | morre (matriz) |
+| Access token `30 min` | morre (tempos e limites) |
+| «a senha é guardada em claro» | sobrevive (esperado: prosa sem teste) |
+
+9. A linha «cookie» da tabela de casos promete matar `SameSite=Lax`; o script não mata neste formato. Causa `E` (expectativa). Correção no teste: recusar todo `SameSite=` e `Path=` da seção que difira do código.
+
+**Conferido e verdadeiro:** matriz, tempos, o que logout, redefinição, troca e exclusão encerram, o que zera o contador do login, 503 com o banco fora, exportação, exclusão e expurgos, `FIRST_USER_ONLY` (no modo `OPEN` ninguém vira `ADMIN`, e nenhuma rota promove conta), HSTS, `Cache-Control`, CORS, Actuator, Swagger e portas. A frase do `Accept`, inclusive «nem contado», bate com a implementação da M-0044 ainda não commitada; a M-0017 só pode entrar depois dela. Não se achou item em aberto do `TODO.md` revelado; o cadastro que reabre é risco já público, para o Arthur confirmar no gate.
+
+**Pendências:** `task smoke` (executa o roteiro) fica para o CI do PR; `task check` não rodou inteiro (o `secrets` só examina commits e não vê worktree); falta o commit único dos dois documentos.
+
 Além do padrão: rodar `task smoke` (é quem executa o roteiro; não rodou na expectativa) e ler o `docs/security.md` contra
 a tabela de conteúdo e a lista do que ele não diz.
+
+### 2º confronto (2026-12-29)
+
+**Veredito: CONFORME** — os itens 1 a 9 do 1º confronto estão resolvidos, e não achei frase falsa nova.
+
+- **1 a 8:** corrigidos. No 1, «não herda o que estava no Redis» é mais exato que a redação sugerida: a memória não é limpa quando o Redis volta (só a contagem liberada por acerto), então pode guardar sobras de uma queda anterior (`BloqueioComReserva`).
+- **`task up` antes de editar o `.env`:** correto. O alvo só gera as senhas do banco, do Redis, do RabbitMQ e do Grafana quando o arquivo não existe; criá-lo à mão só com o modo deixaria essas variáveis de fora.
+- **9:** o `security-secoes.sh` passou a conferir todo `SameSite=` e `Path=` da seção do cookie. Reprova `Lax` só no bloco e só na prosa, e `Path` trocado; o documento certo passa.
+- **Rodado:** `security-secoes.sh` passa; `ScriptsDeInfraTest` 3 de 3; `task confrontar -- M-0017` CONFORME (mecânico). `task lint` e a suíte inteira não foram repetidos: mudaram só documentos e o script.
+- **Observação, não bloqueia:** «Para ter um, veja a ordem», depois do roteiro, não vale para o banco em que ele rodou; a seção apontada diz isso (cadastro fechado, sem comando para promover).
+- **Pendências:** a M-0044 entra antes (frase do `Accept`); `task smoke` fica para o CI do PR; o script emendado vai num commit `test(docs):`, e `README.md` com `docs/security.md` num só commit.
