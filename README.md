@@ -8,7 +8,8 @@ em `docs/mudancas/`.
 
 - JDK 21 (Temurin) no `PATH`.
 - [Task](https://taskfile.dev) 3.x: o `Taskfile.yml` é a única porta de comando.
-- Docker, para os testes de integração e E2E (Testcontainers), para o `oasdiff` do `task api:check` e para o gitleaks do `task secrets` (que o `task check` roda).
+- Docker com o plugin Compose, para os testes de integração e E2E (Testcontainers), para um teste do `task test` que lê o
+  `docker compose config` (só a CLI, sem contêiner), para o `oasdiff` do `task api:check` e para o gitleaks do `task secrets` (que o `task check` roda).
 - `openssl`, para o `task up` gerar a chave do JWT.
 - O Maven vem do wrapper na raiz (`./mvnw`); não precisa instalar.
 
@@ -82,7 +83,25 @@ pessoa pede de novo. No compose, o e-mail aparece no Mailpit.
 | `task scan` | Trivy na imagem; HIGH e CRITICAL corrigíveis quebram. Exceções só no `.trivyignore`, com justificativa e validade. |
 
 Portas no host (sobrescrevíveis por variável): app 8080, gestão 8081 (`/actuator/health`), Prometheus 9090,
-Grafana 3000, Mailpit 8025. O app sobe com o perfil `prod`.
+Grafana 3000, Mailpit 8025. Todas são publicadas só em `127.0.0.1`: outra máquina da rede não as alcança (com Docker
+Engine 28.0 ou mais novo; os anteriores deixam uma brecha para o mesmo segmento de rede). O app sobe com o perfil `prod`.
+
+Para abrir uma porta na sua máquina, crie um `docker-compose.override.yml` na raiz: o git o ignora e o compose o lê
+sozinho. O `!override` pede Docker Compose 2.24.4 ou mais novo; sem ele, as listas de portas se somam e a mesma porta é
+disputada.
+
+```yaml
+services:
+  app:
+    ports: !override
+      - "0.0.0.0:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${MGMT_PORT:-8081}:8081"
+```
+
+Antes de abrir o app, crie a sua conta e ponha `FINTRACK_SIGNUP_MODE=FIRST_USER_ONLY` no `.env`: sem isso qualquer pessoa da
+rede se cadastra, e com o banco vazio a primeira vira administradora. O `.env` e o override só valem depois de um novo
+`task up`, e nesse modo o `task smoke`, que cadastra um usuário, falha.
+O cookie de refresh é `Secure`: por HTTP, fora do `localhost`, a sessão não se renova.
 
 A CI (`.github/workflows/ci.yml`) roda no PR e na `main` os estágios E0 (`lint`, `secrets`, `db:check`), E1 (`test`),
 E2 (`test:it`, `test:e2e`, `api:check`, `cover`, `mutation:diff`) e E3 (`image`, `image:test`, `scan`, `smoke`);
