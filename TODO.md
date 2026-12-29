@@ -92,6 +92,11 @@
   JSON com a conta, toda tabela com `user_id` e a trilha da conta, sem hash; vale 7 dias, e o export novo apaga os atendidos
   anteriores. Usou a V9. Causa do 1º, confirmada pelo Arthur em 2026-12-28: `I` (um `Error` no export travava a fila), com `E`
   secundária. A M-0015 apaga `data_exports` antes de `users`, e o `audit_log` não entra na enumeração por `user_id`.
+- [x] **M-0015** (exclusão da própria conta, LGPD): fechada CONFORME no 2º confronto em 2026-12-29. `DELETE /users/me` pede a senha
+  atual, tira o acesso na hora e apaga as exportações; 30 dias depois, um job de hora em hora apaga tudo menos a trilha. A rota mora
+  em `auth` (nota no ADR-0001). Sem migration: a V10 continua livre. Causa do 1º, proposta e a confirmar pelo Arthur: `E` nos três
+  itens (senha trocada entre a conferência e a marca; 409 do último `ADMIN` gastando tentativa; mutante que sobrevivia). Tabela nova
+  com `user_id`: o módulo dono ouve `AccountPurging` e a semeia no `LgpdExpurgoIT`.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
 - [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
@@ -102,6 +107,8 @@
   `docker-compose.override.yml` pessoal (README). O `PortasDoComposeTest` reprova qualquer porta publicada fora do loopback.
 - [ ] **Item 15 do ADR-0003 sem endereço na porta do `web`** (M-0036): escrito como está, `${WEB_PORT:-8088}:8080` é reprovado pelo teste.
   O `tech-lead` acrescenta `127.0.0.1:` ao abrir a M-0021, com o OK do Arthur.
+- [ ] **E-mail com `Σ` no fim da parte local cadastra e depois não entra** (M-0006/M-0007, achado no confronto da M-0015): a falha do
+  login foi observada; a causa provável é o `toLowerCase` do Java gravar `ς` e o `citext` comparar com `σ`. Mesma ficha do U+0000.
 - [ ] **U+0000 no `displayName` do cadastro dá 500** (M-0006, achado no confronto da M-0007): o Postgres recusa o
   caractere em texto. Ficha própria, que também decide a regra para todo texto de entrada.
 
@@ -139,6 +146,12 @@
   instâncias, com trabalho em dobro e `FAILED` indevido; o agendador tem uma thread só, e uma fila longa atrasa a limpeza de tokens;
   o log da falha leva só o id, sem a classe da exceção, nem quando falta memória; sem limite de taxa nem de tamanho; quem tem um
   access token roubado baixa tudo; quando um administrador agir sobre a conta, o id dele sai no export da pessoa.
+- **Exclusão da conta, riscos declarados** (M-0015, aval geral de 2026-12-29): exclusão por engano só se desfaz à mão no banco e sem as
+  exportações; em `FIRST_USER_ONLY`, o cadastro reabre depois do expurgo do único usuário, e o primeiro a entrar vira `ADMIN`; UUID e
+  HMAC do IP ficam na trilha como pseudônimos; o expurgo não tem limite de lote nem contador de tentativas, e o log da falha leva só
+  o id; as contagens em memória, de quando o Redis esteve fora, não são limpas.
+- **Javadoc de `SenhaAtualIncorretaException`** (M-0015): só fala da troca de senha, e a exclusão também a lança; ajustar na próxima
+  ficha que tocar `shared/problem`.
 - **PIT não cobre `users/**`** (M-0013): o `mutation:diff` passa sem olhar essas classes. Mesma ficha de configuração do PIT.
 - **Redefinição de senha, riscos aceitos** (M-0011, aval geral de 2026-12-25): quem sabe o e-mail gasta os 3 pedidos por hora do
   dono; o e-mail se perde se o SMTP cair ou o processo reiniciar; o `reset` não tem limite, e o token de uma conta que

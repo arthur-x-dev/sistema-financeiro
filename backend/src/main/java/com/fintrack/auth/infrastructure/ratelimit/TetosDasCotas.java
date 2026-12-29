@@ -8,7 +8,7 @@ import java.time.Duration;
 record TetosDasCotas(int loginPorMinuto, int cadastroPorHora, int esqueciPorHora) {
 
     /** Fixo, como o bloqueio do login: protege a caixa de entrada de quem nem está pedindo. */
-    private static final int ESQUECI_POR_HORA_POR_EMAIL = 3;
+    static final int ESQUECI_POR_HORA_POR_EMAIL = 3;
 
     TetosDasCotas {
         exigirPositivo(loginPorMinuto, "FINTRACK_LOGIN_LIMIT_PER_IP");
