@@ -2,8 +2,9 @@
 id: M-0033
 titulo: Recusar o texto que o sistema não guarda e gravar o e-mail na caixa que o banco compara
 origem: TODO.md (U+0000 no cadastro; e-mail com Σ; sort= vazio, causa `M-0004 ?`); achados nos confrontos da M-0007 e da M-0015
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: d2907fe
+ultimo_commit: cf7a487
 arquivos:
   - backend/src/main/java/com/fintrack/shared/web/**
   - backend/src/main/java/com/fintrack/users/api/TextoEstrito.java
@@ -135,3 +136,44 @@ manter nem recusar no kernel a quebraria; o `AdminUsersE2E` omite o parâmetro n
 - [ ] `task test:filtro -- TextoDeEntradaWebTest,TextoDeEntradaE2E,EmailUnicodeE2E` passa (vermelho em `expectativa_commit`)
 - [ ] `task test:filtro -- PedidoDePaginaTest,PaginacaoWebTest,CadastroE2E,PerfilE2E,EditarPerfilWebTest,ConsentimentoE2E,VerifyCredentialsServiceTest,ArchitectureRulesTest` continua verde
 - [ ] `task test`, `task lint` e `task api:check` verdes, sem diff em `docs/artifacts/api.yml`
+
+## Confronto
+
+**Veredito: CONFORME.** O diff faz o **O quê** e o **Como**, e só eles: 4 arquivos, todos em `arquivos:`; nenhum teste
+mudou desde `d2907fe` até este confronto (a emenda abaixo acrescenta um). `task test`, `task cover` (1159 e 461 casos),
+`task lint` e `task api:check` eram da implementação. A seção `sort=` não tem código novo nem mutante (`shared/paging` fica fora de `arquivos:`).
+
+Mutantes, um por vez, num clone, com o sha256 conferido após cada restauração:
+
+| Mutante | Quem matou |
+|---|---|
+| deixar o U+0000 passar | `TextoDeEntradaWebTest` (4) |
+| deixar o surrogate solto passar | `TextoDeEntradaWebTest` (3) |
+| tirar o `@JacksonComponent` | `TextoDeEntradaWebTest` (7) |
+| `TextoEstrito` sem a verificação | `TextoDeEntradaE2E` (409 na versão da política) |
+| recusar todo surrogate, par inclusive | `TextoDeEntradaWebTest` (texto legítimo) |
+| pôr o valor recusado na mensagem da exceção | sobreviveu no confronto; morto na emenda pelo `TextoDeEntradaWebTest` (2) |
+| `insert` sem o `lower` do banco | `EmailUnicodeE2E` |
+| resposta com o e-mail digitado | `EmailUnicodeE2E` (4) |
+| voltar o `toLowerCase(Locale.ROOT)` | `EmailUnicodeE2E` |
+| minúscula ponto a ponto no Java | `EmailUnicodeE2E` (caso `Ⓐ`) |
+
+Achados que não mudam o veredito:
+- Em sondas temporárias, a senha recusada não apareceu na resposta nem no log.
+- Sondas com tipos que nenhuma rota usa: `String[]`, `Set`, lista aninhada, mapa (valor e chave), `Object` e construtor
+  `@JsonCreator` com propriedade nomeada recusam; `char[]`, `StringBuilder`, `CharSequence` e `@JsonCreator` delegante
+  **aceitam** o surrogate solto. Rota nova com um deles fica fora da regra. No corpo, hoje, não há nenhum.
+- A regra não alcança JSON interno: a aplicação não lê JSON do Redis, da trilha nem da exportação pelo Jackson registrado.
+- E-mail, medido na aplicação real: redefinição e login com `Σ`, `İ`, `Ⓐ` e maiúsculas passam; o bloqueio soma as duas
+  caixas; a corrida de 20 cadastros iguais segue com um 201; o `lower` do banco é idempotente em todos os pontos de
+  código. `Ⓐ` e `ⓐ` agora são duas contas (antes, a segunda dava 409): é a caixa do banco (decisão 4).
+- Pendência para o fechamento: a decisão 7 (controle e inversor no nome do cadastro) ainda não está no `TODO.md`.
+
+**Emenda (teste apenas).** O `TextoDeEntradaWebTest` ganhou dois casos (U+0000 e surrogate solto, 8 para 10): o valor
+recusado não aparece na exceção resolvida, em nenhuma causa dela, nem na resposta. Com o valor na mensagem, os dois
+falham; o sha256 do arquivo voltou ao de antes. Já com a `main` (M-0016) na branch: `task cover` com 1175 e 517 casos,
+0 falhas e cobertura atingida, `task lint` e `task api:check` verdes. O `task confrontar -- M-0033` responde DIVERGE
+mecânico só porque a janela desde `d2907fe` traz os 20 arquivos do merge da M-0016; contra a `main`, o código alterado
+são os 4 arquivos de `arquivos:`.
+
+**Veredito final: CONFORME.**
