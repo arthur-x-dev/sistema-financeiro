@@ -98,4 +98,17 @@ class DockerfileEstaticoTest {
         assertThat(declaracoes).noneSatisfy(d -> assertThat(d.toUpperCase(Locale.ROOT))
                 .containsPattern("(PASSWORD|SECRET|PRIVATE_KEY|TOKEN)\\w*\\s*="));
     }
+
+    @Test
+    void deve_baixar_o_maven_com_nova_tentativa_e_cache_travado_quando_o_run_chama_o_wrapper() {
+        // prova (M-0038): o RUN do mvnw monta /root/.m2 como cache com sharing=locked e aquece o wrapper antes
+        // mata: sem o cache mount; cache compartilhado sem trava; `./mvnw` sem aquecer; aquecer depois do package
+        List<String> comMaven = de(instrucoes, "RUN").stream().filter(r -> r.contains("mvnw")).toList();
+
+        assertThat(comMaven).isNotEmpty().allSatisfy(run -> {
+            assertThat(run).containsPattern("--mount=(?=\\S*type=cache)(?=\\S*target=/root/\\.m2[,\\s])(?=\\S*sharing=locked)\\S+");
+            assertThat(run).containsSubsequence("sh .mvn/aquecer.sh", "&&", "./mvnw");
+        });
+        assertThat(de(doEstagioFinal, "COPY")).noneSatisfy(c -> assertThat(c).containsPattern("\\.m2|/root"));
+    }
 }

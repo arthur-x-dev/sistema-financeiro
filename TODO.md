@@ -95,6 +95,8 @@
   em `auth` (nota no ADR-0001). Sem migration: a V10 continua livre. Causa do 1º, proposta e a confirmar pelo Arthur: `E` nos três
   itens (senha trocada entre a conferência e a marca; 409 do último `ADMIN` gastando tentativa; mutante que sobrevivia). Tabela nova
   com `user_id`: o módulo dono ouve `AccountPurging` e a semeia no `LgpdExpurgoIT`.
+- [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
+  Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
   financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
 - [ ] **Reforço dos testes da M-0014**, do `qa-tester`: a guarda do `concluir` (pedido que já não está pendente) e o laço do pedido
@@ -115,14 +117,12 @@
 
 - **`BigInteger` gigante no `details` da auditoria** (M-0031) custa tempo quadrático na conversão (13 s com 100 mil dígitos).
   Hoje o `details` só leva `roles`; antes de aceitar ali um número vindo do usuário, pôr um teto por `bitLength`.
-- **Os jobs `image`, `scan` e `smoke` ainda baixam o Maven** dentro do `docker build` (fora do escopo da M-0023): o
-  `actions/cache` não chega lá. Saída: `--mount=type=cache` do BuildKit no `backend/Dockerfile`, numa ficha própria.
-- **Downloads do Maven Central falham às vezes no CI**: o Maven (noturno 50580326853, PR #3 50666544813) e, mesmo
-  com o cache da M-0023, um plugin do failsafe (PR #5, 50676530657, job `test-it`). Cada falha pede `gh run rerun` do
-  Arthur. Saída provável: `-Dmaven.wagon.http.retryHandler.count` / `aether.connector.http.retryHandler.count` no
-  `.mvn/maven.config` ou no alvo do `task`, numa ficha própria.
-- **Sem nova tentativa no download do Maven** (M-0023): o `mvnw` não tem opção de retry; se o cache não bastar, um
-  alvo `task wrapper:aquecer` com retry.
+- **404 passageiro do Maven Central não é repetido** (M-0038): o plugin do failsafe falhou assim uma vez (PR #5, execução 50676530657),
+  e 404 é resposta definitiva para o Maven. Se voltar, um passo `dependency:go-offline` com nova tentativa.
+- **Conexão recusada, DNS, TLS e tempo esgotado não são repetidos no download de artefato** (M-0038); no do Maven pelo wrapper, são.
+- **Os jobs `image`, `scan` e `smoke` baixam tudo a cada execução** (M-0038): o runner não preserva o cache mount. Saída: camada de
+  dependências com `cache-to: type=gha`.
+- **`maven-wrapper.properties` sem `distributionSha256Sum`** (M-0038), e checksum errado de artefato só gera aviso.
 - **O hook barra `gh workflow run` para todo workflow** (`guard-dangerous-commands.py` o trata como deploy). O noturno
   não publica nada; proposta: liberar por lista (`noturno.yml`) no `config.json`, como `fix(framework):` com teste.
   Até lá, o disparo e o `gh run rerun` são do Arthur.
