@@ -177,7 +177,8 @@ item 'Pedidos de redefinição por e-mail por hora' "$(inteiro $JAVA/auth/infras
 item 'Tamanho da senha nova' "$(tamanho)"
 
 # --- 8. cookie de refresh ---------------------------------------------------------------------------------------------
-# mata: atributo do cookie descrito diferente do código (SameSite=Lax, outro nome ou Path), ou omitido
+# mata: atributo do cookie descrito diferente do código (SameSite=Lax, outro nome ou Path), ou omitido; e o valor errado num
+# lugar da seção (só no bloco ou só na prosa) com o certo noutro
 resposta="$JAVA/auth/api/RespostaDeSessao.java"
 nome="$(sed -nE 's/.* COOKIE = "([^"]+)".*/\1/p' $resposta)"
 path="$(sed -nE 's/.* CAMINHO_DO_COOKIE = "([^"]+)".*/\1/p' $resposta)"
@@ -188,6 +189,15 @@ if [ -f "$SEG" ]; then
   for atributo in "$nome" HttpOnly Secure "SameSite=$samesite" "Path=$path"; do
     grep -qF -- "$atributo" <<< "$cookie" || falha "docs/security.md: 'Cookie de refresh' sem '$atributo'"
   done
+  # todo `SameSite=` e `Path=` da seção, não só o primeiro que bate; o ponto final da frase não faz parte do valor
+  while read -r citado; do
+    [ -n "$citado" ] || continue
+    case "${citado%%=*}" in
+      [Pp]*) esperado="$path" ;;
+      *) esperado="$samesite" ;;
+    esac
+    [ "${citado#*=}" = "$esperado" ] || falha "docs/security.md: 'Cookie de refresh' diz '$citado', e o código, '$esperado'"
+  done < <(grep -oiE '(SameSite|Path)=[^[:space:];,`)|]*' <<< "$cookie" | sed -E 's/\.+$//' | sort -u)
 fi
 
 # --- 9. o roteiro do README, sem executar (quem executa é o tests/docs/roteiro.sh) ------------------------------------
