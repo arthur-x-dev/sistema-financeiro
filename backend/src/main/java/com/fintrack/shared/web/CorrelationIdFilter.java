@@ -31,13 +31,17 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
     private static final Pattern UUID_CANONICO = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
+    /** O id recebido, se for um UUID; senão um novo. */
+    public static String idPara(String recebido) {
+        return recebido != null && UUID_CANONICO.matcher(recebido).matches()
+                ? UUID.fromString(recebido).toString()
+                : UUID.randomUUID().toString();
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String recebido = request.getHeader(HEADER);
-        String id = recebido != null && UUID_CANONICO.matcher(recebido).matches()
-                ? UUID.fromString(recebido).toString()
-                : UUID.randomUUID().toString();
+        String id = idPara(request.getHeader(HEADER));
         MDC.put(CHAVE, id);
         response.setHeader(HEADER, id);
         try {

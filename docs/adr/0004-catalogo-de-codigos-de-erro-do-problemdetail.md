@@ -52,8 +52,14 @@ Cada regra abaixo é verificável por teste; o `qa-tester` transforma cada uma e
 | C3 | `validation` só sai com status 400 **e** `errors[]` não vazio, cada item com `field` e `message`. Um 400 sem campo para apontar não é `validation`. |
 | C4 | Todo 4xx que não tem linha na tabela da seção 3 sai com `request-rejected`, mantendo o status original. Todo 5xx sem linha sai com `internal`, mantendo o status original. Nenhum erro sai com `title`/`detail` de outro caso. |
 | C5 | Código novo entra pela ficha que passa a emiti-lo, desde que siga C2 a C4: a ficha acrescenta o código à lista do `I18nCompletude`, as duas chaves nos dois bundles e uma linha na tabela da seção 3 deste catálogo, registrada na própria ficha. Não precisa de ADR novo. Mudar o **significado** de um código existente, o status dele ou as regras C1 a C7 precisa. |
-| C6 | Cabeçalhos obrigatórios por status: 405 com `Allow` listando os métodos que a rota aceita (não vazio, nunca `*`); 415 com `Accept` listando os tipos de mídia aceitos (e `Accept-Patch` quando o método é `PATCH`); 429 com `Retry-After` (já no ADR-0001). 406 e 413 não têm cabeçalho obrigatório. |
+| C6 | Cabeçalhos obrigatórios por status: 405 com `Allow` listando os métodos que a rota aceita (não vazio, nunca `*`; exceção no `TRACE`, ver nota de 2026-12-29); 415 com `Accept` listando os tipos de mídia aceitos (e `Accept-Patch` quando o método é `PATCH`); 429 com `Retry-After` (já no ADR-0001). 406 e 413 não têm cabeçalho obrigatório. |
 | C7 | O corpo de todo erro é `application/problem+json`, **inclusive no 406**: um pedido com `Accept: application/xml` recebe 406 com corpo JSON (a RFC 9110 §12.1 permite responder fora do `Accept`). |
+
+**Nota de 2026-12-29 (Arthur; origem: [M-0032](../mudancas/M-0032-erro-fora-do-dispatcher-no-catalogo.md), P1).** Exceção
+da C6: no `TRACE`, o `Allow` do 405 é a lista do servidor, não a da rota. Quem recusa é o próprio Tomcat, antes da
+aplicação, com uma lista fixa, igual para toda rota e sem o `PATCH` (medido no Tomcat 11.0.30: `HEAD, DELETE, POST, GET,
+OPTIONS, PUT`). Nenhum cliente nosso usa `TRACE`. O código dele é `method-not-allowed`, e o `Allow` segue não vazio,
+nunca `*` e sem `TRACE`. Alternativas recusadas: calcular os métodos da rota; responder `request-rejected`.
 
 ### 2. Catálogo depois deste ADR (14 códigos)
 
