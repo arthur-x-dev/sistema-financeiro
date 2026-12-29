@@ -105,7 +105,8 @@ class LgpdExclusaoE2E {
     /** Uma linha em cada tabela da conta: sessão, consentimentos, link de redefinição e exportação pronta. */
     private Sessao comDados(ApiClient api, Conta conta) {
         Sessao s = sessao(api, conta);
-        assertThat(api.requisicao().header("Authorization", "Bearer " + s.access())
+        assertThat(api.requisicao().header("Authorization", "Bearer " + s.access()).contentType("application/json")
+                .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)))
                 .post(ROTA + "/data-exports").statusCode()).isEqualTo(202);
         exportacoes.process();
         jdbc.update("insert into password_reset_tokens (id, user_id, token_hash, expires_at) "

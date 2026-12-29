@@ -3,6 +3,7 @@ package com.fintrack.users.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -11,11 +12,13 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
+import com.fintrack.shared.problem.SenhaAtualIncorretaException;
 import com.fintrack.users.application.port.in.DataExport;
 import com.fintrack.users.application.port.in.DataExportStatus;
 import com.fintrack.users.application.port.in.RequestDataExportCommand;
 import com.fintrack.users.application.port.out.ColetorDeDados;
 import com.fintrack.users.application.port.out.DataExportStore;
+import com.fintrack.users.application.port.out.UserStore;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -79,6 +82,7 @@ class DataExportServiceTest {
     private final Relogio relogio = new Relogio();
     private final Map<UUID, Linha> linhas = new LinkedHashMap<>();
     private final List<String> diario = new ArrayList<>();
+    private final List<String> diarioDaSenha = new ArrayList<>();
     private final List<EventoDeAuditoria> auditados = new ArrayList<>();
     private final List<UUID> coletados = new ArrayList<>();
     private boolean emTransacao;
@@ -203,8 +207,20 @@ class DataExportServiceTest {
         auditados.add(evento);
     };
 
+    private static final String CARIMBO = "test-carimbo";
+    /** A senha conferida em {@code auth} ainda é a da conta; o caso que a muda troca isto. */
+    private boolean senhaInalterada = true;
+    private final UserStore usuarios = mock(UserStore.class, chamada -> {
+        if (!chamada.getMethod().getName().equals("travarSeInalterado")) {
+            throw new AssertionError("chamada inesperada a users: " + chamada.getMethod().getName());
+        }
+        diarioDaSenha.add(chamada.getArgument(0) + " " + chamada.getArgument(1) + " "
+                + (emTransacao ? transacoes : 0) + " inseridos=" + diario.size());
+        return senhaInalterada;
+    });
+
     private final DataExportService servico =
-            new DataExportService(armazenamento, coletor, trilha, relogio, transacao);
+            new DataExportService(armazenamento, coletor, trilha, relogio, transacao, usuarios);
 
     private final Logger log = (Logger) LoggerFactory.getLogger(DataExportService.class);
     private final ListAppender<ILoggingEvent> registros = new ListAppender<>();
@@ -221,7 +237,39 @@ class DataExportServiceTest {
     }
 
     private DataExport pedir(UUID usuario) {
-        return servico.request(new RequestDataExportCommand(usuario, IP));
+        return servico.request(new RequestDataExportCommand(usuario, CARIMBO, IP));
+    }
+
+    @Test
+    void deve_reconferir_a_senha_com_a_linha_travada_antes_de_gravar_o_pedido() {
+        // prova: a senha vale no momento do efeito · mata: sem reconferência; fora da transação; depois de inserir
+        pedir(ANA);
+
+        assertThat(diarioDaSenha).containsExactly(ANA + " " + CARIMBO + " 1 inseridos=0");
+        assertThat(diario).containsExactly("inserir", "auditar");
+    }
+
+    @Test
+    void deve_recusar_sem_gravar_quando_a_senha_mudou_depois_de_conferida() {
+        // prova: senha trocada no meio não abre pedido · mata: reconferência ignorada
+        senhaInalterada = false;
+
+        assertThatThrownBy(() -> pedir(ANA)).isInstanceOf(SenhaAtualIncorretaException.class);
+
+        assertThat(linhas).isEmpty();
+        assertThat(auditados).isEmpty();
+    }
+
+    @Test
+    void nao_deve_entregar_o_id_do_pendente_quando_a_senha_mudou_depois_de_conferida() {
+        // prova: a senha vale também para o pedido repetido · mata: devolver o pendente antes de reconferir
+        DataExport pendente = pedir(ANA);
+        senhaInalterada = false;
+
+        assertThatThrownBy(() -> pedir(ANA)).isInstanceOf(SenhaAtualIncorretaException.class);
+
+        assertThat(linhas).containsOnlyKeys(pendente.id());
+        assertThat(auditados).hasSize(1);
     }
 
     @Test
@@ -473,6 +521,6 @@ class DataExportServiceTest {
         DataExport e = new DataExport(ANA, DataExportStatus.READY, INICIO, INICIO, INICIO, DADOS);
 
         assertThat(e.toString()).doesNotContain("test-marcador-do-export").contains(ANA.toString());
-        assertThat(new RequestDataExportCommand(ANA, IP).toString()).doesNotContain(IP);
+        assertThat(new RequestDataExportCommand(ANA, CARIMBO, IP).toString()).doesNotContain(IP, CARIMBO);
     }
 }

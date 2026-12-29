@@ -141,8 +141,9 @@ class UsersConfig {
         /** Uma instância para as três portas de exportação. */
         @Bean
         DataExportService dataExportService(DataExportStore exportacoes, ColetorDeDados coletor,
-                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes) {
-            return new DataExportService(exportacoes, coletor, trilha, clock, new TransactionTemplate(transacoes));
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager transacoes, UserStore usuarios) {
+            return new DataExportService(exportacoes, coletor, trilha, clock, new TransactionTemplate(transacoes),
+                    usuarios);
         }
 
         @Bean

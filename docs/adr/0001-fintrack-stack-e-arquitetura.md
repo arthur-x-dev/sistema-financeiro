@@ -429,7 +429,7 @@ Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrad
 | GET, PATCH | `/api/v1/users/me` | users | 1 |
 | PUT | `/api/v1/users/me/password` | auth (era users; ver nota de 2026-12-26) | 1 |
 | GET, POST | `/api/v1/users/me/consents`; DELETE `/api/v1/users/me/consents/{purpose}` | users | 1 |
-| POST | `/api/v1/users/me/data-exports` (202); GET `/api/v1/users/me/data-exports/{id}` | users | 1 |
+| POST | `/api/v1/users/me/data-exports` (202); GET `/api/v1/users/me/data-exports/{id}` | POST: auth (era users; ver nota de 2026-12-29, M-0034); GET: users | 1 |
 | DELETE | `/api/v1/users/me` (202, exclusão LGPD) | auth (era users; ver nota de 2026-12-29) | 1 |
 | GET | `/api/v1/admin/users` (ADMIN) | users | 1 |
 | GET | `/api/v1/institutions` | accounts | 2 |
@@ -476,6 +476,13 @@ porta de entrada dele. Alternativa recusada: controller em `users` com porta imp
 senha com limite de tentativas, encerra as sessões e apaga o cookie. O dado continua de `users`, que marca a conta pela porta
 de entrada dele e é dono do expurgo; `auth` apaga as suas tabelas ao ouvir o evento de `users`. Alternativa recusada:
 rota em `users`, sem pedir a senha.
+
+**Nota de 2026-12-29 (Arthur; origem: [M-0034](../mudancas/M-0034-senha-atual-no-pedido-de-exportacao.md), decisão 2).** Pelo
+mesmo motivo, `POST /api/v1/users/me/data-exports` mantém o endereço, mas o controller e o caso de uso do pedido moram em
+`auth`: o pedido passa a exigir a senha atual, para que um access token roubado não baste para baixar os dados, e usa o mesmo
+limite de tentativas da troca de senha e da exclusão. O pedido e o dado continuam de `users`, que o grava pela porta de
+entrada dele, e o `GET /api/v1/users/me/data-exports/{id}` fica em `users`, só com o bearer. Alternativa recusada: `POST` em
+`users` com porta implementada por `auth`, já recusada na nota da M-0012.
 
 ### 5. Integração bancária
 

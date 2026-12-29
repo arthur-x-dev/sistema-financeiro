@@ -15,6 +15,11 @@ spring:
     formcontent:
       filter:
         enabled: false
+  # Nenhuma rota recebe arquivo: ligado, o multipart é lido antes de achar a rota, e um corpo quebrado vira 500 anônimo.
+  # Quem criar a rota de upload religa e trata a MultipartException (M-0041).
+  servlet:
+    multipart:
+      enabled: false
   # Textos só por chave de messages*.properties (B20), em UTF-8, sem cair no locale do sistema; pt-BR é o padrão.
   messages:
     basename: messages

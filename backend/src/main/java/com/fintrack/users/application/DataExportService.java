@@ -3,6 +3,7 @@ package com.fintrack.users.application;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
+import com.fintrack.shared.problem.SenhaAtualIncorretaException;
 import com.fintrack.users.application.port.in.DataExport;
 import com.fintrack.users.application.port.in.DataExportStatus;
 import com.fintrack.users.application.port.in.FindDataExport;
@@ -12,6 +13,7 @@ import com.fintrack.users.application.port.in.RequestDataExportCommand;
 import com.fintrack.users.application.port.out.ColetorDeDados;
 import com.fintrack.users.application.port.out.DataExportStore;
 import com.fintrack.users.application.port.out.DataExportStore.PedidoPendente;
+import com.fintrack.users.application.port.out.UserStore;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,14 +43,16 @@ public final class DataExportService implements RequestDataExport, FindDataExpor
     private final TrilhaDeAuditoria trilha;
     private final Clock clock;
     private final TransactionOperations transacao;
+    private final UserStore usuarios;
 
     public DataExportService(DataExportStore exportacoes, ColetorDeDados coletor, TrilhaDeAuditoria trilha,
-            Clock clock, TransactionOperations transacao) {
+            Clock clock, TransactionOperations transacao, UserStore usuarios) {
         this.exportacoes = Objects.requireNonNull(exportacoes);
         this.coletor = Objects.requireNonNull(coletor);
         this.trilha = Objects.requireNonNull(trilha);
         this.clock = Objects.requireNonNull(clock);
         this.transacao = Objects.requireNonNull(transacao);
+        this.usuarios = Objects.requireNonNull(usuarios);
     }
 
     @Override
@@ -72,6 +76,10 @@ public final class DataExportService implements RequestDataExport, FindDataExpor
     }
 
     private DataExport pedir(RequestDataExportCommand comando) {
+        // travada até o commit: a troca de senha em curso é esperada e recusa o pedido, a que chega depois espera por ele
+        if (!usuarios.travarSeInalterado(comando.usuario(), comando.carimbo())) {
+            throw new SenhaAtualIncorretaException();
+        }
         // em laço: o job pode atender o pendente do vencedor entre a inserção recusada e a releitura
         while (true) {
             Optional<DataExport> pendente = exportacoes.buscarPendente(comando.usuario());

@@ -64,7 +64,17 @@ class LgpdExportacaoE2E {
     }
 
     private static Response pedir(ApiClient api, Sessao s) {
-        return api.requisicao().header("Authorization", "Bearer " + s.access()).post(ROTA);
+        return pedirCom(api, s, Cadastros.SENHA);
+    }
+
+    private static Response pedirCom(ApiClient api, Sessao s, String senha) {
+        return api.requisicao().header("Authorization", "Bearer " + s.access()).contentType("application/json")
+                .body(Cadastros.json(Map.of("currentPassword", senha))).post(ROTA);
+    }
+
+    private List<String> acoes(UUID usuario) {
+        return jdbc.queryForList("select action from audit_log where actor_user_id = ? and action like "
+                + "'DATA_EXPORT%' order by id", String.class, usuario);
     }
 
     private static Response ler(ApiClient api, String access, String id) {
@@ -125,6 +135,75 @@ class LgpdExportacaoE2E {
                 + "'data_export' and ip_hash is not null", String.class, s.usuario()))
                 .containsExactly("DATA_EXPORT_REQUESTED");
         assertThat(pedido(api, s)).as("depois de atendido, novo pedido").isNotEqualTo(id);
+    }
+
+    @Test
+    void nao_deve_abrir_pedido_so_com_o_access_token(ApiClient api) {
+        // prova: M-0034, token roubado não baixa os dados · mata: senha opcional ou não conferida; rota antiga sem corpo;
+        // recusa que grava o pedido
+        Sessao s = entrar(api);
+
+        Response semCorpo = ApiClient.semContrato(api.porta()).requisicao()
+                .header("Authorization", "Bearer " + s.access()).post(ROTA);
+        ProblemaHttp.exige(semCorpo, 415, "unsupported-media-type", ROTA);
+        Response errada = pedirCom(api, s, "test-senha-errada-123456");
+
+        ProblemaHttp.exige(errada, 400, "validation", ROTA);
+        assertThat(ProblemaHttp.campos(errada)).isEqualTo(List.of("currentPassword"));
+        assertThat(linhas(s.usuario())).isZero();
+        assertThat(acoes(s.usuario())).containsExactly("DATA_EXPORT_DENIED");
+    }
+
+    @Test
+    void nao_deve_revelar_o_pedido_pendente_a_quem_erra_a_senha(ApiClient api) {
+        // prova: o GET só com bearer depende de não se saber o id · mata: devolver o pendente antes de conferir a senha
+        Sessao s = entrar(api);
+        String id = pedido(api, s);
+
+        Response errada = pedirCom(api, s, "test-senha-errada-123456");
+
+        ProblemaHttp.exige(errada, 400, "validation", ROTA);
+        assertThat(errada.asString()).doesNotContain(id);
+        assertThat(linhas(s.usuario())).isEqualTo(1);
+    }
+
+    @Test
+    void deve_dividir_o_limite_de_erros_com_a_troca_de_senha_e_a_exclusao(ApiClient api) {
+        // prova: um orçamento só de palpites por usuário, no Redis de verdade · mata: chave própria da exportação (10
+        // palpites em vez de 5); erro que libera a contagem; sem limite
+        Sessao s = entrar(api);
+        for (int i = 0; i < 5; i++) {
+            assertThat(pedirCom(api, s, "test-senha-errada-123456").statusCode()).as("erro %d", i + 1).isEqualTo(400);
+        }
+
+        Response bloqueado = pedir(api, s);
+        ProblemaHttp.exige(bloqueado, 429, "rate-limited", ROTA);
+        assertThat(bloqueado.header("Retry-After")).isNotBlank();
+        Response troca = api.requisicao().header("Authorization", "Bearer " + s.access())
+                .contentType("application/json").body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA,
+                        "newPassword", "test-senha-nova-bloqueada-123")))
+                .put("/api/v1/users/me/password");
+        Response exclusao = api.requisicao().header("Authorization", "Bearer " + s.access())
+                .contentType("application/json").body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)))
+                .delete("/api/v1/users/me");
+
+        assertThat(troca.statusCode()).as(troca.asString()).isEqualTo(429);
+        assertThat(exclusao.statusCode()).as(exclusao.asString()).isEqualTo(429);
+        assertThat(linhas(s.usuario())).isZero();
+        assertThat(acoes(s.usuario())).filteredOn("DATA_EXPORT_DENIED"::equals).hasSize(5);
+        assertThat(acoes(s.usuario())).filteredOn("DATA_EXPORT_BLOCKED"::equals).hasSize(1);
+    }
+
+    @Test
+    void deve_zerar_a_contagem_quando_o_pedido_e_aceito(ApiClient api) {
+        // prova: quem acerta não acumula erros · mata: reserva nunca liberada
+        Sessao s = entrar(api);
+        for (int rodada = 0; rodada < 2; rodada++) {
+            for (int i = 0; i < 4; i++) {
+                assertThat(pedirCom(api, s, "test-senha-errada-123456").statusCode()).isEqualTo(400);
+            }
+            pedido(api, s);
+        }
     }
 
     @Test
