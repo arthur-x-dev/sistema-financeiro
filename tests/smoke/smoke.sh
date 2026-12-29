@@ -140,8 +140,13 @@ for par in BANK_SHARING:204 BANK_SHARING:404 TERMS:409; do
 done
 
 # 7b3. M-0014: exportação contra o compose, com o usuário do passo 7: o pedido é 202 e o job (cron de 1 min) o deixa
-#      READY em até 100 s, sem hash nenhum no corpo.
+#      READY em até 100 s, sem hash nenhum no corpo. M-0034: o pedido leva a senha atual, num arquivo, fora do argv; sem
+#      corpo é 415.
 codigo="$(com_token -X POST "$eu/data-exports")"
+[ "$codigo" = "415" ] && ok "pedir exportação sem a senha: 415" || falha "pedir exportação sem a senha: $codigo (esperado 415)"
+printf '{"currentPassword":"%s"}' "$senha" > "$trabalho/exportacao"
+codigo="$(com_token -X POST -H 'Content-Type: application/json' --data-binary "@$trabalho/exportacao" "$eu/data-exports")"
+rm -f "$trabalho/exportacao"
 [ "$codigo" = "202" ] && ok "pedir exportação: 202" || falha "pedir exportação: $codigo (esperado 202)"
 export_id="$(json "d['id']" < "$trabalho/eu")"
 situacao=""

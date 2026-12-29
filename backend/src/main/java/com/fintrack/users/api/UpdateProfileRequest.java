@@ -2,6 +2,8 @@ package com.fintrack.users.api;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import com.fintrack.shared.web.NomeDeExibicao;
+import com.fintrack.shared.web.TextoEstrito;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Pattern;
 import tools.jackson.databind.annotation.JsonDeserialize;

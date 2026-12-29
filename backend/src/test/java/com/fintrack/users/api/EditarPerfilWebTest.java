@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -58,8 +57,6 @@ class EditarPerfilWebTest {
     private static final UUID ANA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
     private static final UserProfile DEPOIS = new UserProfile(ANA, "test-ana@exemplo.com", "Teste Nova",
             List.of("USER"), "pt-BR", "America/Recife", 8);
-    /** U+202E (inverte a escrita) e U+2066 (isolamento bidi), montados por código para não sujar o fonte. */
-    private static final String RLO = Character.toString(0x202E);
 
     @Autowired
     MockMvc mvc;
@@ -197,42 +194,22 @@ class EditarPerfilWebTest {
         verifyNoInteractions(edicao);
     }
 
-    static Stream<String> nomesInvalidos() {
-        return Stream.of("", "   ", "a".repeat(101), "Ana\u0000", "Ana\nBia", "Ana\tBia", "Ana\u007f", "Ana\u0085",
-                "Ana" + RLO + "gpj.exe", "Ana" + Character.toString(0x2066), "Ana" + Character.toString(0x200F),
-                "Ana" + Character.toString(0x061C), "Ana" + Character.toString(0x2028) + "Bia", "Ana\ud800", "\udc00Ana",
-                "\u00a0\u00a0", "\u200b\u200d", "\u3000");
-    }
-
     @ParameterizedTest
-    @MethodSource("nomesInvalidos")
+    @MethodSource("com.fintrack.testsupport.NomesDeExibicao#invalidos")
     void deve_recusar_o_nome_vazio_longo_de_controle_bidi_ou_invisivel(String nome) throws Exception {
         // prova: lixo de fora não chega ao banco · mata: sem strip; sem teto; U+0000 (500 no Postgres); surrogate solto
         recusado(corpo("displayName", nome), "displayName");
     }
 
-    /** Só caracteres que não se desenham: preenchedores, marca solta (Mn, Mc, Me), uso privado e não atribuído. */
-    static Stream<String> nomesEmBranco() {
-        return IntStream.of(0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0xFE0F, 0x0903, 0x20DD, 0xE000, 0x0378)
-                .mapToObj(Character::toString);
-    }
-
     @ParameterizedTest
-    @MethodSource("nomesEmBranco")
+    @MethodSource("com.fintrack.testsupport.NomesDeExibicao#emBranco")
     void deve_recusar_o_nome_sem_nenhum_caractere_que_se_desenhe(String nome) throws Exception {
         // prova (emenda): nome em branco não passa · mata: «visível» como «não é espaço nem formato»
         recusado(corpo("displayName", nome), "displayName");
     }
 
-    /** O que não se desenha continua aceito ao lado do que se desenha. */
-    static Stream<String> nomesComAcompanhante() {
-        return Stream.of("e" + Character.toString(0x0301), "Jose" + Character.toString(0x0301),
-                Character.toString(0x2764) + Character.toString(0xFE0F), "Ana" + Character.toString(0x3164),
-                "Ana" + Character.toString(0x2800) + "Bia", "A" + Character.toString(0xE000));
-    }
-
     @ParameterizedTest
-    @MethodSource("nomesComAcompanhante")
+    @MethodSource("com.fintrack.testsupport.NomesDeExibicao#comAcompanhante")
     void deve_aceitar_marca_variacao_e_preenchedor_junto_de_um_caractere_visivel(String nome) throws Exception {
         // prova (emenda): a regra é «ao menos um visível», não «todos» · mata: recusar qualquer marca ou preenchedor
         // (acento decomposto e emoji com U+FE0F deixariam de entrar)
@@ -243,13 +220,8 @@ class EditarPerfilWebTest {
         assertThat(recebido().displayName()).isEqualTo(nome);
     }
 
-    static Stream<String> nomesValidos() {
-        return Stream.of("A", "a".repeat(100), "Ana D'Ávila-Souza Jr.", "José  da Silva",
-                "\ud83d\udc69\u200d\ud83d\udcbb", "\ud83d\ude00".repeat(50), "\u0639\u0644\u064a", "<b>Ana</b>");
-    }
-
     @ParameterizedTest
-    @MethodSource("nomesValidos")
+    @MethodSource("com.fintrack.testsupport.NomesDeExibicao#validos")
     void deve_aceitar_o_nome_legitimo_como_veio(String nome) throws Exception {
         // prova: emoji composto (ZWJ), outros alfabetos e limite de 100 · mata: banir toda a categoria Cf; teto 99
         anaEntrou();
