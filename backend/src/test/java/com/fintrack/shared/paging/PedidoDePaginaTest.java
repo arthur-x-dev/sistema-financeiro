@@ -103,6 +103,16 @@ class PedidoDePaginaTest {
     }
 
     @Test
+    void deve_tratar_como_ausente_quando_o_sort_vem_vazio() {
+        // prova (M-0033): sort= é parâmetro não informado, como o texto em branco acima · mata: isBlank trocado por
+        // == null no vazio; recusar com 400 só o vazio
+        PedidoDePagina p = PedidoDePagina.de(0, 20, "", PERMITIDOS);
+
+        assertThat(p.campo()).isNull();
+        assertThat(p.direcao()).isNull();
+    }
+
+    @Test
     void deve_recusar_qualquer_sort_quando_a_lista_branca_do_recurso_esta_vazia() {
         assertThatThrownBy(() -> PedidoDePagina.de(0, 20, "nome,asc", Set.of())).isInstanceOf(RuntimeException.class);
     }
