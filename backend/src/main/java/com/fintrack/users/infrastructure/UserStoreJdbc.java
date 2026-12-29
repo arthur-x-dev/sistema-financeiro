@@ -25,9 +25,10 @@ class UserStoreJdbc implements UserStore {
     /** Chave da trava de sessão do cadastro (um número fixo da aplicação); a exclusão de conta usa a mesma. */
     static final long TRAVA_DO_CADASTRO = 7_006_001L;
 
+    // o lower é o do banco, o mesmo que o citext aplica ao comparar; o do Java difere (Σ final, İ)
     private static final String INSERT_USUARIO = "insert into users (id, email, password_hash, display_name, roles, "
             + "status, locale, timezone, email_verified_at, created_at, updated_at, created_by, version, deleted_at) "
-            + "values (?, ?, ?, ?, ?, 'ACTIVE', 'pt-BR', 'America/Sao_Paulo', null, ?, ?, null, 0, null)";
+            + "values (?, lower(cast(? as text)), ?, ?, ?, 'ACTIVE', 'pt-BR', 'America/Sao_Paulo', null, ?, ?, null, 0, null)";
 
     private static final String INSERT_CONSENTIMENTO = "insert into consents (id, user_id, purpose, policy_version, "
             + "granted_at, revoked_at, created_at, updated_at, created_by, version) "

@@ -15,7 +15,6 @@ import com.github.f4b6a3.uuid.UuidCreator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -76,14 +75,15 @@ public final class RegisterUserService implements RegisterUser {
             papeis = List.of("USER", "ADMIN");
         }
         UUID id = UuidCreator.getTimeOrderedEpoch(agora);
-        String email = comando.email().toLowerCase(Locale.ROOT);
-        usuarios.inserir(new NovoUsuario(id, email, hasher.hash(comando.password()), comando.displayName(), papeis,
-                agora));
+        usuarios.inserir(new NovoUsuario(id, comando.email(), hasher.hash(comando.password()), comando.displayName(),
+                papeis, agora));
         for (ConsentPurpose finalidade : comando.consents()) {
             usuarios.inserirConsentimento(id, finalidade, versaoDaPolitica, agora);
         }
         trilha.registrar(new EventoDeAuditoria(id, ACAO, TIPO_DA_ENTIDADE, id, comando.ip(),
                 Map.of("roles", papeis)));
+        // quem baixa a caixa do e-mail é o banco: a resposta leva o que ficou gravado
+        String email = usuarios.buscarPerfil(id).orElseThrow().email();
         return new RegisteredUser(id, email, comando.displayName(), papeis);
     }
 }
