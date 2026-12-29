@@ -2,9 +2,10 @@
 id: M-0041
 titulo: Parar de ler multipart enquanto nenhuma rota recebe upload, para o corpo ruim não virar 500
 origem: TODO.md, item «Multipart truncado dá 500 `internal`» (achado no 2º confronto da M-0016)
-status: expectativa
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: b1511e1
+ultimo_commit: c7654d3
 arquivos:
   - backend/src/main/resources/application.yml
   - docs/adr/0004-*.md   # só a nota datada sobre a premissa da P2, pelo tech-lead (D2)
@@ -140,3 +141,36 @@ procura o nome entre as partes e analisa o corpo.
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME.** O diff faz o pedido e só o pedido: a propriedade, o comentário dela e a nota no ADR-0004, que é
+verdade no código. Nenhum desvio, nenhuma causa a propor. Confronto de 2026-12-29 sobre `b1511e1` mais a árvore sem commit.
+
+**Suíte** (rodada pelo loop principal, antes do 26º caso): `task cover` verde (1163 de unidade, 572 de IT e E2E, com
+`MultipartIT` 25/25, `ContratoDeErroWebTest` 43/43 e o gate de cobertura), `task lint` e `task api:check` verdes;
+`api.yml` sem diff. `MultipartIT` com o 26º caso: 26/26, num clone.
+
+**Caso acrescentado neste confronto** (porta de gestão, que a ficha declarava não medida):
+`deve_responder_200_quando_o_multipart_truncado_chega_na_saude_da_porta_de_gestao`. Com o multipart ligado, a porta de
+gestão respondia 500 `internal`, com `ERROR`, a todo multipart que passasse pela segurança, inclusive bem formado num
+`GET /actuator/health`; agora responde a rota (200, 404, 405 ou 401). `MultipartIT` passa a ter 26 casos.
+
+| Mutante no `application.yml` | Resultado |
+|---|---|
+| `spring.servlet.multipart.enabled: true` | morre: 23 de 26 falham (sobram as 3 guardas) |
+| `resolve-lazily: true` no lugar de `enabled: false` | morre: 2 falham (rota com parâmetro e porta de gestão) |
+| chave errada (`enable: false`) | morre: a aplicação não sobe (`MultipartProperties` recusa campo desconhecido) |
+
+**Ataques, sem achado contra a ficha** (sondas descartadas):
+- 500 anônimo da mesma família: nenhum 500 nem `ERROR` na varredura de `Content-Type` malformado, `charset` inválido,
+  formulário quebrado e `chunked` inválido em rota pública, protegida e inexistente. `Transfer-Encoding` desconhecido
+  (`xpto`, `identity`) dá 501 `internal` do conector, sem `ERROR`, como a C4 manda.
+- Corpo grande que ninguém lê (1 a 100 MB): sem arquivo temporário e sem crescimento relevante do heap; acima de 2 MB o
+  Tomcat responde e fecha, como em `text/plain`. Com o multipart ligado, um upload anônimo parado no meio gravava 512 KB
+  em disco e não recebia resposta.
+- `ConteudoGrandeIT`: fora o 413 de multipart, que deixou de existir, as garantias (problem+json, `type`, textos do
+  bundle, `correlationId`) seguem na fatia e no `ErroForaDoDispatcherIT`.
+
+**Fora da ficha, anterior a ela, para o `TODO.md`:** com `Accept` malformado (`;;;`, `a`), o erro de rota sai **sem corpo**
+(400 e 415 no `register`; o JSON se comporta igual com o multipart ligado), contra a C1 e a C7 do ADR-0004.
+
+**Pendente (loop principal):** riscar o item do `TODO.md`, anotar lá o que a ficha do upload precisa fazer e o item acima.

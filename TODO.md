@@ -104,7 +104,12 @@
   `ADMIN` na cadeia de segurança, e cada consulta fica na trilha sem o texto buscado. Causa do 1º, proposta e a confirmar pelo Arthur:
   `E` (a ficha não previu a consulta que o Tomcat não decodifica: 500, com o texto buscado no log).
 - [ ] **`content` e `page` opcionais no contrato da página** (M-0016): `Pagina` e `Metadados` (`shared/paging`) sem `required`. Entra na M-0035.
-- [ ] **Multipart truncado dá 500 `internal`**, até em rota pública (achado no 2º confronto da M-0016, anterior a ela). Ficha própria.
+- [x] **M-0041** (upload truncado): fechada CONFORME no 1º confronto em 2026-12-29. O multipart fica desligado até haver rota que receba
+  arquivo (nota no ADR-0004); o pedido recebe a resposta da rota, e não 500.
+- [ ] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
+  413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
+- [ ] **`Accept` malformado deixa o erro sem corpo** (achado no confronto da M-0041, anterior a ela): com `;;;` ou `a`, o 400, o 404, o 405, o
+  406 e o 415 saem sem `ProblemDetail`, contra as regras C1 e C7 do ADR-0004. Ficha própria.
 - [x] **M-0038** (downloads do Maven): fechada CONFORME no 1º confronto em 2026-12-29. `task wrapper:aquecer` antes de cada job com
   Java, nova tentativa em 429 e 5xx pelo `.mvn/maven.config`, e cache mount no `backend/Dockerfile`.
 - [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
@@ -180,9 +185,8 @@
 - **`UserRegistered` em memória** (P6 da M-0006): ouvinte que falhe depois do commit devolve 500 com o usuário gravado;
   sem outbox até alguém precisar.
 - **Argon2 dentro da transação do cadastro** (M-0006): a conexão e a trava consultiva ficam presas ~100 ms por cadastro.
-- **Folga do `task test`**: 1 min 25 s no pior caso medido na M-0006, contra o limite de 90 s. Na M-0027,
-  1 min 15 s a 1 min 19 s sozinho e 1 min 35 s com o `task scan` em paralelo. Na M-0007,
-  1 min 39 s com a bateria do login: passou do limite, aceito no gate; reduzir numa ficha própria, sem cortar teste.
+- **Folga do `task test`**: 68 s e 77 s em 2026-12-29, com a máquina quase livre e 1191 testes, contra o limite de 90 s. As passagens do
+  limite vistas antes (até 1 min 39 s, M-0007 e M-0027) foram com outra carga ao lado. Medir de novo se a suíte crescer.
 - **Mutante «senha no `toString()` do comando» sem prova** (M-0006): o hook de segredos recusa o `Edit` do mutante.
 - **PIT não cobre `shared.audit`** (buraco declarado da M-0005): mesma ficha de configuração do PIT de `shared.paging`/`shared.problem`.
 - **`env.yml` não existe** e a M-0005 trouxe `POSTGRES_APP_PASSWORD`, `FINTRACK_AUDIT_IP_HMAC_KEY` e
