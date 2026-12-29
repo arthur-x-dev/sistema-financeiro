@@ -161,6 +161,23 @@ class ExportacaoComTrocaDeSenhaIT {
         assertThat(pedidos(conta.email())).isEqualTo(1);
     }
 
+    @Test
+    void deve_fazer_a_exclusao_esperar_o_pedido_aberto_e_nao_deixar_export_na_conta_excluida() throws Exception {
+        // prova: pedido e exclusão juntos não dão impasse nem deixam export para trás · mata: travar numa transação
+        // separada (a exclusão confirma no meio e o pedido é gravado depois de ela apagar os exports)
+        Conta conta = conta();
+
+        List<HttpResponse<String>> r = juntos(ANTES_DE_GRAVAR_PEDIDO, () -> exportar(conta),
+                () -> pedir("DELETE", "/api/v1/users/me",
+                        Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)), conta.access(), null),
+                () -> assertThat(loginCom(conta.email(), Cadastros.SENHA))
+                        .as("a exclusão não confirma enquanto o pedido está aberto").isEqualTo(200));
+
+        assertThat(r.get(0).statusCode()).as(r.get(0).body()).isEqualTo(202);
+        assertThat(r.get(1).statusCode()).as(r.get(1).body()).isEqualTo(202);
+        assertThat(pedidos(conta.email())).isZero();
+    }
+
     private interface Sonda {
         void conferir() throws Exception;
     }
