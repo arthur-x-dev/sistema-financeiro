@@ -43,13 +43,15 @@ def valor(texto: str) -> str:
 
     Entre aspas, o `#` é do valor. Fora delas, só o `#` precedido de espaço abre comentário (como no
     YAML): `src/c#/x.ts` fica inteiro. Sem isto, `expectativa_commit: abc  # …` virava um hash que não
-    existe e `- docs/security/**  # …` um glob que não casa com nada.
+    existe e `- docs/security/**  # …` um glob que não casa com nada. Campo vazio seguido de comentário é vazio.
     """
     texto = texto.strip()
     if texto[:1] in ("'", '"'):
         fim = texto.find(texto[0], 1)
         if fim > 0:
             return texto[1:fim]
+    if texto.startswith("#"):
+        return ""
     return re.split(r"\s#", texto, maxsplit=1)[0].strip()
 
 
@@ -68,11 +70,13 @@ def lista(fm: str, nome: str) -> list:
             resto = l.split(":", 1)[1].strip()
             fecha = resto.find("]") if resto.startswith("[") else -1
             if fecha > 0:  # a lista em linha; o que vem depois do `]` (o comentário) não conta
-                return [valor(x) for x in resto[1:fecha].split(",") if x.strip()]
+                return [v for v in map(valor, resto[1:fecha].split(",")) if v]
             continue
         if dentro:
             if l.startswith("  - ") or l.startswith("- "):
-                out.append(valor(l.split("-", 1)[1]))
+                item = valor(l.split("-", 1)[1])
+                if item:
+                    out.append(item)
             elif l.strip() == "" or l.lstrip().startswith("#"):
                 continue
             elif not l.startswith(" "):

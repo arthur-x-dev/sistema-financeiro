@@ -26,7 +26,11 @@ Sempre liberados, mesmo com ficha em execução: `docs/mudancas/**`, `TODO.md` e
 `task confrontar -- <id>` é a metade mecânica: arquivo fora de `arquivos:` (causa `I`), teste declarado
 que não existe (`E`), artefato que não acompanhou (`R`). A janela vai de `expectativa_commit` ao `HEAD`,
 mais o não commitado; `--desde <sha>`/`inicio_commit:` abre a janela depois e `--ate <sha>`/`ultimo_commit:`
-fecha antes, quando os commits de outra ficha caem no meio. A metade semântica é do `qa-tester`, nunca de
+fecha antes, quando os commits de outra ficha caem no meio. Referência que o git não resolve, ou janela sem nenhum
+arquivo além da ficha e do `TODO.md`, é DIVERGE: nada foi comparado. O arquivo fora do escopo que outra ficha aberta
+(`expectativa`, `em-execucao` ou `confrontada`) declara por caminho exato em `testes:` ou `arquivos:` é descontado do
+FORA e aparece como `~ <arquivo> (M-NNNN)`; glob alheio não desconta. `artefatos:` aceita glob, que só decide se o
+artefato está parado e não amplia o escopo. A metade semântica é do `qa-tester`, nunca de
 quem implementou: o diff faz o **O quê**, só ele, e os testes de `testes:` viraram verdes **sem terem
 sido alterados para passar**. Teste ajustado ao diff é exatamente o que o confronto existe para
 impedir, e o relatório mecânico não o pega (os arquivos de `testes:` ficam fora da checagem de escopo):
