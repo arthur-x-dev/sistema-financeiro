@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fintrack.auth.application.port.in.Authenticate;
@@ -195,7 +196,8 @@ class AcceptNaoAtendidoWebTest {
 
     static Stream<Arguments> rotasComCorpoEAcceptRecusado() {
         return ROTAS.stream().filter(Rota::corpo)
-                .flatMap(r -> Stream.of(XML, ILEGIVEL, "text/html").map(accept -> Arguments.of(r, accept)));
+                .flatMap(r -> Stream.of(XML, ILEGIVEL, "text/html", "application/yaml")
+                        .map(accept -> Arguments.of(r, accept)));
     }
 
     // prova: 406 e nenhum caso de uso chamado (conta, sessão, trilha, e-mail, cota, exportação) em toda rota que
@@ -286,12 +288,14 @@ class AcceptNaoAtendidoWebTest {
 
     // prova: para Accept de fronteira, ou a resposta é o sucesso ou é 406 sem o caso de uso ter rodado; charset que
     // o conversor não escreve é o que o produces sozinho deixa passar (500 ou 406 depois do handler) · mata: só
-    // declarar produces; checagem que aceita o primeiro tipo compatível sem olhar o charset que o Spring vai escolher
+    // declarar produces; checagem que aceita o primeiro tipo compatível sem olhar o charset que o Spring vai escolher;
+    // checagem que só olha os tipos de JSON, quando o Spring também escreve YAML e escolhe o YAML com charset ruim
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"application/json;charset=ISO-8859-1", "application/json;charset=ISO-8859-1, */*",
         "application/json;charset=nao-existe", "*/*;charset=ISO-8859-1", "application/json;charset=UTF-16",
         "application/json;q=0", "application/json;v=2", "application/xml, application/json;q=0.5",
-        "application/x-ndjson", "application/problem+json", "application/vnd.exemplo+json"})
+        "application/x-ndjson", "application/problem+json", "application/vnd.exemplo+json",
+        "application/yaml;charset=ISO-8859-1, application/json", "application/yaml;charset=ISO-8859-1, */*"})
     void deve_dar_200_ou_406_sem_efeito_qualquer_que_seja_o_accept(String accept) throws Exception {
         when(login.login(any())).thenReturn(Optional.of(new LoginResult("test-access", Duration.ofMinutes(15),
                 "test-refresh", Duration.ofDays(30))));
@@ -332,6 +336,18 @@ class AcceptNaoAtendidoWebTest {
 
         mvc.perform(ROTAS.get(1).pedido().header(HttpHeaders.ACCEPT, accept))
                 .andExpect(status().isOk());
+    }
+
+    // prova: a API só fala JSON; o cliente que prefere YAML e aceita JSON recebe JSON · mata: deixar o conversor de
+    // YAML, que vem com o springdoc, entre os conversores da aplicação
+    @Test
+    void deve_responder_json_quando_o_accept_prefere_yaml_e_admite_json() throws Exception {
+        when(login.login(any())).thenReturn(Optional.of(new LoginResult("test-access", Duration.ofMinutes(15),
+                "test-refresh", Duration.ofDays(30))));
+
+        mvc.perform(ROTAS.get(1).pedido().header(HttpHeaders.ACCEPT, "application/yaml, application/json"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
     }
 
     // ---- o que uma rota nova não pode esquecer ------------------------------------------------------------------
