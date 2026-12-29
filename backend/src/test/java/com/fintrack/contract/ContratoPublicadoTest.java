@@ -109,6 +109,25 @@ class ContratoPublicadoTest {
     }
 
     @Test
+    void deve_mostrar_o_cabecalho_ou_o_campo_que_nao_pode_faltar_quando_a_entrada_o_tem() {
+        // prova: sem @Email, o exemplo de 400 aponta a entrada obrigatória da rota, não o corpo genérico · mata: sem a
+        // regra do cabeçalho obrigatório ou sem a do @NotNull, a rota cai em «body», que ela também devolve e por isso
+        // passa nos outros casos
+        Map<String, List<String>> visto = new LinkedHashMap<>();
+        for (Exemplo e : exemplosDeErro()) {
+            errosDe(e).forEach(erro -> visto.computeIfAbsent(erro.operacao(), k -> new ArrayList<>())
+                    .add(erro.field() + ": " + erro.message()));
+        }
+        String naoNulo = Mensagens.ptBr("jakarta.validation.constraints.NotNull.message");
+        assertThat(visto)
+                .containsEntry("PATCH /api/v1/users/me",
+                        List.of("If-Match: " + Mensagens.ptBr("validation.obrigatorio")))
+                .containsEntry("PUT /api/v1/users/me/password", List.of("currentPassword: " + naoNulo))
+                .containsEntry("POST /api/v1/users/me/consents", List.of("purpose: " + naoNulo))
+                .containsEntry("DELETE /api/v1/users/me", List.of("currentPassword: " + naoNulo));
+    }
+
+    @Test
     void deve_marcar_como_required_todo_campo_de_resposta_que_a_api_nunca_omite() {
         // prova: o cliente gerado não trata como opcional o que sempre vem · mata: Pagina e Metadados sem required;
         // correlationId opcional; registro de resposta novo sem requiredMode
