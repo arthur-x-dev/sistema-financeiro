@@ -150,4 +150,19 @@ class WorkflowsCacheDoWrapperTest {
             assertThat(com(setup, "cache")).as("cache do setup-java no job %s de %s", j[1], j[0]).isEqualTo("maven");
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void deve_aquecer_o_wrapper_antes_do_alvo_do_estagio_quando_o_job_tem_maven() {
+        // prova (M-0038): o primeiro `run:` de cada job com Java é `task wrapper:aquecer`, já com o cache restaurado
+        // mata: um job sem o passo (por exemplo o noturno `propriedades`); aquecer depois do alvo do estágio
+        for (Object[] j : jobsComMaven()) {
+            List<Map<String, Object>> passos = (List<Map<String, Object>>) j[2];
+            int primeiroRun = indice(passos, p -> p.get("run") != null);
+            assertThat(String.valueOf(passos.get(primeiroRun).get("run")).strip())
+                    .as("primeiro run do job %s de %s", j[1], j[0]).isEqualTo("task wrapper:aquecer");
+            assertThat(indice(passos, p -> usa(p, "go-task/setup-task@"))).as("setup-task no job %s", j[1])
+                    .isGreaterThanOrEqualTo(0).isLessThan(primeiroRun);
+        }
+    }
 }
