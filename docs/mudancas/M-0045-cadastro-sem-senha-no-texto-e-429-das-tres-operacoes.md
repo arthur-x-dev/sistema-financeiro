@@ -2,8 +2,9 @@
 id: M-0045
 titulo: Tirar a senha do toString do cadastro e dizer no 429 que a contagem é das três operações
 origem: pedido do Arthur em 2026-12-29 (dois itens do TODO.md, achados no confronto da M-0034)
-status: expectativa
-expectativa_commit:
+status: fechada
+expectativa_commit: 260d6dc
+ultimo_commit: 3f12dcb
 arquivos:
   - backend/src/main/java/com/fintrack/auth/api/CadastroRequest.java
   - backend/src/main/resources/messages.properties
@@ -73,3 +74,28 @@ atual, que a contagem de erros é uma só para a troca de senha, a exclusão da 
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**CONFORME** (2026-12-29). O diff faz o que dizem «O quê» e «Como», sem sair de `arquivos:`; dois buracos de teste foram
+fechados no próprio confronto.
+
+- **Suíte** com o diff: `cover` (1370 e 633, sem falha, `OpenApiSnapshotIT` verde), `lint` verde e `api:check` só com
+  `request-body-added-required`, a quebra já aprovada da M-0034. Com o teste novo: `test` (1371, sem falha) e `lint` verdes.
+- **429:** os três serviços contam em `troca-de-senha:<usuario>`, o login conta por e-mail e só as três rotas usam as três
+  chaves de texto. No `api.yml`, comparado como YAML, só as três descrições mudaram.
+- **Varredura:** importa todo o `com.fintrack` compilado, sem depender de ordem de carga.
+
+| Mutante | Resultado |
+|---|---|
+| apagar o `toString` do `CadastroRequest` | morto pelos dois casos do record |
+| record novo aninhado com `apiKey`, sem `toString` | morto pela varredura (`Novo.apiKey`) |
+| record novo chamado `Campo`, com `chave` | **sobrevivia**: a exceção valia pelo nome simples. Morto depois do ajuste |
+| texto antigo da troca só no `messages_pt_BR.properties` | morto pelo caso do `ContratoPublicadoTest` |
+
+**Ajustes no teste** (`PedidosSemSegredoNoTextoTest`):
+
+- as duas exceções passaram a valer pelo nome completo da classe;
+- caso novo `nao_deve_imprimir_os_dados_na_resposta_da_exportacao`. Passa, mas **não foi provado por mutante**: o
+  `DataExportResponse.java` não está em `arquivos:`, e o confronto não o altera.
+
+**Sem cobertura,** além dos limites declarados: a varredura só olha texto, `char[]` e `byte[]`; um segredo embrulhado em
+outro tipo (`Optional<String>`, `Map`) passaria.
