@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.testsupport.Mensagens;
 import com.fintrack.testsupport.Repo;
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -46,6 +49,35 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_dizer_em_todo_429_da_senha_atual_que_a_contagem_e_das_tres_operacoes() throws IOException {
+        // prova: quem lê o contrato sabe que o bloqueio vale nas três rotas · mata: «só a troca de senha fica
+        // bloqueada»; corrigir só o api.yml, ou só um dos bundles
+        List<String> descricoes = new ArrayList<>();
+        for (Object caminho : mapa(doc.get("paths")).values()) {
+            for (Map.Entry<String, Object> op : mapa(caminho).entrySet()) {
+                if (METODOS.contains(op.getKey())) {
+                    Object recusa = mapa(mapa(op.getValue()).get("responses")).get("429");
+                    if (recusa != null && String.valueOf(mapa(recusa).get("description")).contains("senha atual")) {
+                        descricoes.add(String.valueOf(mapa(recusa).get("description")));
+                    }
+                }
+            }
+        }
+        assertThat(descricoes).as("429 da senha atual no api.yml").hasSize(3);
+        for (String arquivo : List.of("messages.properties", "messages_pt_BR.properties")) {
+            Properties bundle = new Properties();
+            bundle.load(new StringReader(Repo.ler(Repo.doRepositorio("backend/src/main/resources/" + arquivo))));
+            for (String rota : List.of("troca", "exclusao", "exportacao.pedir")) {
+                descricoes.add(bundle.getProperty("openapi." + rota + ".429"));
+            }
+        }
+
+        assertThat(descricoes).allSatisfy(d -> assertThat(d)
+                .contains("troca de senha", "exclusão da conta", "pedido de exportação", "login não")
+                .doesNotContain("só a troca"));
+    }
 
     @Test
     void deve_apontar_no_instance_o_caminho_da_propria_rota_em_todo_exemplo_de_erro() {

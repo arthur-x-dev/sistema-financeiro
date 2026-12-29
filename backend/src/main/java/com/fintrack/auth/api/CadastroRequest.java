@@ -37,4 +37,9 @@ record CadastroRequest(
     CadastroRequest {
         displayName = displayName == null ? null : displayName.strip();
     }
+
+    @Override
+    public String toString() {
+        return "CadastroRequest[]";
+    }
 }
