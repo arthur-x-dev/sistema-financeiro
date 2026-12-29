@@ -182,6 +182,7 @@ class CadastroWebTest {
                 Arguments.of("senha com 11 caracteres", Cadastros.corpoCom(EMAIL, "password", "test-12345a"), "password"),
                 Arguments.of("senha com 129 caracteres", Cadastros.corpoCom(EMAIL, "password", "t".repeat(129)), "password"),
                 Arguments.of("nome ausente", Cadastros.corpoSem(EMAIL, "displayName"), "displayName"),
+                Arguments.of("nome nulo", Cadastros.corpoCom(EMAIL, "displayName", null), "displayName"),
                 Arguments.of("nome vazio", Cadastros.corpoCom(EMAIL, "displayName", ""), "displayName"),
                 Arguments.of("nome em branco", Cadastros.corpoCom(EMAIL, "displayName", "   "), "displayName"),
                 Arguments.of("nome com 101 caracteres", Cadastros.corpoCom(EMAIL, "displayName", "n".repeat(101)), "displayName"),
