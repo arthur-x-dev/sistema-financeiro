@@ -110,6 +110,10 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0017** (documentação do backend da Fase 1): fechada CONFORME no 2º confronto em 2026-12-29. O `task test` confere o `README.md` e o
+  `docs/security.md` contra o código, e o `task smoke` executa o roteiro. Causas do 1º, propostas e a confirmar pelo Arthur: `I` e `E`.
+- [ ] **Não há como promover uma conta a `ADMIN`** (M-0017): só a primeira conta, em `FIRST_USER_ONLY` com o banco vazio. Quem começou no modo
+  `OPEN` fica sem administrador. Decisão do Arthur: criar um caminho (e qual) ou manter assim.
 - [x] **M-0044** (`Accept` recusado antes de gravar, e erro que não se anexa à resposta já começada): fechada CONFORME no 2º confronto em
   2026-12-29. A API só responde JSON; o conversor de YAML, que vinha com o springdoc, saiu. Causa do 1º, proposta e a confirmar pelo
   Arthur: `E` (a ficha não considerou o YAML).
