@@ -301,7 +301,7 @@ class ContratoDeErroWebTest {
     @Test
     @WithMockUser
     void deve_responder_413_content_too_large_quando_o_corpo_passa_do_limite() throws Exception {
-        // quando: o DispatcherServlet lança MaxUploadSizeExceededException em qualquer rota
+        // quando: a exceção de limite de upload chega ao advice (nenhuma rota de produto a lança hoje, M-0041)
         mvc.perform(post(BASE + "/grande"))
 
                 // então: código próprio, nada de «validation» sem campo
