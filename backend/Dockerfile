@@ -9,7 +9,8 @@ COPY .mvn .mvn
 COPY backend/pom.xml backend/pom.xml
 COPY backend/config backend/config
 COPY backend/src/main backend/src/main
-RUN ./mvnw -B -q -f backend/pom.xml -DskipTests package \
+# O cache de /root/.m2 poupa os downloads do build local; o runner do CI não o preserva, e lá vale a nova tentativa.
+RUN --mount=type=cache,target=/root/.m2,sharing=locked sh .mvn/aquecer.sh && ./mvnw -B -q -f backend/pom.xml -DskipTests package \
     && cp backend/target/fintrack-backend-*.jar /src/app.jar
 COPY docker/healthcheck/Healthcheck.java /src/healthcheck/Healthcheck.java
 RUN javac -d /src/healthcheck/classes /src/healthcheck/Healthcheck.java
