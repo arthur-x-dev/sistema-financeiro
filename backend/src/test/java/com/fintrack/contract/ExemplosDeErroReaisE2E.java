@@ -1,0 +1,274 @@
+package com.fintrack.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.security.MatrizDeAutorizacao;
+import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.Cadastros;
+import com.fintrack.testsupport.E2ETest;
+import com.fintrack.testsupport.Repo;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.TestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.yaml.snakeyaml.Yaml;
+
+/**
+ * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
+ * contrato, presente e futura: o par {@code field}/{@code message} de cada 400 sai da aplicação real quando aquele campo
+ * do pedido de exemplo é estragado; e, nas rotas com parâmetro no caminho, pedir o {@code instance} do exemplo devolve o
+ * status e o código dele. O cliente vai sem o filtro de contrato porque manda pedido inválido de propósito.
+ */
+@E2ETest
+@Tag("contrato")
+class ExemplosDeErroReaisE2E {
+
+    private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
+    /** Marca «tirar do pedido», diferente de mandar {@code null}. */
+    private static final Object AUSENTE = new Object();
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private final List<UUID> promovidos = new ArrayList<>();
+
+    @AfterEach
+    void limpar() {
+        promovidos.forEach(id -> jdbc.update("update users set roles = array['USER']::text[] where id = ?", id));
+    }
+
+    private record Operacao(String metodo, String caminho, Map<String, Object> op) {
+        @Override
+        public String toString() {
+            return metodo.toUpperCase(java.util.Locale.ROOT) + " " + caminho;
+        }
+    }
+
+    /** O pedido de exemplo da operação, para estragar um pedaço dele por vez. */
+    private record Pedido(String caminho, Map<String, Object> consulta, Map<String, Object> cabecalhos,
+            Object corpo) {
+    }
+
+    @TestFactory
+    Stream<DynamicTest> deve_devolver_o_campo_e_a_mensagem_do_exemplo_de_400_de_cada_operacao(ApiClient comContrato) {
+        // prova: o exemplo é alcançável · mata: campo certo com mensagem de outra restrição; mensagem de e-mail em
+        // campo que não é e-mail
+        ApiClient api = ApiClient.semContrato(comContrato.porta());
+        List<Operacao> com400 = operacoes().stream().filter(o -> mapa(o.op().get("responses")).containsKey("400"))
+                .toList();
+        assertThat(com400).as("operações com 400 no contrato").isNotEmpty();
+        return com400.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
+            String token = token(api, o);
+            for (Map<String, Object> exemplo : exemplos(o, "400")) {
+                for (Object item : (List<?>) exemplo.get("errors")) {
+                    assertAlcancavel(api, o, token, mapa(item));
+                }
+            }
+        }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> deve_responder_o_status_do_exemplo_quando_se_pede_o_instance_dele(ApiClient comContrato) {
+        // prova: instance, status e código do exemplo combinam · mata: instance «/»; id válido no exemplo de id
+        // inválido; finalidade obrigatória no exemplo de 404
+        ApiClient api = ApiClient.semContrato(comContrato.porta());
+        List<Operacao> comParametro = operacoes().stream().filter(o -> o.caminho().contains("{")).toList();
+        assertThat(comParametro).as("operações com parâmetro no caminho").isNotEmpty();
+        return comParametro.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
+            String token = token(api, o);
+            List<String> errados = new ArrayList<>();
+            for (String status : mapa(o.op().get("responses")).keySet()) {
+                if (!status.matches("4\\d\\d")) {
+                    continue;
+                }
+                for (Map<String, Object> exemplo : exemplos(o, status)) {
+                    String instance = String.valueOf(exemplo.get("instance"));
+                    Pedido base = pedido(o);
+                    Response r = enviar(api, o, status.equals("401") ? null : token,
+                            new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo()));
+                    String visto = r.statusCode() + " " + r.asString();
+                    if (r.statusCode() != Integer.parseInt(status)
+                            || !instance.equals(r.jsonPath().getString("instance"))
+                            || !String.valueOf(exemplo.get("type")).equals(r.jsonPath().getString("type"))) {
+                        errados.add(status + " em " + instance + " → " + visto);
+                    }
+                }
+            }
+            assertThat(errados).isEmpty();
+        }));
+    }
+
+    // ---- estragar o pedido ------------------------------------------------------------------------------------
+
+    private void assertAlcancavel(ApiClient api, Operacao o, String token, Map<String, Object> erro) {
+        String campo = String.valueOf(erro.get("field"));
+        List<Pedido> tentativas = tentativas(o, campo);
+        assertThat(tentativas).as("%s: o campo %s não é do corpo nem parâmetro da operação", o, campo).isNotEmpty();
+        List<String> vistos = new ArrayList<>();
+        for (Pedido tentativa : tentativas) {
+            Response r = enviar(api, o, token, tentativa);
+            if (r.statusCode() == 400 && r.jsonPath().getList("errors") != null
+                    && r.jsonPath().getList("errors").contains(erro)) {
+                return;
+            }
+            vistos.add(r.statusCode() + " " + r.jsonPath().getString("errors"));
+        }
+        assertThat(vistos).as("%s: nenhuma forma de estragar «%s» devolve %s", o, campo, erro).contains("o exemplo");
+    }
+
+    private List<Pedido> tentativas(Operacao o, String campo) {
+        Pedido base = pedido(o);
+        List<Pedido> tentativas = new ArrayList<>();
+        for (Map<String, Object> p : parametros(o)) {
+            if (!campo.equals(p.get("name"))) {
+                continue;
+            }
+            for (Object valor : List.of(AUSENTE, "x", "-1", "101", "x".repeat(300))) {
+                Map<String, Object> consulta = new LinkedHashMap<>(base.consulta());
+                Map<String, Object> cabecalhos = new LinkedHashMap<>(base.cabecalhos());
+                String caminho = base.caminho();
+                switch (String.valueOf(p.get("in"))) {
+                    case "path" -> caminho = concreto(o.caminho(), campo, valor == AUSENTE ? "x" : String.valueOf(valor));
+                    case "query" -> trocar(consulta, campo, valor);
+                    default -> trocar(cabecalhos, campo, valor);
+                }
+                tentativas.add(new Pedido(caminho, consulta, cabecalhos, base.corpo()));
+            }
+        }
+        if (base.corpo() != null) {
+            Map<String, Object> corpo = mapa(base.corpo());
+            if (campo.equals("body")) {
+                tentativas.add(new Pedido(base.caminho(), base.consulta(), base.cabecalhos(), Map.of()));
+                tentativas.add(new Pedido(base.caminho(), base.consulta(), base.cabecalhos(), "{"));
+            } else if (propriedades(o).contains(campo)) {
+                java.util.Arrays.asList(AUSENTE, null, "", "x", 1, "x".repeat(300), List.of()).forEach(valor -> {
+                    Map<String, Object> mudado = new LinkedHashMap<>(corpo);
+                    trocar(mudado, campo, valor);
+                    tentativas.add(new Pedido(base.caminho(), base.consulta(), base.cabecalhos(), mudado));
+                });
+            }
+        }
+        return tentativas;
+    }
+
+    private static void trocar(Map<String, Object> mapa, String chave, Object valor) {
+        if (valor == AUSENTE) {
+            mapa.remove(chave);
+        } else {
+            mapa.put(chave, valor);
+        }
+    }
+
+    private Pedido pedido(Operacao o) {
+        Map<String, Object> consulta = new LinkedHashMap<>();
+        Map<String, Object> cabecalhos = new LinkedHashMap<>();
+        String caminho = o.caminho();
+        for (Map<String, Object> p : parametros(o)) {
+            String nome = String.valueOf(p.get("name"));
+            Map<String, Object> esquema = mapa(p.get("schema"));
+            if ("path".equals(p.get("in"))) {
+                String valor = esquema.get("enum") instanceof List<?> l ? String.valueOf(l.getFirst())
+                        : UUID.randomUUID().toString();
+                caminho = concreto(caminho, nome, valor);
+            } else if ("header".equals(p.get("in"))) {
+                // a única pré-condição de cabeçalho do contrato: a ETag de uma conta recém-criada
+                cabecalhos.put(nome, "\"0\"");
+            }
+        }
+        Object corpo = null;
+        if (o.op().get("requestBody") != null) {
+            Map<String, Object> midia = mapa(mapa(mapa(o.op().get("requestBody")).get("content"))
+                    .get("application/json"));
+            corpo = mapa(mapa(midia.get("examples")).values().iterator().next()).get("value");
+        }
+        return new Pedido(caminho, consulta, cabecalhos, corpo);
+    }
+
+    private static String concreto(String caminho, String nome, String valor) {
+        return caminho.replace("{" + nome + "}", valor);
+    }
+
+    private static Response enviar(ApiClient api, Operacao o, String token, Pedido pedido) {
+        RequestSpecification r = api.requisicao().urlEncodingEnabled(true).queryParams(pedido.consulta())
+                .headers(pedido.cabecalhos());
+        if (token != null) {
+            r = r.header("Authorization", "Bearer " + token);
+        }
+        if (pedido.corpo() != null) {
+            r = r.contentType("application/json").body(pedido.corpo() instanceof Map<?, ?> m
+                    ? Cadastros.json(mapa(m)) : String.valueOf(pedido.corpo()));
+        }
+        return r.request(o.metodo().toUpperCase(java.util.Locale.ROOT), pedido.caminho());
+    }
+
+    /** Uma conta nova por operação, para o limite de tentativas e o estado de uma não contaminarem a outra. */
+    private String token(ApiClient api, Operacao o) {
+        String email = Cadastros.emailUnico();
+        Response c = api.requisicao().contentType("application/json").body(Cadastros.json(Cadastros.corpo(email)))
+                .post(Cadastros.ROTA);
+        assertThat(c.statusCode()).as(c.asString()).isEqualTo(201);
+        Response r = api.requisicao().contentType("application/json")
+                .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA))).post("/api/v1/auth/login");
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(200);
+        boolean admin = MatrizDeAutorizacao.LINHAS.stream().anyMatch(l -> l.nivel() == Nivel.ADMIN
+                && l.metodo().equalsIgnoreCase(o.metodo()) && l.caminho().equals(o.caminho()));
+        if (admin) {
+            UUID id = UUID.fromString(c.jsonPath().getString("id"));
+            promovidos.add(id);
+            jdbc.update("update users set roles = array['USER','ADMIN']::text[] where id = ?", id);
+        }
+        return r.jsonPath().getString("accessToken");
+    }
+
+    // ---- leitura do contrato ----------------------------------------------------------------------------------
+
+    private static Map<String, Object> contrato() {
+        return mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+    }
+
+    private static List<Operacao> operacoes() {
+        List<Operacao> todas = new ArrayList<>();
+        mapa(contrato().get("paths")).forEach((caminho, item) -> mapa(item).forEach((metodo, op) -> {
+            if (METODOS.contains(metodo)) {
+                todas.add(new Operacao(metodo, caminho, mapa(op)));
+            }
+        }));
+        return todas;
+    }
+
+    private static List<Map<String, Object>> parametros(Operacao o) {
+        return o.op().get("parameters") instanceof List<?> l
+                ? l.stream().map(ExemplosDeErroReaisE2E::mapa).toList() : List.of();
+    }
+
+    private static Set<String> propriedades(Operacao o) {
+        Map<String, Object> midia = mapa(mapa(mapa(o.op().get("requestBody")).get("content")).get("application/json"));
+        String ref = String.valueOf(mapa(midia.get("schema")).get("$ref"));
+        return mapa(mapa(mapa(mapa(contrato().get("components")).get("schemas"))
+                .get(ref.substring(ref.lastIndexOf('/') + 1))).get("properties")).keySet();
+    }
+
+    private static List<Map<String, Object>> exemplos(Operacao o, String status) {
+        Map<String, Object> midia = mapa(mapa(mapa(mapa(o.op().get("responses")).get(status)).get("content"))
+                .get("application/problem+json"));
+        return mapa(midia.get("examples")).values().stream().map(e -> mapa(mapa(e).get("value"))).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapa(Object o) {
+        assertThat(o).isInstanceOf(Map.class);
+        return (Map<String, Object>) o;
+    }
+}

@@ -1,5 +1,6 @@
 package com.fintrack.users.api.admin;
 
+import com.fintrack.shared.openapi.ExemploDeCampo;
 import com.fintrack.shared.openapi.Problema;
 import com.fintrack.shared.paging.Pagina;
 import com.fintrack.shared.paging.PedidoDePagina;
@@ -57,6 +58,7 @@ public class AdminUsersController {
         @ApiResponse(responseCode = "403", description = "openapi.admin.usuarios.listar.403",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
+    @ExemploDeCampo(campo = "size", chave = "validation.paginacao")
     Pagina<AdminUserResponse> listar(Principal quem,
             @Parameter(description = "openapi.admin.usuarios.page", example = "0")
             @RequestParam(name = "page", required = false) Integer page,
