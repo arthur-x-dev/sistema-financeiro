@@ -25,12 +25,35 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class AccountStoreJdbc implements AccountStore {
 
     private static final String COLUNAS = "id, type, name, institution_id, number_masked, opening_balance, balance, "
-            + "balance_currency, credit_limit, closing_day, due_day, created_at, version";
+            + "balance_currency, credit_limit, closing_day, due_day, created_at, version, bank_connection_id";
 
     private static final String INSERE = "insert into accounts (id, user_id, institution_id, type, name, "
             + "number_masked, opening_balance, balance, balance_currency, balance_updated_at, credit_limit, "
             + "closing_day, due_day, created_at, updated_at, created_by, version) "
             + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+    private static final String INSERE_LIGADA = "insert into accounts (id, user_id, institution_id, type, name, "
+            + "number_masked, opening_balance, balance, balance_currency, balance_updated_at, created_at, updated_at, "
+            + "created_by, version, bank_connection_id, external_id) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            + "on conflict (bank_connection_id, external_id) do nothing";
+
+    // sem filtro de excluída: é ela que impede a conta de renascer
+    private static final String LE_LIGADA = "select id, balance_currency, deleted_at is not null as excluida "
+            + "from accounts where user_id = ? and bank_connection_id = ? and external_id = ?";
+
+    private static final String CANDIDATAS = "select id from accounts where user_id = ? and deleted_at is null "
+            + "and bank_connection_id is null and institution_id = ? and type = ? and balance_currency = ? "
+            + "and number_masked = ?";
+
+    private static final String ADOTA = "update accounts set bank_connection_id = ?, external_id = ?, updated_at = ? "
+            + "where id = ? and user_id = ? and bank_connection_id is null and deleted_at is null";
+
+    // um comando só: a soma das efetivadas é balance - opening_balance, lida na linha que o próprio UPDATE trava
+    private static final String INFORMA = "update accounts set "
+            + "opening_balance = cast(? as numeric) - (balance - opening_balance), balance = ?, "
+            + "balance_updated_at = ?, updated_at = ? "
+            + "where id = ? and user_id = ? and deleted_at is null and balance_currency = ?";
 
     private static final String LE = "select " + COLUNAS
             + " from accounts where id = ? and user_id = ? and deleted_at is null";
@@ -58,7 +81,8 @@ class AccountStoreJdbc implements AccountStore {
             + "else balance_updated_at end, "
             + "opening_balance = coalesce(cast(? as numeric), opening_balance), "
             + "updated_at = ?, version = version + 1 "
-            + "where id = ? and user_id = ? and deleted_at is null and version = ? returning " + COLUNAS;
+            + "where id = ? and user_id = ? and deleted_at is null and version = ? "
+            + "and (cast(? as numeric) is null or bank_connection_id is null) returning " + COLUNAS;
 
     // relativo e na linha que o próprio UPDATE trava: ler, somar em Java e gravar perderia movimento
     private static final String MOVE = "update accounts set balance = balance + ?, balance_updated_at = ?, "
@@ -113,7 +137,7 @@ class AccountStoreJdbc implements AccountStore {
                     c.cleared().contains("closingDay"), c.closingDay(),
                     c.cleared().contains("dueDay"), c.dueDay(),
                     abertura, abertura, agora, abertura, agora,
-                    c.id(), c.userId(), c.expectedVersion())
+                    c.id(), c.userId(), c.expectedVersion(), abertura)
                     .stream().findFirst();
         } catch (DataAccessException e) {
             throw conflitoSeEstourou(e);
@@ -134,6 +158,49 @@ class AccountStoreJdbc implements AccountStore {
     public boolean softDelete(UUID userId, UUID id, Instant now) {
         Timestamp agora = Timestamp.from(now);
         return jdbc.update(EXCLUI, agora, agora, id, userId) == 1;
+    }
+
+    @Override
+    public Optional<Linked> findByExternalId(UUID userId, UUID connectionId, String externalId) {
+        return jdbc.query(LE_LIGADA, (rs, linha) -> new Linked(rs.getObject("id", UUID.class),
+                new CurrencyCode(rs.getString("balance_currency")), rs.getBoolean("excluida")),
+                userId, connectionId, externalId).stream().findFirst();
+    }
+
+    @Override
+    public List<UUID> findAdoptable(UUID userId, UUID institutionId, AccountType type, CurrencyCode currency,
+            String numberLast4) {
+        return jdbc.query(CANDIDATAS, (rs, linha) -> rs.getObject("id", UUID.class), userId, institutionId,
+                type.name(), currency.code(), numberLast4);
+    }
+
+    @Override
+    public boolean adopt(UUID userId, UUID id, UUID connectionId, String externalId, Instant now) {
+        return jdbc.update(ADOTA, connectionId, externalId, Timestamp.from(now), id, userId) == 1;
+    }
+
+    @Override
+    public boolean insertLinked(UUID userId, AccountView conta, String externalId) {
+        Timestamp criada = Timestamp.from(conta.createdAt());
+        try {
+            return jdbc.update(INSERE_LIGADA, conta.id(), userId, conta.institutionId(), conta.type().name(),
+                    conta.name(), conta.numberLast4(), conta.openingBalance().amount(), conta.balance().amount(),
+                    conta.openingBalance().currency().code(), criada, criada, criada, userId, conta.version(),
+                    conta.bankConnectionId(), externalId) == 1;
+        } catch (DataAccessException e) {
+            throw conflitoSeEstourou(e);
+        }
+    }
+
+    @Override
+    public void reportBalance(UUID userId, UUID id, Money balance, Instant now) {
+        Timestamp agora = Timestamp.from(now);
+        try {
+            jdbc.update(INFORMA, balance.amount(), balance.amount(), agora, agora, id, userId,
+                    balance.currency().code());
+        } catch (DataAccessException e) {
+            throw conflitoSeEstourou(e);
+        }
     }
 
     @Override
@@ -167,7 +234,8 @@ class AccountStoreJdbc implements AccountStore {
                 rs.getString("name"), rs.getObject("institution_id", UUID.class), rs.getString("number_masked"),
                 new Money(rs.getBigDecimal("opening_balance"), moeda), new Money(rs.getBigDecimal("balance"), moeda),
                 limite == null ? null : new Money(limite, moeda), inteiro(rs, "closing_day"), inteiro(rs, "due_day"),
-                rs.getTimestamp("created_at").toInstant(), rs.getLong("version"));
+                rs.getTimestamp("created_at").toInstant(), rs.getLong("version"),
+                rs.getObject("bank_connection_id", UUID.class));
     }
 
     private static Integer inteiro(ResultSet rs, String coluna) throws SQLException {

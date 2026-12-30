@@ -30,6 +30,7 @@ testes:
   - backend/src/test/java/com/fintrack/users/LgpdColetaIT.java                  # lista toda coluna exportada
   - backend/src/test/java/com/fintrack/users/LgpdExpurgoIT.java                 # semeia a conta presa à conexão
   - backend/src/test/java/com/fintrack/contract/ContratoPublicadoTest.java      # lista todo campo que se omite
+  - backend/src/test/java/com/fintrack/build/EsquemaDocumentadoTest.java         # ampliado em 2026-12-30: lista as colunas de `accounts`
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
