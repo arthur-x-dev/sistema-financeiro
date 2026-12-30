@@ -54,6 +54,17 @@ spring:
     port: ${SPRING_RABBITMQ_PORT:5672}
     username: ${SPRING_RABBITMQ_USERNAME:fintrack}
     password: ${SPRING_RABBITMQ_PASSWORD:}
+    # O relay só marca o que o broker confirmou, e o comando sem fila volta (M-0061).
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    # Prazos para abrir conexão e canal: os padrões do cliente seguram a rodada por minutos com o broker mudo.
+    connection-timeout: 5s
+    channel-rpc-timeout: 5s
+  # O relay roda a cada segundo e não pode esperar atrás de um job longo (M-0061).
+  task:
+    scheduling:
+      pool:
+        size: 4
   mail:
     host: ${SPRING_MAIL_HOST:localhost}
     port: ${SPRING_MAIL_PORT:1025}
@@ -83,6 +94,9 @@ management:
   # Servidor de e-mail fora não põe a aplicação em DOWN: só a redefinição de senha depende dele (M-0011).
   health:
     mail:
+      enabled: false
+    # RabbitMQ fora não põe a aplicação em DOWN: o que é gravado espera no outbox (M-0061).
+    rabbit:
       enabled: false
 
 # Log em JSON no console, com o MDC (correlationId); todo texto passa por Mascaramento.mascarar.
@@ -129,6 +143,11 @@ fintrack:
   # Efetivação do que venceu (M-0055): as pendentes cujo dia chegou no fuso da pessoa entram no saldo, de hora em hora.
   efetivacao:
     cron: "0 22 * * * *"
+  # Outbox (M-0061): o relay publica o pendente a cada segundo; o expurgo apaga, de hora em hora, o publicado há mais
+  # de 7 dias.
+  outbox:
+    cron: "* * * * * *"
+    expurgo-cron: "0 52 * * * *"
   # Endereço público da aplicação, a base do link de redefinição (M-0011); em branco ou inválido derruba a partida.
   app:
     base-url: ${FINTRACK_APP_BASE_URL:http://localhost:8088}
