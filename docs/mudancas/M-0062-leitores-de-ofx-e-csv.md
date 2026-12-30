@@ -252,3 +252,15 @@ repetição não mudou. Os quatro mutantes (chave sem a data, o valor, a descri�
 linhas; mapas e conjuntos; hash do id; data e fuso; limpeza e normalização do texto; registros, aspas, milhar e valor do CSV. Fora o
 valor, nada estourou nem pela leitura do código nem pelas sondas.
 
+### Quarto confronto
+
+Confronto de 2026-12-30 sobre o conserto `89828f1`.
+
+- **Veredito: CONFORME**
+- Suíte: `task test:filtro -- OfxParserTest,CsvParserTest,ParsersPropriedadeTest,ArchitectureRulesTest`, 154 verdes.
+- **Tempo em 5 MiB:** «1.» com 3 900 zeros, ou 3 900 zeros e um «1», de 67 a 288 ms no OFX e no CSV (antes, 7,0 s e 6,8 s).
+- **Equivalência:** a propriedade `deve_decidir_o_valor_como_a_regra_sobre_o_numero` e o caso das bordas comparam o resultado,
+  inclusive a escala, com a regra escrita sobre o número, em moedas de zero, duas, três e quatro casas.
+- **Mutantes, todos mortos:** fração sem aparar, inteiros sem aparar (só morria com os casos novos), 16 no lugar de 15 e `>=` no
+  lugar de `>` nas casas.
+

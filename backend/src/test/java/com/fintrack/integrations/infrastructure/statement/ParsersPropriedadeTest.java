@@ -11,6 +11,7 @@ import static com.fintrack.integrations.infrastructure.statement.Extratos.ofx;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.trn;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.utf8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -22,7 +23,9 @@ import com.fintrack.integrations.domain.port.ExternalTransaction;
 import com.fintrack.integrations.domain.port.InvalidPayloadException;
 import com.fintrack.integrations.domain.statement.Statement;
 import com.fintrack.integrations.domain.statement.StatementParser;
+import com.fintrack.shared.money.CurrencyCode;
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import net.jqwik.api.Arbitraries;
@@ -185,6 +188,71 @@ class ParsersPropriedadeTest {
 
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), ofx), "ofx");
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new CsvParser(), planilha), "csv");
+    }
+
+    /** A regra escrita sobre o número: cabe em 15 inteiros, e casa além das da moeda só se for zero. */
+    private static BigDecimal peloNumero(boolean negativo, String inteiros, String fracao, CurrencyCode moeda) {
+        BigDecimal lido = new BigDecimal(fracao == null ? inteiros : inteiros + "." + fracao);
+        if (lido.compareTo(BigDecimal.ONE.movePointRight(15)) >= 0
+                || lido.stripTrailingZeros().scale() > moeda.decimalPlaces()) {
+            return null;
+        }
+        BigDecimal nasCasas = lido.setScale(moeda.decimalPlaces());
+        return negativo ? nasCasas.negate() : nasCasas;
+    }
+
+    private static void igualAoNumero(boolean negativo, String inteiros, String fracao, String codigo) {
+        CurrencyCode moeda = new CurrencyCode(codigo);
+        BigDecimal esperado = peloNumero(negativo, inteiros, fracao, moeda);
+        String caso = (negativo ? "-" : "") + inteiros + " . " + fracao + " " + codigo;
+        if (esperado == null) {
+            assertThatThrownBy(() -> Leitura.valor(negativo, inteiros, fracao, moeda)).as(caso)
+                    .isInstanceOf(LinhaRecusada.class);
+        } else {
+            // equals, e não compareTo: a escala entra no id do CSV
+            assertThat(Leitura.valor(negativo, inteiros, fracao, moeda)).as(caso).isEqualTo(esperado);
+        }
+    }
+
+    @Provide
+    Arbitrary<String> inteiros() {
+        return Combinators.combine(Arbitraries.strings().withChars('0').ofMaxLength(20),
+                Arbitraries.strings().withCharRange('0', '9').ofMinLength(1).ofMaxLength(18))
+                .as((zeros, resto) -> zeros + resto);
+    }
+
+    @Provide
+    Arbitrary<String> fracoes() {
+        return Combinators.combine(Arbitraries.strings().withCharRange('0', '9').ofMaxLength(6),
+                Arbitraries.strings().withChars('0').ofMaxLength(10))
+                .as((digitos, zeros) -> digitos + zeros)
+                .map(f -> f.isEmpty() ? null : f);
+    }
+
+    @Property
+    void deve_decidir_o_valor_como_a_regra_sobre_o_numero(@ForAll boolean negativo,
+            @ForAll("inteiros") String inteiros, @ForAll("fracoes") String fracao) {
+        // prova: conferir pelo texto não mudou o que entra, o valor nem a escala · mata: não aparar os zeros; 16 no
+        // lugar de 15; >= no lugar de > nas casas
+        for (String moeda : List.of("JPY", "BRL", "KWD", "CLF")) {
+            igualAoNumero(negativo, inteiros, fracao, moeda);
+        }
+    }
+
+    @Test
+    void deve_decidir_o_valor_nas_bordas_de_zero_e_de_quinze_digitos() {
+        // prova: zeros à esquerda não contam nos 15, e o zero em qualquer escrita é zero · mata: não aparar os
+        // inteiros; 16 no lugar de 15
+        String zeros = "0".repeat(20);
+        for (String inteiros : List.of("0", "000", zeros, "9".repeat(15), "9".repeat(16), zeros + "9".repeat(15),
+                zeros + "9".repeat(16), "1" + "0".repeat(14), "1" + "0".repeat(15))) {
+            for (String fracao : new String[] {null, "0", "00", "0000000", "5", "05", "005", "00005", "99"}) {
+                for (String moeda : List.of("JPY", "BRL", "KWD", "CLF")) {
+                    igualAoNumero(false, inteiros, fracao, moeda);
+                    igualAoNumero(true, inteiros, fracao, moeda);
+                }
+            }
+        }
     }
 
     private static void catchInvalido(StatementParser leitor, byte[] arquivo) {
