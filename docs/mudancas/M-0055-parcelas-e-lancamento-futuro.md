@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0055», com as seções 1, 4.2 e 4.5 e
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 25e9c23
-ultimo_commit: 04a1f6a
+ultimo_commit: c757b3b
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/resources/application.yml
@@ -182,3 +182,82 @@ Nenhuma muda ADR nem pede biblioteca.
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito (2026-12-30): DIVERGE** — um `Error` num item derruba a rodada do job e, se se repetir, trava para sempre as
+pendentes que vêm depois dele.
+
+**Mecânico** (`task confrontar`, `25e9c23..04a1f6a`): 19 arquivos, todos no escopo; CONFORME. Nenhum teste mudou entre a
+expectativa e a implementação. `api.yml` e `docs/artifacts/README.md` mudaram onde deviam.
+
+**Suíte.** Do implementador: `task test` (2566), `lint`, `api:check` e os filtros da ficha. `mutation:diff`, `cover`, `lint`
+e `api:check` foram rodados pelo loop principal (resultado a conferir por ele). Deste confronto, em clone: `EfetivacaoIT`,
+`TransacaoNaPortaIT` e `ParcelasE2E` com a emenda, 32/32; os vizinhos que usam o `LivroDeTeste`, 99/99;
+`EfetivacaoServiceTest` com `Parcelas*Test`, 80 verdes e 1 vermelho (o do `Error`); `task lint` com a emenda, verde.
+
+### O que precisa mudar
+
+1. **`TransactionService.efetivarSozinha` só captura `RuntimeException`.** Um `Error` (pilha estourada, memória, classe que
+   não carrega) sai de `postDue()`: a transação do item se desfaz, mas os itens seguintes da rodada não são tentados. A ordem
+   é fixa, `(bookedAt, id)`: se o erro for daquele item, toda rodada para nele e nada depois dele, de qualquer pessoa, é
+   efetivado. Um erro passageiro se recupera na hora seguinte. Também não sai o `WARN` com o id, e quem registra o erro é o
+   agendador, com mensagem e pilha. Contraria a ficha («Falha desfaz só o item … e é tentada na próxima rodada», G9) e a
+   seção 4.2 da fase, que cita este job no risco «Um `Error` parava todas as exportações (M-0014)».
+   - **Conserto:** `catch (RuntimeException | Error e)`, como em `DataExportService` e `AccountDeletionService`, com o mesmo
+     log (só o id e o nome da classe).
+   - **Caso vermelho:** `EfetivacaoServiceTest.deve_seguir_depois_de_um_Error_num_item`. Com o conserto aplicado no clone,
+     ficou verde.
+   - **Causa proposta: `I`**, com `E` secundária (os casos da expectativa só injetavam `RuntimeException`). É a mesma dupla
+     confirmada na M-0014; por se repetir, vale o Arthur avaliar também `R`.
+
+### Emenda dos testes
+
+- `EfetivacaoServiceTest`: o caso do `Error` (vermelho); a mensagem da falha fora do log; o saldo pelo que a linha diz na
+  hora de efetivar. No `LivroDeTeste`, a falha da conta é configurável e a transação falsa desfaz também no `Error`.
+- `EfetivacaoIT` (verdes): o job contra o `PUT` de categoria nas duas ordens (409 para quem vem atrás do job); tags e trilha
+  falhando na criação parcelada, sem resto.
+
+### Mutantes
+
+Num clone, pelo `Edit`; vários por rodada quando os casos que os matam são distintos. O `sha256sum` voltou ao de antes:
+`TransactionService` `32b7abab`, `EntradaEstrita` `fa1fa327`, `TransactionStoreJdbc` `b278ee37`.
+
+| Mutante | Quem matou |
+|---|---|
+| `findPending` sem `deleted_at` | `TransacaoNaPortaIT…listar_as_pendentes` |
+| `findPending` com posição só pela data (`booked_at > ?`) | o mesmo |
+| `findPending` com posição inclusiva (`>=`) | o mesmo |
+| `post` sem o corte de data | `TransacaoNaPortaIT…efetivar_uma_vez_so` |
+| `post` sem `user_id` | o mesmo |
+| `post` sem `deleted_at` | o mesmo |
+| conta travada antes da linha no job | `EfetivacaoIT`: exclusão, correção de categoria e edição que correm com o job |
+| `WARN` com a exceção junto | **sobrevivia**; morre no caso novo da mensagem |
+| saldo pela linha lida antes do `update` | **sobrevivia** na unidade; morre no caso novo |
+| estado recalculado em toda edição | `ParcelasServiceTest…estado_como_esta` |
+| um lote só por rodada | `EfetivacaoServiceTest…lotes` |
+| corte da lista em `agora`, sem a folga | `EfetivacaoServiceTest…antes_da_hora` e `…fuso_de_cada_dono` |
+| total mínimo conferido na primeira parcela | `ParcelasServiceTest…total_menor` |
+| teto de 5 × 365 dias | `ParcelasServiceTest…cinco_anos` |
+| exclusão devolvendo a pendente ao saldo | `ParcelasServiceTest…apagar_uma_parcela` |
+| `installments` convertendo texto e decimal | `ParcelasWebTest…nao_e_inteiro` |
+| conta nova não travada quando não há o que somar | `ParcelasServiceTest…conta_nova_excluida` |
+| diferença de saldo sem olhar o estado | `ParcelasServiceTest…pendente_sem_mexer_no_saldo` |
+| trilha do job fora da transação do item | `EfetivacaoServiceTest…subir_a_versao` |
+| mês somado à parcela anterior | `ParcelasServiceTest…por_uma_parcela_por_mes` e a propriedade |
+
+Não repetidos (já vistos morrer pelo implementador): `post` sem `status` e sem subir a versão; não mover a conta quando nada
+é efetivado. Os demais `mata:` dos casos não foram aplicados um a um.
+
+### Análise sem divergência
+
+Lido no código: pendente fora do saldo na criação, edição e exclusão; troca de conta com mudança de estado desfaz e aplica
+uma vez; `PATCH` sem data não mexe no estado da vencida; `FindProfile` só devolve `ACTIVE` não apagado; `Money.split` põe a
+sobra inteira na primeira; transferência recusa futuro com mensagem e descrição próprias; o job não agenda no `openapi`
+(`AgendamentoConfig`) nem no `test` (cron `-`). Nada a mais além do pedido.
+
+### Lacunas
+
+- As da seção «Sem cobertura» continuam.
+- Exclusão da conta bancária correndo com o job: sem caso (há com a criação). Por leitura, a conta com pendente não se
+  exclui e o ouvinte não trava linhas, então não há ciclo de trava.
+- Teto com hoje em 29 de fevereiro: sem caso; `plusYears` cai em 28 de fevereiro, por leitura.
+- Fuso -12: sem caso; a folga de 2 dias cobre, por cálculo.
