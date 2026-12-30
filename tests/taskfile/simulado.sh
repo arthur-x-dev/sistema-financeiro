@@ -5,7 +5,8 @@
 # contêiner; `task down` alcança o serviço do profile; `task smoke` sobe com o simulador.
 # Mata: chave fixa ou de outro tamanho; chave regenerada numa segunda subida ou por cima de uma que existe; linha vazia do
 #       .env.example tida como preenchida (ou repetida); kid ativo inventado quando há chave; escolher um kid entre dois;
-#       .env sem quebra de linha no fim colando linhas; valor impresso; `up:simulado` sem o profile, sem o provedor, sem a
+#       .env sem quebra de linha no fim colando linhas; valor impresso; chave fora do formato aceita ou impressa na recusa;
+#       segredo escrito com `export`, recuo ou espaço no `=` (o compose o lê) coberto por um novo; `up:simulado` sem o profile, sem o provedor, sem a
 #       permissão ou com outro endereço; simulado gravado no .env (o `task up` seguinte ligaria); `task up` que liga o
 #       agregador; stubs que o contêiner sem root não lê; `down` que deixa o simulador de pé; `smoke` sem o simulador.
 # Roda por `task test` (ScriptsDeComposeTest) e à mão: `bash tests/taskfile/simulado.sh`. O `docker` é de mentira e o .env
@@ -131,17 +132,59 @@ case "$(valor FINTRACK_CRYPTO_KEYS)" in
   *) falha "a chave gerada não usa o kid ativo que já existia" ;;
 esac
 
+# 5b. o kid é o da última definição, como o compose lê, e sem o retorno de carro de um arquivo CRLF
+nova_copia
+printf 'FINTRACK_CRYPTO_ACTIVE_KEY_ID=antiga\r\nFINTRACK_CRYPTO_ACTIVE_KEY_ID=minha\r\n' > "$raiz/.env"
+roda up > /dev/null
+case "$(valor FINTRACK_CRYPTO_KEYS)" in
+  *$'\r'*) falha "a chave gerada levou o retorno de carro para o meio do valor" ;;
+  minha:?*) ok "chave gerada com o último kid, sem retorno de carro" ;;
+  *) falha "a chave gerada não usa a última definição do kid ativo" ;;
+esac
+
 # 6. duas chaves e nenhum kid ativo: não se adivinha
 nova_copia
 chaves="um:$(nova_chave),dois:$(nova_chave)"
 echo "FINTRACK_CRYPTO_KEYS=$chaves" > "$raiz/.env"
 if saida="$(roda up)"; then falha "task up seguiu com duas chaves e nenhum kid ativo"; else ok "duas chaves sem kid ativo: task up para"; fi
-printf '%s' "$saida" | grep -q 'FINTRACK_CRYPTO_ACTIVE_KEY_ID' || falha "a recusa não diz o nome da variável"
+# o task ecoa o script inteiro, com a mensagem dentro: só a linha impressa pela recusa começa em `ERRO:`
+printf '%s\n' "$saida" | grep -q '^ERRO:.*FINTRACK_CRYPTO_ACTIVE_KEY_ID' || falha "a recusa não diz o nome da variável"
 for v in $(printf '%s' "$chaves" | tr ',' ' '); do
   printf '%s' "$saida" | grep -qF -- "${v#*:}" && falha "a recusa imprimiu uma chave"
 done
 [ "$(valor FINTRACK_CRYPTO_KEYS)" = "$chaves" ] || falha "a recusa mexeu nas chaves"
 [ -z "$(valor FINTRACK_CRYPTO_ACTIVE_KEY_ID)" ] || falha "task up escolheu um kid ativo entre duas chaves"
+
+# 6b. chave fora do formato kid:base64 e nenhum kid ativo: o up para antes de subir o app e não a imprime
+k="$(nova_chave)"
+for chaves in "$k" ":$k" "um:dois:$k" "um:"; do
+  nova_copia; : > "$tmp/docker.log"
+  echo "FINTRACK_CRYPTO_KEYS=$chaves" > "$raiz/.env"
+  forma="${chaves//$k/<base64>}"
+  if saida="$(roda up)"; then falha "task up seguiu com a chave na forma '$forma'"; else ok "chave na forma '$forma': task up para"; fi
+  printf '%s\n' "$saida" | grep -q '^ERRO:.*FINTRACK_CRYPTO_KEYS' || falha "'$forma': a recusa não diz o nome da variável"
+  printf '%s' "$saida" | grep -qF -- "$k" && falha "'$forma': a recusa imprimiu a chave"
+  [ "$(valor FINTRACK_CRYPTO_KEYS)" = "$chaves" ] && [ "$(linhas FINTRACK_CRYPTO_KEYS)" = "1" ] \
+    || falha "'$forma': a recusa mexeu na chave"
+  [ -z "$(valor FINTRACK_CRYPTO_ACTIVE_KEY_ID)" ] || falha "'$forma': task up inventou um kid ativo"
+  [ -z "$(sobe_tudo)" ] || falha "'$forma': task up subiu o compose depois da recusa"
+done
+
+# 6c. o compose também lê `export NOME=`, a linha recuada e `NOME = valor`, e vale a última definição: acrescentar outra
+#     linha troca o segredo que existia
+nova_copia
+{
+  echo "export FINTRACK_CRYPTO_KEYS=k1:$(nova_chave)"
+  echo "export FINTRACK_CRYPTO_ACTIVE_KEY_ID=k1"
+  echo "  FINTRACK_AGGREGATOR_CLIENT_ID=test-cliente-que-ja-existe"
+  echo "FINTRACK_AGGREGATOR_CLIENT_SECRET = test-segredo-do-cliente-que-ja-existe-0000"
+  echo "export FINTRACK_WEBHOOK_SECRET_SIMULADO=test-segredo-do-webhook-que-ja-existe-000"
+} > "$raiz/.env"
+roda up > /dev/null
+for nome in "${segredos[@]}"; do
+  [ "$(grep -c -E "^[[:space:]]*(export[[:space:]]+)?$nome[[:space:]]*[=:]" "$raiz/.env")" = "1" ] \
+    || falha "task up cobriu com um valor novo o $nome que existia (export, recuo ou espaço no =)"
+done
 
 # 7. task up:simulado, com um checkout de umask 077
 task --list-all --json 2>/dev/null | python3 -I -c '

@@ -136,9 +136,46 @@ não pode mudar.
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE**
-- **Causa** (uma por item da lista, com a EVIDÊNCIA; sem evidência, `?`):
-- Commits: `<hash>` …
+### Confronto, 2026-12-30 (`c994657`..`4bbff89`): **DIVERGE**, causa proposta `E`
+
+**O que diverge: o `task up` cobre um segredo que existia.** Ele só reconhece a linha que começa em `NOME=`. O compose também
+lê `export NOME=`, a linha recuada, `NOME = valor` e `NOME: valor` (visto no `docker compose config`, com arquivo de sonda), e
+vale a última definição. Numa dessas formas, o `up` acha que falta, sorteia outro e o escreve no fim: o app passa a usar o
+novo, inclusive a chave do cofre, com o mesmo kid `k1`. A linha antiga fica no arquivo, e apagar as novas desfaz, menos para o
+que já tiver sido cifrado com a nova. Caso vermelho, em `simulado.sh` (6c): as cinco variáveis da ficha são repetidas. Só
+acontece com arquivo editado à mão; o `task up` escreve sempre `NOME=`. A busca `^NOME=` já existia para as variáveis
+anteriores, que têm o mesmo comportamento. Causa `E`: a ficha promete não trocar, e nenhum caso usava outra forma.
+
+- `task confrontar`: CONFORME (mecânico), 4 arquivos dentro do escopo, nenhum teste alterado pela implementação.
+- Suíte: `task test:filtro` com `ScriptsDeComposeTest`, `ComposeEstaticoTest`, `ImagensSincronizadasTest`, `PortasDoComposeTest`
+  e `SimuladoForaDoPadraoTest`: 29 casos, só o do `simulado.sh` vermelho, pelo 6c. `lint`, `cover` e `api:check`: com quem
+  pediu o confronto.
+- O diff faz o **O quê**, e nada entrou a mais. `README.md` e `.env.example`: frases conferidas, sem falsa.
+
+**Conferido**
+- Casos novos em `simulado.sh`, verdes: chave fora do formato `kid:base64` sem kid ativo (quatro formas: o `up` para antes de
+  subir o app, não imprime nem mexe) e kid tirado da última definição, sem o `\r` de um arquivo CRLF.
+- Caso corrigido: a recusa de duas chaves «diz o nome da variável» passava sempre, porque o `task` ecoa o script com a
+  mensagem dentro. Agora só vale a linha que começa em `ERRO:`.
+- Sonda descartada: `task -v`, duas vezes, não imprimiu nenhum valor; `openssl` falhando no meio não deixa linha pela metade, e
+  a rodada seguinte completa. Aspas, comentário na linha das chaves, linha repetida e arquivo sem quebra no fim não trocam nada.
+- Os valores gerados passam pelo que a aplicação exige: kid `k1`, 32 bytes, segredos de 32 caracteres.
+- Mutantes, um por vez: morreram linha vazia tida como preenchida, sem a quebra de linha antes de acrescentar, chave gerada sem
+  o kid ativo e `case` sem `*:*:*`. `tail` trocado por `head` e `tr` sem `\r` sobreviviam; o caso 5b os mata. Os demais `mata:`
+  declarados não foram aplicados.
+
+**Contêiner e `smoke.sh`: condicionados ao `task smoke` do CI do PR.** Nenhuma imagem foi baixada nem contêiner subido. Pela
+configuração e pelo entrypoint da imagem, o que o compose pede fecha: `command` começando em `-` vira argumento do
+`wiremock.Run`; não há `VOLUME` nem `User`; a pasta de trabalho é `/home/wiremock`, com `mappings` e `__files` já criadas; a
+porta é a 8080; `/tmp` é o único disco gravável. O `--no-request-journal` não afeta `/__admin/mappings`. No passo 2c, um
+`busybox wget` da máquina (não o da imagem do Prometheus) aceitou as opções e a resposta 201.
+
+**Observações, sem caso vermelho**
+- Linha vazia com CRLF (`NOME=\r`) ou `NOME=""` conta como preenchida: nada é gerado, o compose lê vazio e o app do
+  `up:simulado` não parte.
+- `FINTRACK_CRYPTO_ACTIVE_KEY_ID=kid # comentário` sem chave: o `up` gera a chave com o comentário colado no kid, e o app não
+  parte.
+- Variável exportada no terminal vence o arquivo. O `up:simulado` só fixa provedor, permissão e endereço: a credencial de
+  cliente que estiver ali vai para o simulador. Rever quando houver provedor real.
+- A frase do `README.md` «as rotas para conectar uma conta ainda não existem» envelhece com a M-0064.
+- Commits: os casos e este confronto, a commitar por quem pediu.
