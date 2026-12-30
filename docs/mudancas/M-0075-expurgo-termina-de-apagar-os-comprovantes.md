@@ -5,7 +5,7 @@ origem: TODO.md, «Expurgo que não termina de apagar os arquivos» (LGPD, achad
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 467cb72
-ultimo_commit: 1c67c38
+ultimo_commit: 8b04f55
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/application/attachments/AttachmentStorage.java
   - backend/src/main/java/com/fintrack/transactions/application/attachments/AttachmentStore.java
