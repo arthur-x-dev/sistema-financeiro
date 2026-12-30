@@ -2,7 +2,7 @@
 id: M-0064
 titulo: Iniciar, listar e ver conexões bancárias, com consentimento conferido e credencial cifrada
 origem: docs/fases/fase-3.md, seção «M-0064», com as seções 3, 5.1 e 8 e a decisão D2 (aprovadas pelo Arthur em 2026-12-30)
-status: em-execucao
+status: fechada
 expectativa_commit: f684648
 ultimo_commit: 1fdc24e
 arquivos:
@@ -126,11 +126,11 @@ criação. Sempre na transação da mudança.
 Códigos de erro: nenhum novo (ADR-0004). Mensagens novas: só as `openapi.*`, nos dois bundles.
 
 ## Pronto quando
-- [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
-- [ ] Com o simulado, `POST` devolve 201 com `handoff`, e nenhuma coluna traz a credencial em claro
-- [ ] Sem agregador, a aplicação sobe: `providers` vazio, `POST` 503, `GET` normal
-- [ ] `task test`, `task test:it`, `task test:e2e`, `task lint` e `task api:check` verdes; `docs/artifacts/schema.yml` com a V17
-- [ ] `task mutation:diff` mede `integrations` (já está no alcance) com ≥ 70%
+- [x] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [x] Com o simulado, `POST` devolve 201 com `handoff`, e nenhuma coluna traz a credencial em claro
+- [x] Sem agregador, a aplicação sobe: `providers` vazio, `POST` 503, `GET` normal
+- [x] `task test`, `task test:it`, `task test:e2e`, `task lint` e `task api:check` verdes; `docs/artifacts/schema.yml` com a V17
+- [x] `task mutation:diff` mede `integrations` (já está no alcance) com ≥ 70%
 
 **Entra na `main`** depois da V15 e da V16. **Referência:** não houve; o disco está curto, e a ordem das transações e a corrida
 são observáveis pelo vermelho.
@@ -220,3 +220,7 @@ transação virando 201; expurgo sem o ouvinte. Os demais `mata:` declarados nã
 - **M-0069:** a varredura inclui as `PENDING` com credencial. Se a segunda transação falha, o que o provedor emitiu se perde; o
   `DELETE` de uma `PENDING` em voo faria o mesmo (`saveStart` falso descarta a credencial) e precisa revogar lá. A `PENDING`
   presa, inclusive pela referência repetida, dá 409 na instituição até expirar.
+
+**Suíte completa, loop principal (2026-12-30), com a M-0063 junto:** `task lint`, `task cover` (3230 testes de unidade e 1164 de
+integração e E2E), `task api:check` e `task mutation:diff` (883 de 964, 92%, com a Fase 2 no diff) verdes; `gitleaks` sobre o
+histórico, sem achado.
