@@ -105,4 +105,36 @@ class ComposeEstaticoTest {
             });
         });
     }
+
+    // ---- M-0057: o volume dos anexos no contêiner não-root -------------------------------------------------------
+
+    private static String pastaDosAnexos() {
+        Object ambiente = servicos.get("app").get("environment");
+        Object pasta = ((Map<?, ?>) ambiente).get("FINTRACK_ATTACHMENTS_DIR");
+        assertThat(pasta).as("FINTRACK_ATTACHMENTS_DIR do app").isNotNull();
+        assertThat(String.valueOf(pasta)).startsWith("/").doesNotContain("$");
+        return String.valueOf(pasta);
+    }
+
+    @Test
+    void deve_guardar_os_anexos_em_volume_nomeado_quando_o_app_e_declarado() {
+        // prova: recriar o contêiner não perde comprovante · mata: sem volume; bind no repositório; caminho diferente
+        String pasta = pastaDosAnexos();
+        List<?> volumes = (List<?>) servicos.get("app").get("volumes");
+        assertThat(volumes).isNotNull().anySatisfy(v -> {
+            String[] par = String.valueOf(v).split(":");
+            assertThat(par).hasSize(2);
+            assertThat(par[1]).isEqualTo(pasta);
+            assertThat((Map<?, ?>) compose.get("volumes")).extracting(m -> m.containsKey(par[0])).isEqualTo(true);
+        });
+    }
+
+    @Test
+    void deve_criar_a_pasta_dos_anexos_na_imagem_com_o_dono_nao_root() {
+        // prova: o volume nomeado nasce com o dono do que a imagem tem ali · mata: pasta ausente (volume de root e todo
+        // envio em 503); sem --chown
+        String dockerfile = Repo.ler(Repo.backend().resolve("Dockerfile"));
+        assertThat(dockerfile).containsPattern("(?m)^COPY [^\\n]*--chown=nonroot:nonroot [^\\n]* "
+                + java.util.regex.Pattern.quote(pastaDosAnexos()) + "/?\\s*$");
+    }
 }

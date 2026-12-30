@@ -58,7 +58,7 @@ class TransacaoNaPortaIT {
         return new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, CRIADA, "Teste", "Teste Loja", categoria,
                 categoria == null ? Transaction.CategorySource.NONE : Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null, null);
+                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null, null, null);
     }
 
     private Transaction gravada(Dono dono, UUID categoria) {
@@ -87,7 +87,7 @@ class TransacaoNaPortaIT {
     private Transaction pernaGravada(Dono dono, UUID grupo, Direction sentido) {
         Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), sentido,
                 Transaction.Status.POSTED, CRIADA, "Teste", null, ALIMENTACAO, Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo, null);
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo, null, null);
         transacoes.insert(dono.usuario(), t);
         return t;
     }
@@ -122,7 +122,7 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, null);
         Transaction mudada = new Transaction(t.id(), t.accountId(), Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), t.bookedAt(), "Teste Nova", null, null, t.categorySource(), t.origin(), null, false,
-                t.createdAt(), 0, List.of(), null, null);
+                t.createdAt(), 0, List.of(), null, null, null);
 
         assertThat(transacoes.update(b.usuario(), mudada, 0, DEPOIS)).isEmpty();
         assertThat(transacoes.update(a.usuario(), mudada, 1, DEPOIS)).isEmpty();
@@ -148,10 +148,10 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, ALIMENTACAO);
         Transaction trocada = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", "Teste Outra", MERCADO, Transaction.CategorySource.USER, t.origin(),
-                "test-outra-nota", false, t.createdAt(), 1, List.of(), null, null);
+                "test-outra-nota", false, t.createdAt(), 1, List.of(), null, null, null);
         Transaction limpa = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", null, null, Transaction.CategorySource.NONE, t.origin(), null, true,
-                t.createdAt(), 2, List.of(), null, null);
+                t.createdAt(), 2, List.of(), null, null, null);
 
         assertThat(transacoes.update(a.usuario(), trocada, 0, DEPOIS)).contains(trocada);
         assertThat(transacoes.update(a.usuario(), limpa, 1, DEPOIS)).contains(limpa);
@@ -226,7 +226,7 @@ class TransacaoNaPortaIT {
     private Transaction pendente(Dono dono, Instant quando, Transaction.Installment parcela) {
         Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
                 Transaction.Status.PENDING, quando, "Teste", null, null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), null, parcela);
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), null, parcela, null);
         transacoes.insert(dono.usuario(), t);
         return t;
     }
@@ -248,7 +248,7 @@ class TransacaoNaPortaIT {
         transacoes.insert(a.usuario(), new Transaction(UUID.randomUUID(), a.conta(), Money.of("1.00", "BRL"),
                 Direction.DEBIT, Transaction.Status.POSTED, base.plusSeconds(2), "Teste", null, null,
                 Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), null,
-                null));
+                null, null));
         List<Transaction> iguais = java.util.stream.Stream.of(igualUm, igualDois)
                 .sorted(java.util.Comparator.comparing(t -> t.id().toString())).toList();
         Instant corte = base.plusSeconds(20);
@@ -292,7 +292,8 @@ class TransacaoNaPortaIT {
 
         Transaction adiada = new Transaction(t.id(), t.accountId(), t.amount(), t.direction(),
                 Transaction.Status.PENDING, t.bookedAt(), t.description(), null, null,
-                Transaction.CategorySource.NONE, t.origin(), null, false, t.createdAt(), 1, List.of(), null, parcela);
+                Transaction.CategorySource.NONE, t.origin(), null, false, t.createdAt(), 1, List.of(),
+                        null, parcela, null);
         assertThat(transacoes.update(a.usuario(), adiada, 1, DEPOIS)).hasValueSatisfying(u -> {
             assertThat(u.status()).isEqualTo(Transaction.Status.PENDING);
             assertThat(u.installment()).isEqualTo(parcela);

@@ -1,12 +1,16 @@
 package com.fintrack.transactions.api;
 
 import com.fintrack.transactions.domain.Direction;
+import com.fintrack.transactions.domain.Frequency;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -36,6 +40,50 @@ final class EntradaEstrita {
             return Arrays.stream(Direction.values()).filter(d -> d.name().equals(nome)).findFirst()
                     .orElseGet(() -> (Direction) contexto.handleWeirdStringValue(Direction.class, nome,
                             "sentido desconhecido"));
+        }
+    }
+
+    static final class Periodicidade extends StdDeserializer<Frequency> {
+
+        Periodicidade() {
+            super(Frequency.class);
+        }
+
+        @Override
+        public Frequency deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.VALUE_STRING)) {
+                return (Frequency) contexto.handleUnexpectedToken(Frequency.class, p);
+            }
+            String nome = p.getString();
+            return Arrays.stream(Frequency.values()).filter(f -> f.name().equals(nome)).findFirst()
+                    .orElseGet(() -> (Frequency) contexto.handleWeirdStringValue(Frequency.class, nome,
+                            "frequencia desconhecida"));
+        }
+    }
+
+    /** Só texto {@code aaaa-mm-dd}: o {@code LocalDate} sozinho aceitaria lista, número e ano com sinal. */
+    static final class Dia extends StdDeserializer<LocalDate> {
+
+        private static final Pattern FORMA = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
+        Dia() {
+            super(LocalDate.class);
+        }
+
+        @Override
+        public LocalDate deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.VALUE_STRING)) {
+                return (LocalDate) contexto.handleUnexpectedToken(LocalDate.class, p);
+            }
+            String texto = p.getString();
+            if (FORMA.matcher(texto).matches()) {
+                try {
+                    return LocalDate.parse(texto);
+                } catch (DateTimeException e) {
+                    // dia que não existe: recusado abaixo, como a forma errada
+                }
+            }
+            return (LocalDate) contexto.handleWeirdStringValue(LocalDate.class, texto, "dia sem a forma esperada");
         }
     }
 

@@ -7,6 +7,10 @@ import com.fintrack.testsupport.DoisPapeis;
 import com.fintrack.testsupport.RelogioDeTeste;
 import com.fintrack.testsupport.TestClock;
 import com.fintrack.users.infrastructure.ExpurgoDeContas;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.List;
@@ -16,6 +20,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,6 +53,9 @@ class LgpdExpurgoIT {
     @Autowired
     TestClock relogio;
 
+    @Value("${fintrack.attachments.dir:target/anexos}")
+    String raiz;
+
     private final JdbcTemplate dono = new JdbcTemplate(DoisPapeis.comoDono());
 
     private final Map<String, Consumer<UUID>> semeaduras = Map.ofEntries(
@@ -76,6 +84,53 @@ class LgpdExpurgoIT {
                         + "'POSTED', now(), 'Teste', 'USER', 'MANUAL', false, now(), now(), 0, ";
                 dono.update(insert + "null)", UUID.randomUUID(), id, conta, categoria);
                 dono.update(insert + "now())", UUID.randomUUID(), id, conta, categoria);
+            }),
+            // M-0057: a linha, presa por FK à transação, e o arquivo dela no disco
+            Map.entry("attachments", id -> {
+                UUID conta = UUID.randomUUID();
+                UUID transacao = UUID.randomUUID();
+                UUID anexo = UUID.randomUUID();
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version) "
+                        + "values (?, ?, 'CASH', 'Teste', 0, 0, 'BRL', now(), now(), now(), 0)", conta, id);
+                dono.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                        + "booked_at, description, category_source, origin, international, created_at, updated_at, "
+                        + "version) values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', now(), 'Teste', 'NONE', 'MANUAL', "
+                        + "false, now(), now(), 0)", transacao, id, conta);
+                dono.update("insert into attachments (id, user_id, transaction_id, storage_key, file_name, "
+                        + "content_type, size_bytes, sha256, created_at, updated_at, version) values (?, ?, ?, ?, "
+                        + "'teste.pdf', 'application/pdf', 1, sha256(''), now(), now(), 0)", anexo, id, transacao,
+                        "test-" + anexo);
+                try {
+                    Path pasta = Files.createDirectories(Path.of(raiz, id.toString()));
+                    Files.writeString(pasta.resolve(anexo.toString()), "test-comprovante");
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }),
+            // M-0056: uma viva e uma excluída, com uma ocorrência: as transações saem antes das recorrências, e as
+            // duas antes da conta e da categoria
+            Map.entry("recurrences", id -> {
+                UUID conta = UUID.randomUUID();
+                UUID categoria = UUID.randomUUID();
+                UUID viva = UUID.randomUUID();
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version) "
+                        + "values (?, ?, 'CASH', 'Teste da recorrência', 0, 0, 'BRL', now(), now(), now(), 0)", conta,
+                        id);
+                dono.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
+                        + "values (?, ?, 'Teste da recorrência', 'EXPENSE', now(), now(), 0)", categoria, id);
+                String insert = "insert into recurrences (id, user_id, account_id, category_id, amount, currency, "
+                        + "direction, description, rrule, next_occurrence, created_at, updated_at, version, "
+                        + "deleted_at) values (?, ?, ?, ?, 1, 'BRL', 'DEBIT', 'Teste', 'FREQ=WEEKLY', '2026-01-15', "
+                        + "now(), now(), 0, case when ? then now() end)";
+                dono.update(insert, viva, id, conta, categoria, false);
+                dono.update(insert, UUID.randomUUID(), id, conta, categoria, true);
+                dono.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                        + "booked_at, description, category_source, origin, international, created_at, updated_at, "
+                        + "version, recurrence_id, occurrence_date) values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', "
+                        + "now(), 'Teste', 'NONE', 'MANUAL', false, now(), now(), 0, ?, '2026-01-08')",
+                        UUID.randomUUID(), id, conta, viva);
             }),
             Map.entry("consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, "
                     + "granted_at, created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
@@ -172,6 +227,8 @@ class LgpdExpurgoIT {
         tabelas.forEach(t -> assertThat(dono.queryForObject("select count(*) from " + t + " where user_id = ?",
                 Integer.class, id)).as(t).isZero());
         assertThat(dono.queryForObject("select count(*) from users where id = ?", Integer.class, id)).isZero();
+        // M-0057: o expurgo leva os arquivos · mata: apagar só as linhas
+        assertThat(Path.of(raiz, id.toString())).doesNotExist();
         assertThat(dono.queryForObject("select row_to_json(a)::text from audit_log a where actor_user_id = ?",
                 String.class, id)).isEqualTo(antes);
     }

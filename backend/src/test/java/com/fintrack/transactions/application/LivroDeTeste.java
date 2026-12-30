@@ -214,7 +214,7 @@ final class LivroDeTeste implements TransactionStore {
     private static Transaction comTags(Transaction t, long versao, Instant criada, List<String> nomes) {
         return new Transaction(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
-                t.international(), criada, versao, nomes, t.transferGroupId(), t.installment());
+                t.international(), criada, versao, nomes, t.transferGroupId(), t.installment(), t.occurrence());
     }
 
     @Override
@@ -254,7 +254,7 @@ final class LivroDeTeste implements TransactionStore {
         Transaction efetivada = new Transaction(t.id(), t.accountId(), t.amount(), t.direction(),
                 Transaction.Status.POSTED, t.bookedAt(), t.description(), t.merchantName(), t.categoryId(),
                 t.categorySource(), t.origin(), t.notes(), t.international(), t.createdAt(), t.version() + 1,
-                t.tags(), t.transferGroupId(), t.installment());
+                t.tags(), t.transferGroupId(), t.installment(), t.occurrence());
         linhas.put(id, efetivada);
         return Optional.of(efetivada);
     }

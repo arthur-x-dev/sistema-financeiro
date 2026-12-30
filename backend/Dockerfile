@@ -14,11 +14,15 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked sh .mvn/aquecer.sh && ./m
     && cp backend/target/fintrack-backend-*.jar /src/app.jar
 COPY docker/healthcheck/Healthcheck.java /src/healthcheck/Healthcheck.java
 RUN javac -d /src/healthcheck/classes /src/healthcheck/Healthcheck.java
+# A pasta dos comprovantes: o runtime não tem shell, e ela nasce aqui para ser copiada com o dono certo.
+RUN mkdir /src/anexos
 
 FROM gcr.io/distroless/java21-debian13:nonroot
 WORKDIR /app
 COPY --from=build --chown=nonroot:nonroot /src/app.jar /app/app.jar
 COPY --from=build --chown=nonroot:nonroot /src/healthcheck/classes /app/healthcheck
+# o volume nomeado do compose herda o dono do que a imagem tem neste caminho
+COPY --from=build --chown=nonroot:nonroot /src/anexos /var/lib/fintrack/anexos
 USER nonroot
 EXPOSE 8080 8081
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 CMD ["/usr/bin/java", "-cp", "/app/healthcheck", "Healthcheck"]
