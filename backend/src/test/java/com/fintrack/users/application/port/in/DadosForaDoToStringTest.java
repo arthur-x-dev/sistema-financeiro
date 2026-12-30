@@ -25,7 +25,7 @@ class DadosForaDoToStringTest {
         return Stream.of(
                 new RegisterUserCommand(DADO, DADO, DADO, Set.of(), DADO),
                 new RequestAccountDeletionCommand(ID, DADO, DADO),
-                new RequestDataExportCommand(ID, DADO),
+                new RequestDataExportCommand(ID, DADO, DADO),
                 new UpdateProfileCommand(ID, 1, DADO, DADO, DADO, DADO),
                 new UserProfile(ID, DADO, DADO, List.of(), "pt-BR", "UTC", 1),
                 new VerifiedUser(ID, List.of(), DADO),

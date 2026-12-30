@@ -8,6 +8,7 @@ import com.fintrack.auth.application.LoginService;
 import com.fintrack.auth.application.LogoutService;
 import com.fintrack.auth.application.PurgeExpiredTokensService;
 import com.fintrack.auth.application.RefreshService;
+import com.fintrack.auth.application.RequestOwnDataExportService;
 import com.fintrack.auth.application.ResetPasswordService;
 import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.ChangeOwnPassword;
@@ -16,6 +17,7 @@ import com.fintrack.auth.application.port.in.Login;
 import com.fintrack.auth.application.port.in.Logout;
 import com.fintrack.auth.application.port.in.PurgeExpiredTokens;
 import com.fintrack.auth.application.port.in.Refresh;
+import com.fintrack.auth.application.port.in.RequestOwnDataExport;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.auth.application.port.out.AccessTokenIssuer;
@@ -36,6 +38,7 @@ import com.fintrack.users.application.port.in.FindActiveUser;
 import com.fintrack.users.application.port.in.FindActiveUserByEmail;
 import com.fintrack.users.application.port.in.OwnPassword;
 import com.fintrack.users.application.port.in.RequestAccountDeletion;
+import com.fintrack.users.application.port.in.RequestDataExport;
 import com.fintrack.users.application.port.in.VerifyCredentials;
 import java.time.Clock;
 import java.util.function.Supplier;
@@ -174,6 +177,12 @@ class AuthConfig {
         }
 
         @Bean
+        RequestOwnDataExport requestOwnDataExport(OwnPassword senhas, RequestDataExport exportacao,
+                BloqueioDeLogin bloqueio, TrilhaDeAuditoria trilha) {
+            return new RequestOwnDataExportService(senhas, exportacao, bloqueio, trilha);
+        }
+
+        @Bean
         DadosDeAutenticacao dadosDeAutenticacao(JdbcTemplate jdbc) {
             return new DadosDeAutenticacaoJdbc(jdbc);
         }
@@ -233,6 +242,13 @@ class AuthConfig {
 
         @Bean
         DeleteOwnAccount deleteOwnAccount() {
+            return comando -> {
+                throw new UnsupportedOperationException("sem banco no perfil openapi");
+            };
+        }
+
+        @Bean
+        RequestOwnDataExport requestOwnDataExport() {
             return comando -> {
                 throw new UnsupportedOperationException("sem banco no perfil openapi");
             };

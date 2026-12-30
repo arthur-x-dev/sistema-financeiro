@@ -119,8 +119,12 @@
 - [x] **M-0040** (cache do Maven completo no CI): fechada CONFORME no 1º confronto em 2026-12-29. `task deps:baixar` baixa tudo o que os
   jobs com Java usam, e só roda quando o cache não veio; servidor parado por 30 s derruba o download em vez de prender o job.
 - [ ] **Conferir no CI o cache da M-0040**: na 2ª execução com a mesma chave, o passo `task deps:baixar` tem de sair pulado nos jobs com Java.
-- [ ] **Exigir a senha atual no `POST` da exportação** (M-0014, decisão do Arthur em 2026-12-28), antes de entrar a primeira tabela
-  financeira com `user_id`: ela entra sozinha no export, e um access token roubado bastaria para baixar tudo. Ficha própria.
+- [x] **M-0034** (senha atual no `POST` da exportação): fechada CONFORME no 1º confronto em 2026-12-29. Um access token roubado já não basta
+  para baixar os dados. Causa da emenda de teste, proposta e a confirmar pelo Arthur: `E` (faltava o caso do `toString` do pedido).
+- [ ] **O `toString()` do `CadastroRequest` mostraria a senha** (confronto da M-0034, anterior a ela): é o único pedido com senha sem a
+  proteção dos outros. Nenhum log o escreve hoje.
+- [ ] **A descrição do 429 no contrato cita só a troca de senha** (confronto da M-0034): `openapi.troca.429`, mas a contagem vale para a troca,
+  a exclusão da conta e a exportação.
 - [x] **M-0035** (exemplos de erro e `required` no contrato): fechada CONFORME em 2026-12-29, com emenda de teste no mesmo confronto. O
   exemplo sai da própria rota, por uma regra só; `content`, `page`, os campos de `Metadados` e o `correlationId` são `required`. Causa da
   emenda, proposta e a confirmar pelo Arthur: `E` (duas regras da ficha sem teste que as segurasse).

@@ -104,16 +104,27 @@ paths:
       tags:
       - data-export-controller
       summary: Pede a exportação dos próprios dados
-      description: Sem corpo. A geração é assíncrona e leva até um minuto. Repetir
-        o pedido enquanto há um pendente devolve o mesmo.
+      description: Pede a senha atual. A geração é assíncrona e leva até um minuto.
+        Repetir o pedido enquanto há um pendente devolve o mesmo.
       operationId: pedirExportacao
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataExportPasswordRequest"
+            examples:
+              pedido:
+                description: pedido
+                value:
+                  currentPassword: exemplo-senha-longa-123
+        required: true
       responses:
         "202":
           description: Pedido aceito.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DataExportResponse"
+                $ref: "#/components/schemas/DataExportAcceptedResponse"
               examples:
                 pedido:
                   description: pedido
@@ -121,6 +132,25 @@ paths:
                     id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     status: PENDING
                     requestedAt: 2026-01-15T12:00:00Z
+        "400":
+          description: "Corpo inválido, ou senha atual que não confere."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/users/me/data-exports
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: currentPassword
         "401":
           description: "Access token ausente ou que não vale, ou conta que não está\
             \ ativa; a resposta não diz qual."
@@ -135,6 +165,29 @@ paths:
                     title: Não autenticado
                     status: 401
                     detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/users/me/data-exports
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "429":
+          description: "Muitos erros na senha atual; a contagem é a mesma da troca\
+            \ de senha, e o login não fica bloqueado."
+          headers:
+            Retry-After:
+              style: simple
+              schema:
+                type: integer
+                format: int32
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                rate-limited:
+                  value:
+                    type: urn:fintrack:problem:rate-limited
+                    title: Muitas requisições
+                    status: 429
+                    detail: Você excedeu o limite de requisições. Aguarde o tempo
+                      indicado e tente de novo.
                     instance: /api/v1/users/me/data-exports
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
@@ -1348,7 +1401,18 @@ components:
       - status
       - title
       - type
-    DataExportResponse:
+    DataExportPasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          description: Senha atual.
+          maxLength: 128
+          minLength: 1
+      required:
+      - currentPassword
+    DataExportAcceptedResponse:
       type: object
       properties:
         id:
@@ -1367,19 +1431,6 @@ components:
           type: string
           format: date-time
           description: Quando foi pedida.
-        completedAt:
-          type: string
-          format: date-time
-          description: Quando o pedido foi atendido ou falhou. Ausente enquanto está
-            pendente.
-        expiresAt:
-          type: string
-          format: date-time
-          description: Até quando o resultado vale. Ausente enquanto está pendente.
-        data:
-          type: object
-          description: "Só em READY: uma chave por tabela, com o nome dela e a lista\
-            \ das linhas, nos nomes de coluna do banco."
       required:
       - id
       - requestedAt
@@ -1608,6 +1659,42 @@ components:
       - locale
       - roles
       - timezone
+    DataExportResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador do pedido de exportação.
+        status:
+          type: string
+          description: "PENDING enquanto espera, READY quando os dados estão prontos,\
+            \ FAILED se não deu para gerar (peça de novo)."
+          enum:
+          - PENDING
+          - READY
+          - FAILED
+        requestedAt:
+          type: string
+          format: date-time
+          description: Quando foi pedida.
+        completedAt:
+          type: string
+          format: date-time
+          description: Quando o pedido foi atendido ou falhou. Ausente enquanto está
+            pendente.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Até quando o resultado vale. Ausente enquanto está pendente.
+        data:
+          type: object
+          description: "Só em READY: uma chave por tabela, com o nome dela e a lista\
+            \ das linhas, nos nomes de coluna do banco."
+      required:
+      - id
+      - requestedAt
+      - status
     ConsentsResponse:
       type: object
       properties:

@@ -1,6 +1,8 @@
 package com.fintrack.users.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.testsupport.TestClock;
@@ -8,6 +10,7 @@ import com.fintrack.users.application.port.in.DataExport;
 import com.fintrack.users.application.port.in.DataExportStatus;
 import com.fintrack.users.application.port.in.RequestDataExportCommand;
 import com.fintrack.users.application.port.out.DataExportStore;
+import com.fintrack.users.application.port.out.UserStore;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,15 +75,18 @@ class PedidoDeExportacaoNoLacoTest {
     void deve_inserir_de_novo_quando_o_pendente_do_vencedor_sai_antes_da_releitura() {
         // prova: o perdedor não fica sem pedido · mata: uma tentativa só, seguida de `buscarPendente().orElseThrow()`;
         // devolver o que não foi gravado; auditar a tentativa recusada
-        DataExportService servico = new DataExportService(armazenamento, usuario -> "{}", auditados::add,
+        UUID usuario = UUID.randomUUID();
+        UserStore usuarios = mock(UserStore.class);
+        when(usuarios.travarSeInalterado(usuario, "test-carimbo")).thenReturn(true);
+        DataExportService servico = new DataExportService(armazenamento, dono -> "{}", auditados::add,
                 new TestClock(), new TransactionOperations() {
                     @Override
                     public <T> T execute(TransactionCallback<T> acao) {
                         return acao.doInTransaction(new SimpleTransactionStatus());
                     }
-                });
+                }, usuarios);
 
-        DataExport pedido = servico.request(new RequestDataExportCommand(UUID.randomUUID(), "203.0.113.7"));
+        DataExport pedido = servico.request(new RequestDataExportCommand(usuario, "test-carimbo", "203.0.113.7"));
 
         assertThat(tentativas).hasSize(2);
         assertThat(pedido).isEqualTo(tentativas.get(1));
