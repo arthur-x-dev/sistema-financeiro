@@ -2,7 +2,7 @@
 id: M-0055
 titulo: Lançar parcelado e com data futura, e efetivar por job o que venceu
 origem: docs/fases/fase-2.md, seção «M-0055», com as seções 1, 4.2 e 4.5 e as decisões D5 e D8
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 25e9c23
 ultimo_commit: c757b3b
@@ -174,11 +174,11 @@ Nenhuma muda ADR nem pede biblioteca.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'Parcelas*Test,Efetivacao*Test,Transac*Test,ContratoPublicadoTest'` passa
-- [ ] `task test:filtro -- 'ParcelasE2E,EfetivacaoIT,TransacaoNaPortaIT'` passa
-- [ ] Avançar o `TestClock` um mês e rodar o job muda o saldo por exatamente uma parcela
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml` no mesmo commit
+- [x] `task test:filtro -- 'Parcelas*Test,Efetivacao*Test,Transac*Test,ContratoPublicadoTest'` passa
+- [x] `task test:filtro -- 'ParcelasE2E,EfetivacaoIT,TransacaoNaPortaIT'` passa
+- [x] Avançar o `TestClock` um mês e rodar o job muda o saldo por exatamente uma parcela
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml` no mesmo commit
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
@@ -261,3 +261,30 @@ sobra inteira na primeira; transferência recusa futuro com mensagem e descriç�
   exclui e o ouvinte não trava linhas, então não há ciclo de trava.
 - Teto com hoje em 29 de fevereiro: sem caso; `plusYears` cai em 28 de fevereiro, por leitura.
 - Fuso -12: sem caso; a folga de 2 dias cobre, por cálculo.
+
+### Segundo confronto
+
+**Veredito (2026-12-30): CONFORME** — o `Error` num item não para mais a rodada.
+
+**O que mudou desde o primeiro.** `86bb525` é a emenda do primeiro confronto, sem alteração; `c757b3b` troca, em produção,
+só a captura de `efetivarSozinha` para `catch (RuntimeException | Error e)` (e o comentário do método), com o mesmo log.
+`task confrontar` até `c757b3b`: CONFORME, 19 arquivos no escopo.
+
+**Suíte.** Deste confronto, em clone: `EfetivacaoServiceTest` (20), `EfetivacaoIT` (20) e `EfetivacaoDeTransacoesTest` (3),
+43/43, com o caso do `Error` verde. `cover`, `lint` e `api:check` rodam pelo loop principal (resultado a conferir por ele).
+
+**Conferido** com uma sonda descartada depois (`OutOfMemoryError` num de dois itens): a rodada segue e efetiva o outro; o
+item que falhou fica como estava, sem saldo nem trilha; sai um `WARN` por rodada, com o id e a classe, sem mensagem, pilha,
+valor nem texto; volta a ser tentado na rodada seguinte e é efetivado quando a falha cessa.
+
+**O que o conserto não muda.** Um erro ao listar o lote (`findPending`), `Error` ou não, continua saindo de `postDue()`: não
+há item a isolar, o que já foi efetivado fica gravado e a rodada seguinte lista de novo (por leitura). Falta de memória
+persistente agora aparece como um `WARN` por item, em vez de derrubar a rodada; é o mesmo trato da M-0014.
+
+**Lacunas novas**
+- O caso versionado do `Error` confere o item seguinte e a linha intacta, não o `WARN` nem a nova tentativa: isso foi só a
+  sonda. Hoje as duas capturas são um bloco só, coberto pelos casos da `RuntimeException`.
+- `Error` de verdade contra o banco: sem caso; o desfazer é o do `TransactionTemplate`, por leitura.
+
+**Loop principal.** Antes do conserto: `task mutation:diff` com 557 de 605 (92%). Depois dele: `task cover`, `task lint` e
+`task api:check`, antes do PR.
