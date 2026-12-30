@@ -24,7 +24,7 @@ class TransactionStoreJdbc implements TransactionStore {
 
     static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
             + "description, merchant_name, category_id, category_source, origin, notes, international, created_at, "
-            + "version, "
+            + "version, transfer_group_id, "
             // subconsulta, e não join: nenhuma linha da transação se repete
             + "array(select t.name from transaction_tags tt join tags t on t.id = tt.tag_id and t.user_id = tt.user_id "
             + "where tt.transaction_id = transactions.id and tt.user_id = transactions.user_id "
@@ -32,11 +32,14 @@ class TransactionStoreJdbc implements TransactionStore {
 
     private static final String INSERE = "insert into transactions (id, user_id, account_id, amount, currency, "
             + "direction, status, booked_at, description, merchant_name, category_id, category_source, origin, notes, "
-            + "international, created_at, updated_at, created_by, version) "
-            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "international, created_at, updated_at, created_by, version, transfer_group_id) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String LE = "select " + COLUNAS
             + " from transactions where id = ? and user_id = ? and deleted_at is null";
+
+    private static final String PERNAS = "select " + COLUNAS
+            + " from transactions where transfer_group_id = ? and user_id = ? and deleted_at is null";
 
     private static final String EDITA = "update transactions set account_id = ?, amount = ?, currency = ?, "
             + "direction = ?, booked_at = ?, description = ?, merchant_name = ?, category_id = ?, "
@@ -89,7 +92,7 @@ class TransactionStoreJdbc implements TransactionStore {
         jdbc.update(INSERE, t.id(), userId, t.accountId(), t.amount().amount(), t.amount().currency().code(),
                 t.direction().name(), t.status().name(), emUtc(t.bookedAt()), t.description(), t.merchantName(),
                 t.categoryId(), t.categorySource().name(), t.origin().name(), t.notes(), t.international(), criada,
-                criada, userId, t.version());
+                criada, userId, t.version(), t.transferGroupId());
     }
 
     @Override
@@ -126,6 +129,11 @@ class TransactionStoreJdbc implements TransactionStore {
     }
 
     @Override
+    public List<Transaction> findTransfer(UUID userId, UUID transferGroupId) {
+        return jdbc.query(PERNAS, TransactionStoreJdbc::transacao, transferGroupId, userId);
+    }
+
+    @Override
     public boolean existsInAccount(UUID userId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(HA_NA_CONTA, Boolean.class, accountId, userId));
     }
@@ -156,7 +164,7 @@ class TransactionStoreJdbc implements TransactionStore {
                 Transaction.CategorySource.valueOf(rs.getString("category_source")),
                 Transaction.Origin.valueOf(rs.getString("origin")), rs.getString("notes"),
                 rs.getBoolean("international"), rs.getTimestamp("created_at").toInstant(), rs.getLong("version"),
-                textos(rs.getArray("tags")));
+                textos(rs.getArray("tags")), rs.getObject("transfer_group_id", UUID.class));
     }
 
     private static List<String> textos(Array array) throws SQLException {

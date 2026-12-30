@@ -26,6 +26,9 @@ public interface TransactionStore {
     /** A linha que acabou de ser excluída, como está no banco; vazio se não havia transação viva. */
     Optional<Transaction> softDelete(UUID userId, UUID id, Instant now);
 
+    /** As pernas vivas da transferência, em qualquer ordem, lidas sem trava: o grupo de uma linha não muda. */
+    List<Transaction> findTransfer(UUID userId, UUID transferGroupId);
+
     boolean existsInAccount(UUID userId, UUID accountId);
 
     /** Solta a categoria das transações da pessoa que a apontam, subindo a versão. */

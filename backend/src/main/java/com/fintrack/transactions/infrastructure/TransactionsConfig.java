@@ -12,6 +12,7 @@ import com.fintrack.transactions.application.TransactionSearchService;
 import com.fintrack.transactions.application.TransactionService;
 import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
+import com.fintrack.transactions.application.port.in.CreateTransfer;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
 import com.fintrack.transactions.application.port.in.ListTags;
@@ -43,7 +44,7 @@ class TransactionsConfig {
             return new TransactionStoreJdbc(jdbc, clock);
         }
 
-        /** Uma instância para as cinco portas de transação. */
+        /** Uma instância para as seis portas de transação. */
         @Bean
         TransactionService transactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
                 LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
@@ -88,6 +89,13 @@ class TransactionsConfig {
 
         @Bean
         CreateTransaction createTransaction() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        CreateTransfer createTransfer() {
             return comando -> {
                 throw new UnsupportedOperationException(SEM_BANCO);
             };
