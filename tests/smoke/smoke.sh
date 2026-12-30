@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # S1 do ADR-0002: o compose sobe sem passo manual e tudo responde. Roda DEPOIS de `docker compose up -d --wait`
-# (é o que `task smoke` faz); não derruba nada e nunca toca em volume. A única mexida no compose é recriar o `app` (passo 11).
-# Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
+# com o profile `simulado` (é o que `task smoke` faz, M-0063); não derruba nada e nunca toca em volume. A única mexida no compose é recriar o `app` (passo 11).
+# Prova: os 7 serviços do compose e o simulador estão de pé; o app partiu com o simulado ligado; o simulador responde os
+#        stubs dos testes pela rede do compose (M-0063); o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
 #        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), os consentimentos se concedem e se revogam, com 409 no obrigatório (M-0013), a exportação é pedida e fica pronta pelo job, sem hash (M-0014), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); contas, categoria, lançamento, saldo, transferência e o comprovante enviado e baixado, também depois de recriar o app (M-0058); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: bearer recusado no compose ou /users/me aberto; logout que não revoga (Redis ou V6 fora do ar no compose); serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
 #       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
-#       (Redis inalcançável pelo app); app sem SMTP ou sem a base do link no compose.
+#       (Redis inalcançável pelo app); app sem SMTP ou sem a base do link no compose; simulador que não sobe sem root ou só
+#       leitura, stubs ilegíveis pelo usuário do contêiner ou não montados, agregador que não chega ligado ao app.
 # Portas do host (sobrescrevíveis pelo ambiente): app 8080, gestão 8081, Prometheus 9090, Grafana 3000, Mailpit 8025.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,7 +19,12 @@ MGMT_PORT="${MGMT_PORT:-8081}"
 PROMETHEUS_PORT="${PROMETHEUS_PORT:-9090}"
 GRAFANA_PORT="${GRAFANA_PORT:-3000}"
 MAILPIT_PORT="${MAILPIT_PORT:-8025}"
-ESPERADOS="app grafana mailpit postgres prometheus rabbitmq redis"
+ESPERADOS="app grafana mailpit postgres prometheus rabbitmq redis simulador"
+# M-0063: os mesmos valores do `task up:simulado`. Valem para o `config`, o `ps` e a recriação do app no passo 11.
+export COMPOSE_PROFILES=simulado
+export FINTRACK_AGGREGATOR_PROVIDER=simulado
+export FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true
+export FINTRACK_AGGREGATOR_BASE_URL=http://simulador:8080
 
 falhas=0
 falha() { echo "FALHA: $*"; falhas=$((falhas + 1)); }
@@ -25,7 +32,7 @@ ok() { echo "ok: $*"; }
 status_http() { local c; c="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1" 2>/dev/null)"; echo "${c:-000}"; }
 json() { python3 -I -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
 
-# 1. os sete serviços existem no compose e estão rodando
+# 1. os sete serviços e o simulador existem no compose e estão rodando
 declarados="$(docker compose config --services 2>/dev/null | sort | tr '\n' ' ' | sed 's/ $//')"
 if [ "$declarados" != "$ESPERADOS" ]; then
   falha "serviços do compose: '$declarados' (esperado: '$ESPERADOS')"
@@ -43,6 +50,29 @@ if [ -n "$cid" ]; then
 else
   falha "contêiner do app não encontrado"
 fi
+
+# 2b. M-0063: o app partiu com o simulado ligado (o aviso é da própria aplicação; em `prod`, só com a permissão e com
+#     todas as variáveis válidas), e o simulador está healthy.
+[ -n "$(docker compose logs app 2>/dev/null | grep -F 'agregador bancario simulado ligado')" ] \
+  && ok "app com o agregador simulado ligado" || falha "o app não registrou o simulado ligado"
+sid="$(docker compose ps -q simulador 2>/dev/null | head -n 1)"
+saude="$([ -n "$sid" ] && docker inspect -f '{{.State.Health.Status}}' "$sid" 2>/dev/null)"
+[ "$saude" = "healthy" ] && ok "simulador healthy" || falha "simulador: estado de saúde '$saude'"
+
+# 2c. M-0063: pela rede do compose (do contêiner do Prometheus, que tem wget), o simulador tem um mapeamento por arquivo,
+#     responde o token e aplica o template da criação de conexão, com os mesmos arquivos dos testes. A rota de conectar do
+#     app ainda não existe: chega na M-0064.
+sim() { docker compose exec -T prometheus wget -qO- -T 10 "$@" 2>/dev/null; }
+stubs="$(ls backend/src/test/resources/wiremock/aggregator/mappings/*.json | wc -l | tr -d ' ')"
+carregados="$(sim http://simulador:8080/__admin/mappings | json "d['meta']['total']")"
+[ "$carregados" = "$stubs" ] && ok "simulador: $stubs stubs carregados" || falha "simulador: '$carregados' stubs (esperado $stubs)"
+portador="$(sim --header 'Content-Type: application/json' --post-data '{"clientId":"test-smoke","clientSecret":"test-smoke"}' \
+  http://simulador:8080/sim/v1/token | json "d['accessToken']")"
+[ "$portador" = "exemplo-token-de-cliente" ] && ok "simulador: /sim/v1/token" || falha "simulador: /sim/v1/token não respondeu o stub"
+criada="$(sim --header 'Authorization: Bearer exemplo' --header 'Content-Type: application/json' \
+  --post-data '{"clientReference":"smoke","returnUrl":"http://localhost/volta"}' http://simulador:8080/sim/v1/connections \
+  | json "d['connectionId']")"
+[ "$criada" = "sim-smoke" ] && ok "simulador: template da conexão" || falha "simulador: conexão respondeu '$criada' (esperado sim-smoke)"
 
 # 3. /actuator/health = UP na porta de gestão; 404 na porta do app
 status="$(curl -s --max-time 10 "http://localhost:${MGMT_PORT}/actuator/health" | json "d['status']")"

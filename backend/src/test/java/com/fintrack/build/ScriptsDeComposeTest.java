@@ -18,15 +18,25 @@ class ScriptsDeComposeTest {
 
     @Test
     void deve_passar_quando_o_script_dos_alvos_de_compose_roda_na_raiz_do_repositorio() throws Exception {
+        rodar(SCRIPT);
+    }
+
+    @Test
+    void deve_passar_quando_o_script_do_simulador_roda_na_raiz_do_repositorio() throws Exception {
+        // prova: M-0063, `task up:simulado` e os segredos da fase · os mutantes estão no cabeçalho do script
+        rodar("tests/taskfile/simulado.sh");
+    }
+
+    private static void rodar(String script) throws Exception {
         // quando
-        Process p = new ProcessBuilder("bash", SCRIPT)
+        Process p = new ProcessBuilder("bash", script)
                 .directory(Repo.raiz().toFile()).redirectErrorStream(true).start();
         String saida = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         boolean terminou = p.waitFor(180, TimeUnit.SECONDS);
 
         // então
-        assertThat(terminou).as("%s terminou em 180 s", SCRIPT).isTrue();
-        assertThat(p.exitValue()).as("%s:%n%s", SCRIPT, saida).isZero();
+        assertThat(terminou).as("%s terminou em 180 s", script).isTrue();
+        assertThat(p.exitValue()).as("%s:%n%s", script, saida).isZero();
     }
 
 }
