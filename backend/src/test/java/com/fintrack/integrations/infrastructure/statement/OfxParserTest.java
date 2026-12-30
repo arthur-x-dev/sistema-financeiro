@@ -507,4 +507,75 @@ class OfxParserTest {
         assertThat(ids(ler(compra + iof + trn("test-fit-1&#0;2")))).doesNotHaveDuplicates();
         assertThat(ids(ler(trn("test-fit-&#xD800;") + trn("test-fit-?")))).doesNotHaveDuplicates();
     }
+
+    /** Um extrato com uma transação, com os três campos que formam o id. Nulo omite o BANKID. */
+    private byte[] identificado(String banco, String conta, String fitid) {
+        String arquivo = SGML + envelope(extrato("test-banco", "test-conta", "BRL", trn("test-fitid")));
+        arquivo = banco == null ? arquivo.replace("<BANKID>test-banco\n", "") : arquivo.replace("test-banco", banco);
+        return utf8(arquivo.replace("test-conta", conta).replace("test-fitid", fitid));
+    }
+
+    /** O campo do id vindo com o valor: a conta recusada derruba o arquivo, e o FITID só a linha. */
+    private void naoServe(String campo, String valor) {
+        byte[] arquivo = identificado(campo.equals("BANKID") ? valor : "1", campo.equals("ACCTID") ? valor : "2",
+                campo.equals("FITID") ? valor : "3");
+        if (campo.equals("FITID")) {
+            Statement lido = parse(arquivo);
+            assertThat(lido.items()).as(valor).isEmpty();
+            assertThat(lido.errors()).as(valor).extracting("code").containsExactly(Code.MISSING_ID);
+        } else {
+            recusa(() -> parse(arquivo), Reason.MISSING_ACCOUNT);
+        }
+    }
+
+    private void serve(String campo, String valor) {
+        byte[] arquivo = identificado(campo.equals("BANKID") ? valor : "1", campo.equals("ACCTID") ? valor : "2",
+                campo.equals("FITID") ? valor : "3");
+
+        assertThat(parse(arquivo).items()).as(valor).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BANKID", "ACCTID", "FITID"})
+    void deve_aceitar_255_caracteres_no_campo_do_id_e_recusar_256(String campo) {
+        // prova: decisão 16, o teto conta o texto já decodificado · mata: teto de 254 ou 256; medir antes das
+        // entidades
+        serve(campo, "9".repeat(255));
+        serve(campo, "&amp;".repeat(255));
+        naoServe(campo, "9".repeat(256));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BANKID", "ACCTID", "FITID"})
+    void nao_deve_aceitar_controle_nem_surrogate_solto_no_campo_do_id(String campo) {
+        // prova: decisão 16, literal ou por entidade, no meio, na borda ou sozinho · mata: controle aparado como
+        // espaço; conferir antes das entidades; só o U+0000; surrogate sem conferir
+        for (String valor : List.of("a\u0001b", "a\u0000", "\u007F", "a\u0085b", "a\tb", "a&#9;", "&#10;a", "&#13;",
+                "a&#0;b", "a&#x85;", "a&#xD800;", "&#xDC00;a", "&#xDE00;&#xD83D;")) {
+            naoServe(campo, valor);
+        }
+        serve(campo, "a&#xD83D;&#xDE00;");
+        serve(campo, "a\uD83D\uDE00");
+    }
+
+    @Test
+    void deve_valer_o_banco_ausente_ou_vazio_e_recusar_o_que_so_tem_controle() {
+        // prova: decisão 16, «BANKID ausente continua valendo» · mata: BANKID inválido tratado como ausente
+        assertThat(ids(parse(identificado(null, "2", "3")))).isEqualTo(ids(parse(identificado(" \t", "2", "3"))));
+        naoServe("BANKID", "\u0001");
+        naoServe("BANKID", "&#32;&#9;");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BANKID", "ACCTID", "FITID"})
+    void deve_julgar_o_primeiro_quando_o_campo_do_id_se_repete(String campo) {
+        // prova: vale a primeira ocorrência, válida ou não · mata: a segunda substituindo a primeira
+        String marca = "\n<" + campo + ">";
+
+        naoServe(campo, "a&#9;" + marca + "b");
+        byte[] arquivo = identificado(campo.equals("BANKID") ? "1" + marca + "a&#9;" : "1",
+                campo.equals("ACCTID") ? "2" + marca + "a&#9;" : "2",
+                campo.equals("FITID") ? "3" + marca + "a&#9;" : "3");
+        assertThat(ids(parse(arquivo))).isEqualTo(ids(parse(identificado("1", "2", "3"))));
+    }
 }

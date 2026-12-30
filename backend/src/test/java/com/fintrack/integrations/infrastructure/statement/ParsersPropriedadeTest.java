@@ -155,6 +155,23 @@ class ParsersPropriedadeTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), arquivo));
     }
 
+    @Test
+    void deve_terminar_logo_com_repeticoes_de_hash_igual_no_mesmo_fitid() {
+        // prova: o tempo não cresce com o quadrado das repetições: «Aa» e «BB» têm o mesmo hashCode em Java
+        // · mata: os conteúdos de um FITID num HashSet que degenera em busca linear
+        StringBuilder muitas = new StringBuilder();
+        for (int i = 0; i < 20_000; i++) {
+            muitas.append("<STMTTRN><DTPOSTED>20261201<TRNAMT>-1<FITID>f<MEMO>");
+            for (int bit = 0; bit < 15; bit++) {
+                muitas.append((i >> bit & 1) == 0 ? "Aa" : "BB");
+            }
+            muitas.append("</STMTTRN>\n");
+        }
+        byte[] arquivo = ofx(muitas.toString());
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), arquivo));
+    }
+
     private static void catchInvalido(StatementParser leitor, byte[] arquivo) {
         Throwable falha = catchThrowable(() -> leitor.parse(arquivo, contexto(PADRAO)));
         if (falha != null) {

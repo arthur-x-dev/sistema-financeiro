@@ -198,3 +198,32 @@ Confronto de 2026-12-30 sobre `8ea5996..9c54e7c`, por quem não escreveu a expec
   cabeçalho dá o mesmo (a ficha diz que a última linha pulada é o cabeçalho). Nada é importado, e a M-0071 precisa dizer isso.
 - **`R$` em conta de outra moeda** é aceito na moeda da conta.
 - **`FITID` igual com textos que só diferem depois do 100º caractere** vira `REPEATED_ID`: o gasto fica de fora, com aviso. Aceitável.
+
+### Segundo confronto
+
+Confronto de 2026-12-30 sobre o conserto `ee3a610`.
+
+- **Veredito: DIVERGE**, por um defeito que já existia em `9c54e7c` e que o primeiro confronto não viu. Os dois de antes estão
+  consertados, e os casos deles passam.
+- Suíte: `task test:filtro -- OfxParserTest,CsvParserTest,ParsersPropriedadeTest,ArchitectureRulesTest`, com um vermelho, o abaixo.
+
+**Divergência** (causa proposta: **I**)
+
+- **Repetições de um `FITID` com o mesmo `hashCode` tornam o tempo quadrático.** O conteúdo de cada repetição vai para um `HashSet`
+  de um record que não é comparável, e textos feitos de «Aa» e «BB» têm o mesmo `hashCode`. São 20 000 `STMTTRN` em 1,8 MB: 7,7 s,
+  contra 0,16 s com textos comuns. Contraria o «menos de 1 s». Caso:
+  `ParsersPropriedadeTest.deve_terminar_logo_com_repeticoes_de_hash_igual_no_mesmo_fitid`.
+
+**Decisão 16:** conferida à letra nos três campos (255 passa e 256 não, controle literal e por entidade, surrogate solto e em par,
+banco ausente, campo repetido). Os cinco mutantes morrem: teto em 256, surrogate sem conferir, banco inválido como ausente,
+controle por entidade aparado como espaço e a segunda ocorrência substituindo a primeira.
+
+**Tempo em 5 MiB:** `BANKID`, `ACCTID` ou `CURDEF` gigantes, `STMTRS` aos milhares, um campo repetido milhões de vezes e
+`STMTTRN` com campo longo ficam abaixo de 0,4 s.
+
+**O aparo novo** (aceitável): `TRNAMT`, `DTPOSTED` e `CURDEF` com controle por entidade no fim, avanço de página ou espaço largo
+(U+2003) passam a ser inválidos, com erro visível. O espaço que não quebra já não era aparado antes. CRLF e espaço comum no fim
+continuam lidos, e os ids fixados pelos testes não mudaram.
+
+**Lacuna:** o teto de 255 conta unidades UTF-16, e um caractere fora do plano básico vale dois.
+
