@@ -80,7 +80,7 @@ class BuscaDeTransacoesWebTest {
         Transaction uma = new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, Instant.parse("2026-01-10T13:00:00Z"), "Teste Compra", null, null,
                 Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of(), null);
+                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of(), null, null);
         when(buscar.search(any())).thenReturn(Pagina.de(List.of(uma), PedidoDePagina.de(0, 20, null,
                 java.util.Set.of()), 41));
     }

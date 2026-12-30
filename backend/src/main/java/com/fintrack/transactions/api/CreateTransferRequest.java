@@ -21,7 +21,7 @@ record CreateTransferRequest(
         @Schema(description = "openapi.transferencias.amount", requiredMode = Schema.RequiredMode.REQUIRED)
         Money amount,
         @NotNull @JsonDeserialize(using = EntradaEstrita.Instante.class)
-        @Schema(description = "openapi.transacoes.bookedAt", requiredMode = Schema.RequiredMode.REQUIRED,
+        @Schema(description = "openapi.transferencias.bookedAt", requiredMode = Schema.RequiredMode.REQUIRED,
                 example = "2026-01-10T12:00:00Z")
         Instant bookedAt,
         @NotNull @NomeDeExibicao @JsonDeserialize(using = TextoEstrito.class)

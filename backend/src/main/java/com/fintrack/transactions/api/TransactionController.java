@@ -181,7 +181,7 @@ public class TransactionController {
         return TransactionResponse.de(criacao.create(new CreateTransaction.Command(dono(quem), pedido.accountId(),
                 pedido.amount(), pedido.direction(), pedido.bookedAt(), pedido.description(), pedido.merchantName(),
                 pedido.categoryId(), pedido.notes(), Boolean.TRUE.equals(pedido.international()), pedido.tags(),
-                http.getRemoteAddr())));
+                pedido.installments(), http.getRemoteAddr())));
     }
 
     @GetMapping(path = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)

@@ -226,9 +226,9 @@ class TransacoesE2E {
     }
 
     @Test
-    void deve_conferir_a_direcao_contra_o_kind_e_recusar_a_data_futura(ApiClient api) {
-        // prova: G2 com as categorias do sistema e «futuro é 400» · mata: kind ignorado; TRANSFER no manual; data
-        // futura gravada como efetivada
+    void deve_conferir_a_direcao_contra_o_kind_e_recusar_a_data_alem_do_teto(ApiClient api) {
+        // prova: G2 com as categorias do sistema e o teto do futuro (M-0055) · mata: kind ignorado; TRANSFER no manual;
+        // futuro sem teto
         Sessao s = entrar(api);
         String conta = conta(api, s);
         criado(api, s, ROTA, corpo(conta, "1.00", "DEBIT", "categoryId", ALIMENTACAO));

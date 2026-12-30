@@ -13,7 +13,8 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.std.StdDeserializer;
 
 /**
- * O padrão do Jackson converteria número em instante e em posição do enum, e texto ou número em booleano.
+ * O padrão do Jackson converteria número em instante e em posição do enum, texto ou número em booleano, e texto ou
+ * decimal em inteiro.
  */
 final class EntradaEstrita {
 
@@ -80,6 +81,22 @@ final class EntradaEstrita {
                 tags.add(TextoDeTag.normalizar(p.getString()));
             }
             return tags;
+        }
+    }
+
+    /** Só número inteiro que cabe num {@code int}: sem converter texto ou decimal, e sem dar a volta. */
+    static final class Inteiro extends StdDeserializer<Integer> {
+
+        Inteiro() {
+            super(Integer.class);
+        }
+
+        @Override
+        public Integer deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.VALUE_NUMBER_INT) || p.getNumberType() != JsonParser.NumberType.INT) {
+                return (Integer) contexto.handleUnexpectedToken(Integer.class, p);
+            }
+            return p.getIntValue();
         }
     }
 

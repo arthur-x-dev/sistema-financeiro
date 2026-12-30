@@ -71,7 +71,7 @@ class TransferenciasWebTest {
     private static Transaction perna(UUID id, UUID conta, Direction sentido) {
         return new Transaction(id, conta, Money.of("10.00", "BRL"), sentido, Transaction.Status.POSTED,
                 Instant.parse("2026-01-10T13:00:00Z"), "Teste", null, CATEGORIA, Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, null, false, Instant.parse("2026-01-15T12:00:00Z"), 0, List.of(), GRUPO);
+                Transaction.Origin.MANUAL, null, false, Instant.parse("2026-01-15T12:00:00Z"), 0, List.of(), GRUPO, null);
     }
 
     @BeforeEach

@@ -6,6 +6,8 @@ import com.fintrack.shared.web.TextoEstrito;
 import com.fintrack.transactions.domain.Direction;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -48,7 +50,11 @@ record CreateTransactionRequest(
         @ArraySchema(maxItems = ListaDeTags.MAXIMO,
                 arraySchema = @Schema(description = "openapi.transacoes.tags"),
                 schema = @Schema(type = "string", minLength = 1, maxLength = TextoDeTag.MAXIMO, example = "viagem"))
-        List<String> tags) {
+        List<String> tags,
+        @Min(value = 2, message = "{validation.parcelas}") @Max(value = 48, message = "{validation.parcelas}")
+        @JsonDeserialize(using = EntradaEstrita.Inteiro.class)
+        @Schema(description = "openapi.transacoes.installments", example = "3")
+        Integer installments) {
 
     CreateTransactionRequest {
         description = description == null ? null : description.strip();

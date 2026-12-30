@@ -804,8 +804,10 @@ paths:
       tags:
       - transaction-controller
       summary: Lança uma transação manual
-      description: "Cria a transação efetivada e move o saldo da conta na mesma operaç\
-        ão. Sem categoryId, a categoria vem das suas regras, quando alguma serve."
+      description: "Cria a transação e, se a data é até hoje, move o saldo da conta\
+        \ na mesma operação; a de depois nasce pendente e entra no saldo no dia dela.\
+        \ Com installments, cria todas as parcelas de uma vez e responde com a primeira.\
+        \ Sem categoryId, a categoria vem das suas regras, quando alguma serve."
       operationId: criarTransacao
       requestBody:
         content:
@@ -829,7 +831,8 @@ paths:
         required: true
       responses:
         "201":
-          description: "Transação criada, com o saldo da conta já atualizado."
+          description: "Transação criada, ou a primeira das parcelas, com o saldo\
+            \ da conta já atualizado pelo que venceu."
           content:
             application/json:
               schema:
@@ -856,8 +859,8 @@ paths:
                     tags:
                     - viagem
         "400":
-          description: "Corpo inválido, conta ou categoria desconhecida, ou data fora\
-            \ do intervalo."
+          description: "Corpo inválido, conta ou categoria desconhecida, data fora\
+            \ do intervalo, ou total menor que o número de parcelas na menor unidade."
           content:
             application/problem+json:
               schema:
@@ -2247,8 +2250,8 @@ paths:
           format: uuid
       responses:
         "204":
-          description: "Transação excluída e o efeito dela desfeito no saldo; se era\
-            \ perna de uma transferência, as duas saem juntas."
+          description: "Transação excluída e o efeito dela, se havia, desfeito no\
+            \ saldo; se era perna de uma transferência, as duas saem juntas."
         "400":
           description: Identificador que não é um UUID.
           content:
@@ -2323,8 +2326,10 @@ paths:
       - transaction-controller
       summary: Edita uma transação
       description: "Campo ausente fica como está; null limpa só merchantName, categoryId,\
-        \ notes e tags. O saldo desfaz o efeito antigo e aplica o novo. Na perna de\
-        \ uma transferência só notes e tags se editam, e valem só nela."
+        \ notes e tags. Quando bookedAt vem, a situação é recalculada pela data. O\
+        \ saldo desfaz o efeito antigo e aplica o novo, contando só o que está efetivado.\
+        \ Cada parcela se edita sozinha. Na perna de uma transferência só notes e\
+        \ tags se editam, e valem só nela."
       operationId: editarTransacao
       parameters:
       - name: id
@@ -3787,15 +3792,17 @@ components:
           - DEBIT
         status:
           type: string
-          description: Situação; o lançamento manual nasce efetivado (POSTED).
+          description: "Situação: POSTED entra no saldo; PENDING é a de data depois\
+            \ de hoje no fuso do perfil, fora do saldo até o dia dela."
           enum:
           - PENDING
           - POSTED
         bookedAt:
           type: string
           format: date-time
-          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
-            \ de hoje no fuso do perfil."
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
         description:
           type: string
           description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
@@ -3849,6 +3856,19 @@ components:
           format: uuid
           description: Grupo que liga as duas pernas de uma transferência; ausente
             nos demais lançamentos.
+        installmentGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as parcelas de um lançamento; ausente fora de
+            parcela.
+        installmentNumber:
+          type: integer
+          format: int32
+          description: "Número desta parcela, a partir de 1; ausente fora de parcela."
+        installmentTotal:
+          type: integer
+          format: int32
+          description: Total de parcelas do grupo; ausente fora de parcela.
       required:
       - accountId
       - amount
@@ -4026,8 +4046,9 @@ components:
         bookedAt:
           type: string
           format: date-time
-          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
-            \ de hoje no fuso do perfil."
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
           example: 2026-01-10T12:00:00Z
         description:
           type: string
@@ -4066,6 +4087,14 @@ components:
             maxLength: 40
             minLength: 1
           maxItems: 10
+        installments:
+          type: integer
+          format: int32
+          description: "Número de parcelas, uma por mês. O amount é o total, e a sobra\
+            \ dos centavos fica na primeira. Sem ele, o lançamento é único."
+          example: 3
+          maximum: 48
+          minimum: 2
       required:
       - accountId
       - amount
@@ -4524,8 +4553,9 @@ components:
         bookedAt:
           type: string
           format: date-time
-          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
-            \ de hoje no fuso do perfil."
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
         description:
           type: string
           description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\

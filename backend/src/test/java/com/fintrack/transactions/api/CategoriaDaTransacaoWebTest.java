@@ -74,7 +74,7 @@ class CategoriaDaTransacaoWebTest {
         when(categorizar.categorize(any())).thenReturn(new Transaction(ID, UUID.randomUUID(), Money.of("10.00", "BRL"),
                 Direction.DEBIT, Transaction.Status.POSTED, Instant.parse("2026-01-10T13:00:00Z"), "Teste Compra", null,
                 CATEGORIA, Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 8, List.of(), null));
+                Instant.parse("2026-01-15T12:00:00Z"), 8, List.of(), null, null));
     }
 
     private static MockHttpServletRequestBuilder pedido(String etag, String corpo) {

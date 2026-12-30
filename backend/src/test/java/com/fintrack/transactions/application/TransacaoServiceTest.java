@@ -52,7 +52,7 @@ class TransacaoServiceTest {
     private static CreateTransaction.Command lancamento(UUID conta, Money valor, Direction direcao, Instant quando,
             UUID categoria) {
         return new CreateTransaction.Command(ANA, conta, valor, direcao, quando, "Teste Compra", "Teste Loja",
-                categoria, "test-nota-reservada", false, List.of(), IP);
+                categoria, "test-nota-reservada", false, List.of(), null, IP);
     }
 
     private Transaction lancado(UUID conta, String valor, Direction direcao, UUID categoria) {
@@ -85,7 +85,7 @@ class TransacaoServiceTest {
 
         assertThat(criada).isEqualTo(new Transaction(criada.id(), MENOR, brl("30.00"), direcao,
                 Transaction.Status.POSTED, ONTEM, "Teste Compra", "Teste Loja", null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of(), null));
+                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of(), null, null));
         assertThat(livro.linhas).containsOnly(java.util.Map.entry(criada.id(), criada));
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo(saldo);
         assertThat(livro.passos).containsSubsequence("linha", "saldo:" + MENOR)
@@ -158,19 +158,13 @@ class TransacaoServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "America/Sao_Paulo, 2026-03-04T02:59:59Z, true", "America/Sao_Paulo, 2026-03-04T03:00:00Z, false",
-        "Asia/Tokyo, 2026-03-04T14:59:59Z, true", "Asia/Tokyo, 2026-03-04T15:00:00Z, false",
-        "Pacific/Honolulu, 2026-03-04T02:00:00Z, true", "Pacific/Honolulu, 2026-03-04T10:00:00Z, false",
-        "Pacific/Kiritimati, 2026-03-04T09:59:59Z, true", "Pacific/Kiritimati, 2026-03-04T10:00:00Z, false",
-        "Pacific/Pago_Pago, 2026-03-04T10:59:59Z, true", "Pacific/Pago_Pago, 2026-03-04T11:00:00Z, false",
         "America/Sao_Paulo, 1900-01-01T12:00:00Z, true", "America/Sao_Paulo, 1899-12-30T12:00:00Z, false",
+        "America/Sao_Paulo, 2100-01-01T12:00:00Z, false",
         // M-0049, confronto: anos que o JSON aceita e o dia local não representa (hoje 500) · mata: converter para o
         // dia antes de recusar o que está fora do intervalo
         "Asia/Tokyo, +1000000000-12-31T23:59:59Z, false", "America/Sao_Paulo, -1000000000-01-01T00:00:00Z, false"})
-    void deve_aceitar_ate_o_fim_de_hoje_no_fuso_da_pessoa_e_recusar_o_dia_seguinte(String fuso, Instant quando,
-            boolean aceita) {
-        // prova: «bookedAt futuro é 400», por dia no fuso do perfil (D5, G1) · mata: comparar instantes; dia em UTC;
-        // fuso fixo de São Paulo; sem piso (ano que o banco não guarda)
+    void deve_aceitar_so_datas_dentro_do_piso_e_do_teto(String fuso, Instant quando, boolean aceita) {
+        // prova: o intervalo; o futuro próximo passou a valer na M-0055 · mata: sem piso ou sem teto
         livro.fuso = fuso;
 
         if (aceita) {
@@ -199,12 +193,12 @@ class TransacaoServiceTest {
     }
 
     @Test
-    void deve_recusar_a_data_futura_tambem_na_edicao() {
-        // prova: o PATCH tem a mesma regra · mata: regra só na criação
+    void deve_recusar_tambem_na_edicao_a_data_fora_do_intervalo() {
+        // prova: o PATCH tem o mesmo intervalo · mata: regra só na criação
         Transaction criada = lancado(MENOR, "1.00", Direction.DEBIT, null);
 
-        recusaNoCampo(() -> servico.update(edicao(criada, null, null, null, AGORA.plusSeconds(172_800), null,
-                Set.of())), "bookedAt");
+        recusaNoCampo(() -> servico.update(edicao(criada, null, null, null,
+                Instant.parse("2100-01-01T12:00:00Z"), null, Set.of())), "bookedAt");
 
         assertThat(livro.linhas.get(criada.id())).isEqualTo(criada);
     }

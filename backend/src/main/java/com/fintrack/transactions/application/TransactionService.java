@@ -20,6 +20,7 @@ import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransfer;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.PostDueTransactions;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.Transfer;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
@@ -28,10 +29,12 @@ import com.fintrack.transactions.domain.Direction;
 import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.UserProfile;
 import com.github.f4b6a3.uuid.UuidCreator;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -41,6 +44,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -48,19 +53,25 @@ import org.springframework.transaction.support.TransactionOperations;
  * as contas, pelo id, e por último as tags, na criação e na edição, ou a regra aprendida, na correção. A trilha guarda a
  * ação, o id e nomes de campos, nunca valores nem textos.
  *
+ * <p>Só a efetivada mexe no saldo. O que nasce pendente, e a troca de conta de uma pendente, ainda movem zero na conta,
+ * que assim é travada e conferida: sem isso a exclusão dela passaria ao lado.
+ *
  * <p>A transferência é um par de linhas com o mesmo grupo: na criação as duas são inseridas antes das contas; na
  * exclusão as duas são travadas pelo id, seja qual for a perna pedida, e só então as contas.
  */
 public final class TransactionService
         implements CreateTransaction, CreateTransfer, FindTransaction, UpdateTransaction, DeleteTransaction,
-        CategorizeTransaction {
+        CategorizeTransaction, PostDueTransactions {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TransactionService.class);
     private static final String ENTIDADE = "transaction";
     /** «Transferência», a categoria de sistema da V11: não se exclui, e por isso não se trava. */
     private static final UUID CATEGORIA_DE_TRANSFERENCIA = UUID.fromString("01940000-0000-7000-8000-000000000017");
     private static final LocalDate PRIMEIRO_DIA = LocalDate.of(1900, 1, 1);
     /** Folga maior que qualquer fuso, para recusar antes de converter o que o {@code LocalDate} não representa. */
     private static final Duration FOLGA_DE_FUSO = Duration.ofDays(2);
+    private static final int ANOS_ADIANTE = 5;
+    private static final int LOTE = 100;
 
     private final TransactionStore transacoes;
     private final FindAccount contas;
@@ -132,6 +143,57 @@ public final class TransactionService
         });
     }
 
+    @Override
+    public int postDue() {
+        Instant agora = agora();
+        // nenhum fuso começa o dia de amanhã depois disto; o corte de cada dono é o do update
+        Instant corte = agora.plus(FOLGA_DE_FUSO);
+        int efetivadas = 0;
+        TransactionStore.Pending ultima = null;
+        List<TransactionStore.Pending> lote;
+        do {
+            lote = transacoes.findPending(corte, ultima, LOTE);
+            for (TransactionStore.Pending pendente : lote) {
+                if (efetivarSozinha(pendente, agora)) {
+                    efetivadas++;
+                }
+                // a posição avança também sobre a que falhou: ela não segura as de trás
+                ultima = pendente;
+            }
+        } while (lote.size() == LOTE);
+        return efetivadas;
+    }
+
+    /** Uma transação de banco por item: a falha desfaz só ele, e nem um {@code Error} para a rodada. */
+    private boolean efetivarSozinha(TransactionStore.Pending pendente, Instant agora) {
+        try {
+            return Boolean.TRUE.equals(transacao.execute(status -> efetivar(pendente, agora)));
+        } catch (RuntimeException | Error e) {
+            // só o tipo: a mensagem do banco pode trazer o valor ou o texto da pessoa
+            LOG.warn("Falha ao efetivar a transacao {} ({}); fica para a proxima rodada", pendente.id(),
+                    e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private boolean efetivar(TransactionStore.Pending pendente, Instant agora) {
+        UUID dono = pendente.userId();
+        Optional<UserProfile> perfil = perfis.find(dono);
+        if (perfil.isEmpty()) {
+            return false;
+        }
+        ZoneId fuso = ZoneId.of(perfil.get().timezone());
+        Instant amanha = LocalDate.ofInstant(agora, fuso).plusDays(1).atStartOfDay(fuso).toInstant();
+        Optional<Transaction> efetivada = transacoes.post(dono, pendente.id(), amanha, agora);
+        if (efetivada.isEmpty()) {
+            return false;
+        }
+        // a linha antes da conta, e o saldo pelo que a linha diz agora
+        mover(dono, efetivada.get().accountId(), efeito(efetivada.get()));
+        registrar(null, "TRANSACTION_POSTED", pendente.id(), null, null);
+        return true;
+    }
+
     private void apagar(UUID userId, UUID id, String ip) {
         // o que se desfaz é o que a linha diz na hora de apagar, não o que uma leitura anterior viu
         Transaction apagada = excluirLinha(userId, id);
@@ -161,6 +223,10 @@ public final class TransactionService
     }
 
     private void devolver(UUID userId, Transaction apagada) {
+        // a pendente nunca entrou no saldo
+        if (apagada.status() != Transaction.Status.POSTED) {
+            return;
+        }
         if (!saldos.move(userId, apagada.accountId(), desfazer(apagada))) {
             throw new ConflitoException();
         }
@@ -168,7 +234,7 @@ public final class TransactionService
 
     private Transfer transferir(CreateTransfer.Command comando) {
         exigirContas(comando);
-        exigirData(comando.userId(), comando.bookedAt());
+        exigirDataDeTransferencia(comando.userId(), comando.bookedAt());
         Instant agora = agora();
         UUID grupo = UuidCreator.getTimeOrderedEpoch(agora);
         Transaction debito = perna(comando, comando.fromAccountId(), Direction.DEBIT, grupo, agora);
@@ -210,7 +276,7 @@ public final class TransactionService
         return new Transaction(UuidCreator.getTimeOrderedEpoch(agora), conta, comando.amount(), sentido,
                 Transaction.Status.POSTED, instante(comando.bookedAt()), comando.description(), null,
                 CATEGORIA_DE_TRANSFERENCIA, Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false,
-                agora, 0, List.of(), grupo);
+                agora, 0, List.of(), grupo, null);
     }
 
     private void mover(UUID dono, Transaction perna, String campo) {
@@ -224,7 +290,10 @@ public final class TransactionService
         if (!conta.openingBalance().currency().equals(comando.amount().currency())) {
             throw new CampoInvalidoException("amount", "validation.moeda-da-conta");
         }
-        exigirData(comando.userId(), comando.bookedAt());
+        List<Money> valores = valoresDe(comando);
+        Calendario calendario = calendarioDe(comando.userId());
+        exigirData(calendario, comando.bookedAt(), calendario.hoje().plusYears(ANOS_ADIANTE),
+                "validation.data-lancamento");
         if (comando.categoryId() != null) {
             exigirCombinacao(categorias.lock(comando.userId(), comando.categoryId())
                     .orElseThrow(TransactionService::categoriaDesconhecida), comando.direction(), "categoryId");
@@ -237,18 +306,51 @@ public final class TransactionService
             origemDaCategoria = sugerida.map(match -> origemDe(match.source()))
                     .orElse(Transaction.CategorySource.NONE);
         }
-        Instant agora = agora();
-        Transaction nova = new Transaction(UuidCreator.getTimeOrderedEpoch(agora), comando.accountId(),
-                comando.amount(), comando.direction(), Transaction.Status.POSTED, instante(comando.bookedAt()),
-                comando.description(), comando.merchantName(), categoria, origemDaCategoria,
-                Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0, List.of(), null);
-        transacoes.insert(comando.userId(), nova);
-        mover(comando.userId(), nova.accountId(), efeito(nova));
+        List<Transaction> novas = inserir(comando, valores, calendario, categoria, origemDaCategoria);
+        // a conta uma vez, mesmo sem nada a somar, que a trava e confere que vive
+        mover(comando.userId(), comando.accountId(), novas.stream().map(TransactionService::noSaldo)
+                .reduce(zero(comando.amount()), Money::add));
         // as tags depois do saldo: vêm depois das contas na ordem de trava
-        Transaction criada = comando.tags().isEmpty() ? nova
-                : nova.withTags(transacoes.replaceTags(comando.userId(), nova.id(), comando.tags()));
-        registrar(comando.userId(), "TRANSACTION_CREATED", nova.id(), comando.ip(), null);
-        return criada;
+        List<Transaction> criadas = comando.tags().isEmpty() ? novas
+                : novas.stream()
+                        .map(t -> t.withTags(transacoes.replaceTags(comando.userId(), t.id(), comando.tags())))
+                        .toList();
+        criadas.forEach(t -> registrar(comando.userId(), "TRANSACTION_CREATED", t.id(), comando.ip(), null));
+        return criadas.get(0);
+    }
+
+    /** O valor de cada linha: o total dividido entre as parcelas, nenhuma delas zero. */
+    private static List<Money> valoresDe(CreateTransaction.Command comando) {
+        if (comando.installments() == null) {
+            return List.of(comando.amount());
+        }
+        List<Money> valores = comando.amount().split(comando.installments());
+        // a última é a menor: a sobra fica na primeira
+        if (valores.get(valores.size() - 1).amount().signum() == 0) {
+            throw new CampoInvalidoException("amount", "validation.valor-por-parcela");
+        }
+        return valores;
+    }
+
+    private List<Transaction> inserir(CreateTransaction.Command comando, List<Money> valores, Calendario calendario,
+            UUID categoria, Transaction.CategorySource origemDaCategoria) {
+        Instant agora = agora();
+        UUID grupo = comando.installments() == null ? null : UuidCreator.getTimeOrderedEpoch(agora);
+        Instant primeira = instante(comando.bookedAt());
+        LocalDateTime local = LocalDateTime.ofInstant(primeira, calendario.fuso());
+        List<Transaction> novas = new ArrayList<>(valores.size());
+        for (int i = 0; i < valores.size(); i++) {
+            // sempre a partir da primeira, para o dia 31 não grudar no menor; a primeira é o instante enviado
+            Instant quando = i == 0 ? primeira : local.plusMonths(i).atZone(calendario.fuso()).toInstant();
+            Transaction nova = new Transaction(UuidCreator.getTimeOrderedEpoch(agora), comando.accountId(),
+                    valores.get(i), comando.direction(), calendario.estadoEm(quando), quando, comando.description(),
+                    comando.merchantName(), categoria, origemDaCategoria, Transaction.Origin.MANUAL, comando.notes(),
+                    comando.international(), agora, 0, List.of(), null,
+                    grupo == null ? null : new Transaction.Installment(grupo, i + 1, valores.size()));
+            transacoes.insert(comando.userId(), nova);
+            novas.add(nova);
+        }
+        return novas;
     }
 
     /** A categoria que as regras dão ao lançamento sem categoria; o motor a segura até o fim da transação. */
@@ -278,7 +380,7 @@ public final class TransactionService
         Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
                 atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
                 Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
-                atual.createdAt(), atual.version(), atual.tags(), atual.transferGroupId());
+                atual.createdAt(), atual.version(), atual.tags(), atual.transferGroupId(), atual.installment());
         Transaction gravada = transacoes.update(dono, corrigida, comando.expectedVersion(), agora())
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
@@ -300,7 +402,11 @@ public final class TransactionService
         Transaction mudada = aplicar(atual, comando);
         exigirContaEMoeda(dono, atual, mudada, comando.amount() != null);
         if (comando.bookedAt() != null) {
-            exigirData(dono, comando.bookedAt());
+            // o estado só se recalcula quando a data vem: quem efetiva a vencida é o job
+            Calendario calendario = calendarioDe(dono);
+            exigirData(calendario, comando.bookedAt(), calendario.hoje().plusYears(ANOS_ADIANTE),
+                    "validation.data-lancamento");
+            mudada = mudada.withStatus(calendario.estadoEm(mudada.bookedAt()));
         }
         if (mudada.categoryId() != null && (comando.categoryId() != null || comando.direction() != null)) {
             travarCategoria(dono, mudada, comando.categoryId() != null);
@@ -336,21 +442,24 @@ public final class TransactionService
         exigirCombinacao(categoria.get(), mudada.direction(), veioCategoria ? "categoryId" : "direction");
     }
 
+    /** Desfaz o efeito antigo, se havia, e aplica o novo, se houver, uma vez. */
     private void moverDiferenca(UUID dono, Transaction antes, Transaction depois) {
         if (antes.accountId().equals(depois.accountId())) {
-            Money diferenca = efeito(depois).subtract(efeito(antes));
+            Money diferenca = noSaldo(depois).subtract(noSaldo(antes));
             if (diferenca.amount().signum() != 0) {
                 mover(dono, depois.accountId(), diferenca);
             }
             return;
         }
-        Money devolvido = desfazer(antes);
-        if (naOrdemDoBanco(antes.accountId(), depois.accountId()) < 0) {
-            mover(dono, antes.accountId(), devolvido);
-            mover(dono, depois.accountId(), efeito(depois));
-        } else {
-            mover(dono, depois.accountId(), efeito(depois));
-            mover(dono, antes.accountId(), devolvido);
+        boolean devolve = antes.status() == Transaction.Status.POSTED;
+        boolean origemPrimeiro = naOrdemDoBanco(antes.accountId(), depois.accountId()) < 0;
+        if (devolve && origemPrimeiro) {
+            mover(dono, antes.accountId(), desfazer(antes));
+        }
+        // a conta nova sempre, mesmo sem nada a somar, que a trava e confere que vive
+        mover(dono, depois.accountId(), noSaldo(depois));
+        if (devolve && !origemPrimeiro) {
+            mover(dono, antes.accountId(), desfazer(antes));
         }
     }
 
@@ -375,18 +484,36 @@ public final class TransactionService
         return contas.find(dono, conta).orElseThrow(TransactionService::contaDesconhecida);
     }
 
-    /** O dia é o do fuso da pessoa: hoje inteiro vale, mesmo que a hora ainda não tenha chegado. */
-    private void exigirData(UUID dono, Instant quando) {
-        Instant agora = clock.instant();
-        if (quando.isBefore(PRIMEIRO_DIA.atStartOfDay(ZoneOffset.UTC).toInstant().minus(FOLGA_DE_FUSO))
-                || quando.isAfter(agora.plus(FOLGA_DE_FUSO))) {
-            throw dataRecusada();
+    /** O fuso da pessoa e o dia de hoje nele. */
+    private record Calendario(ZoneId fuso, LocalDate hoje) {
+
+        /** Por dia: hoje inteiro é efetivado, mesmo que a hora ainda não tenha chegado. */
+        Transaction.Status estadoEm(Instant quando) {
+            return LocalDate.ofInstant(quando, fuso).isAfter(hoje) ? Transaction.Status.PENDING
+                    : Transaction.Status.POSTED;
         }
+    }
+
+    private Calendario calendarioDe(UUID dono) {
         ZoneId fuso = ZoneId.of(perfis.find(dono).map(UserProfile::timezone)
                 .orElseThrow(NaoAutenticadoException::new));
-        LocalDate dia = LocalDate.ofInstant(quando, fuso);
-        if (dia.isBefore(PRIMEIRO_DIA) || dia.isAfter(LocalDate.ofInstant(agora, fuso))) {
-            throw dataRecusada();
+        return new Calendario(fuso, LocalDate.ofInstant(clock.instant(), fuso));
+    }
+
+    private void exigirDataDeTransferencia(UUID dono, Instant quando) {
+        Calendario calendario = calendarioDe(dono);
+        exigirData(calendario, quando, calendario.hoje(), "validation.data-transferencia");
+    }
+
+    /** O intervalo é de dias no fuso, de 1900 até {@code ultimo}. */
+    private static void exigirData(Calendario calendario, Instant quando, LocalDate ultimo, String chave) {
+        if (quando.isBefore(PRIMEIRO_DIA.atStartOfDay(ZoneOffset.UTC).toInstant().minus(FOLGA_DE_FUSO))
+                || quando.isAfter(ultimo.atStartOfDay(ZoneOffset.UTC).toInstant().plus(FOLGA_DE_FUSO))) {
+            throw new CampoInvalidoException("bookedAt", chave);
+        }
+        LocalDate dia = LocalDate.ofInstant(quando, calendario.fuso());
+        if (dia.isBefore(PRIMEIRO_DIA) || dia.isAfter(ultimo)) {
+            throw new CampoInvalidoException("bookedAt", chave);
         }
     }
 
@@ -407,10 +534,6 @@ public final class TransactionService
         }
     }
 
-    private static CampoInvalidoException dataRecusada() {
-        return new CampoInvalidoException("bookedAt", "validation.data-lancamento");
-    }
-
     private static CampoInvalidoException contaDesconhecida() {
         return new CampoInvalidoException("accountId", "validation.conta");
     }
@@ -426,6 +549,15 @@ public final class TransactionService
 
     private static Money efeito(Transaction t) {
         return t.direction().effect(t.amount());
+    }
+
+    /** O que a transação pôs no saldo: a pendente, nada. */
+    private static Money noSaldo(Transaction t) {
+        return t.status() == Transaction.Status.POSTED ? efeito(t) : zero(t.amount());
+    }
+
+    private static Money zero(Money valor) {
+        return new Money(BigDecimal.ZERO, valor.currency());
     }
 
     /** O efeito com o sinal trocado, que tira do saldo o que a transação pôs. */
@@ -446,7 +578,7 @@ public final class TransactionService
                 categoria, origemDaCategoria, atual.origin(),
                 c.cleared().contains("notes") ? null : ou(c.notes(), atual.notes()),
                 ou(c.international(), atual.international()), atual.createdAt(), atual.version(), atual.tags(),
-                atual.transferGroupId());
+                atual.transferGroupId(), atual.installment());
     }
 
     private static <T> T ou(T novo, T atual) {

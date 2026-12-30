@@ -58,7 +58,7 @@ class TransacaoNaPortaIT {
         return new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, CRIADA, "Teste", "Teste Loja", categoria,
                 categoria == null ? Transaction.CategorySource.NONE : Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null);
+                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null, null);
     }
 
     private Transaction gravada(Dono dono, UUID categoria) {
@@ -87,7 +87,7 @@ class TransacaoNaPortaIT {
     private Transaction pernaGravada(Dono dono, UUID grupo, Direction sentido) {
         Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), sentido,
                 Transaction.Status.POSTED, CRIADA, "Teste", null, ALIMENTACAO, Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo);
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo, null);
         transacoes.insert(dono.usuario(), t);
         return t;
     }
@@ -122,7 +122,7 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, null);
         Transaction mudada = new Transaction(t.id(), t.accountId(), Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), t.bookedAt(), "Teste Nova", null, null, t.categorySource(), t.origin(), null, false,
-                t.createdAt(), 0, List.of(), null);
+                t.createdAt(), 0, List.of(), null, null);
 
         assertThat(transacoes.update(b.usuario(), mudada, 0, DEPOIS)).isEmpty();
         assertThat(transacoes.update(a.usuario(), mudada, 1, DEPOIS)).isEmpty();
@@ -148,10 +148,10 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, ALIMENTACAO);
         Transaction trocada = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", "Teste Outra", MERCADO, Transaction.CategorySource.USER, t.origin(),
-                "test-outra-nota", false, t.createdAt(), 1, List.of(), null);
+                "test-outra-nota", false, t.createdAt(), 1, List.of(), null, null);
         Transaction limpa = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", null, null, Transaction.CategorySource.NONE, t.origin(), null, true,
-                t.createdAt(), 2, List.of(), null);
+                t.createdAt(), 2, List.of(), null, null);
 
         assertThat(transacoes.update(a.usuario(), trocada, 0, DEPOIS)).contains(trocada);
         assertThat(transacoes.update(a.usuario(), limpa, 1, DEPOIS)).contains(limpa);
@@ -223,4 +223,82 @@ class TransacaoNaPortaIT {
         assertThat(jdbc.queryForList("select id from transactions where user_id in (?, ?)", UUID.class, a.usuario(),
                 b.usuario())).isEqualTo(List.of(alheia.id()));
     }
+    private Transaction pendente(Dono dono, Instant quando, Transaction.Installment parcela) {
+        Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
+                Transaction.Status.PENDING, quando, "Teste", null, null, Transaction.CategorySource.NONE,
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), null, parcela);
+        transacoes.insert(dono.usuario(), t);
+        return t;
+    }
+
+    @Test
+    void deve_listar_as_pendentes_de_todos_em_ordem_a_partir_da_posicao() {
+        // prova (M-0055): a lista do job · mata: trazer efetivada, apagada ou de depois do corte; `<=` no corte; sem
+        // ordem; posição só pela data (perde a de mesmo instante) ou inclusiva; limite ignorado; dono trocado
+        Dono a = dono();
+        Dono b = dono();
+        // uma janela que nenhum outro caso usa: o banco é o da suíte
+        Instant base = Instant.parse("1905-03-01T12:00:00Z");
+        Transaction primeira = pendente(a, base, null);
+        Transaction igualUm = pendente(b, base.plusSeconds(10), null);
+        Transaction igualDois = pendente(a, base.plusSeconds(10), null);
+        Transaction noCorte = pendente(a, base.plusSeconds(20), null);
+        Transaction apagada = pendente(a, base.plusSeconds(1), null);
+        transacoes.softDelete(a.usuario(), apagada.id(), DEPOIS);
+        transacoes.insert(a.usuario(), new Transaction(UUID.randomUUID(), a.conta(), Money.of("1.00", "BRL"),
+                Direction.DEBIT, Transaction.Status.POSTED, base.plusSeconds(2), "Teste", null, null,
+                Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), null,
+                null));
+        List<Transaction> iguais = java.util.stream.Stream.of(igualUm, igualDois)
+                .sorted(java.util.Comparator.comparing(t -> t.id().toString())).toList();
+        Instant corte = base.plusSeconds(20);
+        TransactionStore.Pending antes = new TransactionStore.Pending(UUID.randomUUID(), a.usuario(),
+                base.minusSeconds(1));
+
+        List<TransactionStore.Pending> duas = transacoes.findPending(corte, antes, 2);
+
+        assertThat(duas).containsExactly(
+                new TransactionStore.Pending(primeira.id(), a.usuario(), base),
+                new TransactionStore.Pending(iguais.get(0).id(),
+                        iguais.get(0).equals(igualUm) ? b.usuario() : a.usuario(), base.plusSeconds(10)));
+        assertThat(transacoes.findPending(corte, duas.get(1), 10)).extracting(TransactionStore.Pending::id)
+                .containsExactly(iguais.get(1).id());
+        assertThat(transacoes.findPending(corte, null, 100)).extracting(TransactionStore.Pending::id)
+                .contains(primeira.id()).doesNotContain(noCorte.id(), apagada.id());
+    }
+
+    @Test
+    void deve_efetivar_uma_vez_so_a_pendente_viva_do_dono_vencida_e_guardar_a_parcela() {
+        // prova (M-0055): a efetivação condicional e as colunas · mata: sem user_id, sem status, sem deleted_at ou sem
+        // o corte no where; versão parada; updated_at parado; colunas de parcela fora da gravação, da leitura ou do
+        // returning; update da edição que não grava o status
+        Dono a = dono();
+        Dono b = dono();
+        var parcela = new Transaction.Installment(UUID.randomUUID(), 2, 3);
+        Transaction t = pendente(a, CRIADA, parcela);
+        Instant corte = CRIADA.plusSeconds(1);
+
+        assertThat(transacoes.find(a.usuario(), t.id())).contains(t);
+        assertThat(transacoes.post(b.usuario(), t.id(), corte, DEPOIS)).isEmpty();
+        assertThat(transacoes.post(a.usuario(), t.id(), CRIADA, DEPOIS)).isEmpty();
+        Transaction efetivada = transacoes.post(a.usuario(), t.id(), corte, DEPOIS).orElseThrow();
+
+        assertThat(efetivada.status()).isEqualTo(Transaction.Status.POSTED);
+        assertThat(efetivada.version()).isEqualTo(1);
+        assertThat(efetivada.installment()).isEqualTo(parcela);
+        assertThat(transacoes.post(a.usuario(), t.id(), corte, DEPOIS)).isEmpty();
+        assertThat(jdbc.queryForObject("select updated_at = cast(? as timestamptz) from transactions where id = ?",
+                Boolean.class, DEPOIS.toString(), t.id())).isTrue();
+
+        Transaction adiada = new Transaction(t.id(), t.accountId(), t.amount(), t.direction(),
+                Transaction.Status.PENDING, t.bookedAt(), t.description(), null, null,
+                Transaction.CategorySource.NONE, t.origin(), null, false, t.createdAt(), 1, List.of(), null, parcela);
+        assertThat(transacoes.update(a.usuario(), adiada, 1, DEPOIS)).hasValueSatisfying(u -> {
+            assertThat(u.status()).isEqualTo(Transaction.Status.PENDING);
+            assertThat(u.installment()).isEqualTo(parcela);
+        });
+        transacoes.softDelete(a.usuario(), t.id(), DEPOIS);
+        assertThat(transacoes.post(a.usuario(), t.id(), corte, DEPOIS)).isEmpty();
+    }
+
 }

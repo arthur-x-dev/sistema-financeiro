@@ -82,7 +82,7 @@ class TagsWebTest {
     private static Transaction transacao(List<String> tags) {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED,
                 Instant.parse("2026-01-10T13:00:00Z"), "Teste", null, null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, null, false, Instant.parse("2026-01-15T12:00:00Z"), 7, tags, null);
+                Transaction.Origin.MANUAL, null, false, Instant.parse("2026-01-15T12:00:00Z"), 7, tags, null, null);
     }
 
     @BeforeEach
@@ -263,7 +263,7 @@ class TagsWebTest {
         List<String> tags = List.of("test-tag-reservada");
         String textos = transacao(tags).toString() + TransactionResponse.de(transacao(tags))
                 + new CreateTransaction.Command(DONO, CONTA, Money.of("1.00", "BRL"), Direction.DEBIT, Instant.EPOCH,
-                        "Teste", null, null, null, false, tags, "203.0.113.7")
+                        "Teste", null, null, null, false, tags, null, "203.0.113.7")
                 + new UpdateTransaction.Command(DONO, ID, 0, null, null, null, null, null, null, null, null, null,
                         Set.of(), tags, "203.0.113.7")
                 + new SearchTransactions.Query(DONO, PedidoDePagina.de(0, 20, null, Set.of()), null, null, null, null,
