@@ -109,8 +109,9 @@ paths:
         \ sem categoria, com o mesmo estabelecimento ou, sem ele, com a mesma descriç\
         ão, nascem com a escolhida, salvo quando uma regra que você escreveu també\
         m casa, o texto tem menos de 3 caracteres ou o sentido (entrada ou saída)\
-        \ é o oposto. As anteriores não mudam, e as regras que você escreveu també\
-        m não."
+        \ é o oposto. Se outra correção também casa, pelo outro campo, vale a de texto\
+        \ mais longo e, no empate, a mais antiga. As anteriores não mudam, e as regras\
+        \ que você escreveu também não."
       operationId: categorizarTransacao
       parameters:
       - name: id

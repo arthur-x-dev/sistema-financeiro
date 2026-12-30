@@ -147,7 +147,7 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 
 ## Dinheiro e saldo
 
-- Todo valor viaja como texto, junto da moeda: `{"amount": "10.50", "currency": "BRL"}`. Número JSON, casas a mais do que a
+- Nos corpos, todo valor viaja como texto, junto da moeda: `{"amount": "10.50", "currency": "BRL"}`. Número JSON, casas a mais do que a
   moeda tem e mais de 12 dígitos inteiros são recusados com 400. Na entrada, nada é arredondado.
 - Cada conta tem uma moeda só, que não muda, e o lançamento tem de usar a mesma. Não há conversão.
 - O valor do lançamento é maior que zero. O sentido (`CREDIT` ou `DEBIT`) diz se ele soma ou subtrai.
@@ -160,7 +160,7 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
   pode passar de hoje.
 - Apagar uma perna da transferência apaga as duas. Numa perna só se editam a nota e as tags; o resto é recusado com 409.
 - A conta que ainda tem transação, ou recorrência não excluída (mesmo encerrada), não se exclui (409).
-- A trilha de auditoria guarda a ação, o id e nomes de campos, nunca valores nem textos.
+- Destes lançamentos, a trilha de auditoria guarda a ação, o id e nomes de campos, nunca valores nem textos.
 
 ## Recorrências e parcelas
 
@@ -222,8 +222,9 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 - O pedido exige a senha atual. O acesso cai na hora e as exportações são apagadas.
 - Depois da carência, um job que roda de hora em hora apaga os dados da conta. Entre eles, também os já excluídos, estão as
   contas, as transações, as categorias, as regras, as tags, as recorrências e os comprovantes.
-- O expurgo apaga os arquivos dos comprovantes depois de apagar as linhas no banco. O arquivo que não sair fica no disco, com
-  registro no log, e não há nova tentativa.
+- O expurgo apaga os arquivos dos comprovantes depois de apagar as linhas no banco. Se um arquivo não sair, ele e os
+  seguintes ficam no disco, com registro no log, e não há nova tentativa. Se a aplicação cair entre as duas etapas, os arquivos
+  ficam sem registro.
 - A trilha de auditoria fica. Ela identifica a conta pelo UUID e o IP por um HMAC.
 - Não há rota para desistir da exclusão.
 - O único administrador ativo não pode se excluir enquanto houver outros usuários (409).

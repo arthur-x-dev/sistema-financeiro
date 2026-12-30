@@ -119,6 +119,7 @@
 - [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
 - [x] **M-0056** (recorrências): DIVERGE no 1º confronto (exemplo do contrato com data passada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [ ] Na M-0058, conferir envio e download do comprovante com a stack de pé, no contêiner não-root com o volume.
+- [ ] **Expurgo que não termina de apagar os arquivos** (LGPD, achado no confronto da M-0058): `DiskAttachmentStorage.deleteAll` para no primeiro arquivo que falha e deixa os seguintes, não há nova tentativa, e uma queda entre o commit e a remoção não deixa registro. Continuar após a falha e varrer as pastas sem dono.
 - [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
 - [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
 - [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
