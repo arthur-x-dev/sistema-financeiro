@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0050», com a seção 1 e as decisões
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 75b9817
-ultimo_commit:
+ultimo_commit: 7dda0e1
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/resources/messages.properties
@@ -148,6 +148,9 @@ Os casos de resultado (filtros, datas, ordem, `q`, B18 da rota) **nunca foram vi
 
 **Mutantes do confronto além dos dos casos:** `strpos` sem `lower` num só dos três campos; filtro de `user_id` fora dos
 parênteses do `q`; `count` sem `deleted_at`.
+
+**Emenda na execução (causa proposta `E`):** o caso `q="   "` da busca por trecho sai por `ApiClient.semContrato`, porque o
+validador do cliente recusa o pedido (`validation.request.parameter.missing`) antes de o servidor ser medido; os demais seguem validados.
 
 **Sem cobertura:**
 - Parâmetro repetido: fica o que o Spring fizer, como na M-0016.
