@@ -29,7 +29,9 @@ import org.w3c.dom.NodeList;
 class PitAlcanceTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"shared.paging", "shared.problem", "shared.audit", "users"})
+    // M-0046 (decisão D3 da Fase 2): os três módulos novos entram inteiros
+    @ValueSource(strings = {"shared.paging", "shared.problem", "shared.audit", "users", "accounts", "categories",
+            "transactions"})
     void deve_mirar_o_pacote_quando_o_pit_roda_inteiro(String pacote) throws Exception {
         // prova: o noturno mede o pacote · mata: alvo ausente do `targetClasses`
         assertThat(doPit("targetClasses")).contains("com.fintrack." + pacote + ".*");
@@ -47,6 +49,18 @@ class PitAlcanceTest {
         "users.application.admin.ListUsersService, false",
         "users.api.admin.AdminUsersController, false",
         "shared.audit.MascaraDeDetalhes, false",
+        // M-0046 (D3): nos módulos novos, só JDBC e fiação ficam de fora
+        "accounts.infrastructure.AccountStoreJdbc, true",
+        "accounts.infrastructure.AccountsConfig, true",
+        "categories.infrastructure.CategoryStoreJdbc, true",
+        "categories.infrastructure.CategoriesConfig, true",
+        "transactions.infrastructure.TransactionStoreJdbc, true",
+        "transactions.infrastructure.TransactionsConfig, true",
+        "accounts.application.CreateAccountService, false",
+        "categories.api.CategoryController, false",
+        "transactions.application.CreateTransactionService, false",
+        "transactions.infrastructure.LocalAttachmentStorage, false",
+        "transactions.domain.Transaction, false",
         // o que o gate já media não sai dele
         "auth.infrastructure.RefreshTokenStoreJdbc, false",
         "auth.infrastructure.AuthConfig, false"})
@@ -69,6 +83,7 @@ class PitAlcanceTest {
                     .isNotEmpty()
                     .allSatisfy(nome -> assertThat(nome).matches("com\\.fintrack\\.(users\\..*Jdbc"
                             + "|users\\.infrastructure\\.UsersConfig"
+                            + "|(accounts|categories|transactions)\\..*(Jdbc|Config)"
                             + "|shared\\.audit\\.(.*Jdbc|TrilhaDeAuditoriaConfig))"));
         }
     }
@@ -95,6 +110,10 @@ class PitAlcanceTest {
     @ValueSource(strings = {"shared.paging.Pagina", "shared.problem.FabricaDeProblemas",
             "shared.audit.MascaraDeDetalhes", "users.application.ConsentService", "users.api.MeController", "users.infrastructure.Argon2PasswordHasher",
             "users.application.admin.ListUsersService", "users.api.admin.AdminUsersController",
+            // M-0046 (D3): o gate do PR enxerga os módulos novos, fora de `domain` também
+            "accounts.application.CreateAccountService", "accounts.domain.Account", "categories.api.CategoryController",
+            "transactions.application.CreateTransactionService", "transactions.infrastructure.LocalAttachmentStorage",
+            "shared.money.Money",
             // os que o gate já via continuam vistos
             "auth.application.LoginService", "shared.logging.Mascaramento"})
     void deve_medir_a_classe_no_gate_do_pr_quando_ela_muda(String classe, @TempDir Path tmp) throws Exception {

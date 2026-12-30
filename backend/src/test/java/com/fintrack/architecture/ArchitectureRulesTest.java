@@ -8,11 +8,14 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * R1 a R12 sobre o código REAL (ADR-0001 seção 2, ADR-0002 seção 7). Na Fase 0 vários pacotes de módulo ainda
- * estão vazios: as regras valem como catraca e a prova de que elas mordem está em {@link FintrackArchRulesTest}.
+ * R1 a R12 sobre o código REAL (ADR-0001 seção 2, ADR-0002 seção 7). Desde a M-0046, regra que não casa nenhuma classe
+ * falha; só os módulos ainda não nascidos são exceção. A prova de que as regras mordem está em
+ * {@link FintrackArchRulesTest}.
  */
 class ArchitectureRulesTest {
 
@@ -28,7 +31,7 @@ class ArchitectureRulesTest {
 
     @Test
     void deve_enxergar_o_codigo_de_producao_quando_varre_com_fintrack() {
-        // com failOnEmptyShould=false, varrer o pacote errado deixaria TODAS as regras verdes em silêncio
+        // varrer o pacote errado deixaria verdes em silêncio as regras que podem ficar vazias
         assertThat(PRODUCAO.stream().map(c -> c.getName()))
                 .contains("com.fintrack.FintrackApplication")
                 .noneMatch(nome -> nome.startsWith("com.fintrack.testsupport"))
@@ -43,14 +46,26 @@ class ArchitectureRulesTest {
     }
 
     @Test
-    void deve_aceitar_pacotes_vazios_quando_e_o_comeco_da_fase_0() throws IOException {
-        // ADR-0002 seção 7; a ficha da Fase 2 volta para true e este teste muda junto
+    void deve_recusar_regra_que_nao_casa_nada_quando_a_fase_2_comeca() throws IOException {
+        // prova: ADR-0002 seção 7, a Fase 2 religa o `failOnEmptyShould` · mata: a propriedade em false ou ausente
         Properties p = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/archunit.properties")) {
             assertThat(in).as("archunit.properties no classpath de teste").isNotNull();
             p.load(in);
         }
-        assertThat(p.getProperty("archRule.failOnEmptyShould")).isEqualTo("false");
+        assertThat(p.getProperty("archRule.failOnEmptyShould")).isEqualTo("true");
+    }
+
+    @Test
+    void deve_isentar_do_vazio_exatamente_os_modulos_sem_nenhuma_classe() {
+        // prova: a exceção acaba quando o módulo nasce · mata: módulo nascido esquecido na lista (as regras dele
+        // voltariam a passar no vácuo); módulo vazio fora dela
+        Set<String> semClasse = FintrackArchRules.MODULOS.stream()
+                .filter(m -> PRODUCAO.stream().noneMatch(c -> (c.getPackageName() + ".")
+                        .startsWith(RAIZ + "." + m + ".")))
+                .collect(Collectors.toSet());
+
+        assertThat(FintrackArchRules.NAO_NASCIDOS).containsExactlyInAnyOrderElementsOf(semClasse);
     }
 
     @Test

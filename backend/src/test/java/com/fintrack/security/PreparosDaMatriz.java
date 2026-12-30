@@ -1,0 +1,191 @@
+package com.fintrack.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fintrack.security.MatrizDeAutorizacao.Linha;
+import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.Cadastros;
+import io.restassured.response.Response;
+import io.restassured.specification.RequestSpecification;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * O preparo de cada linha protegida da {@link MatrizDeAutorizacao} (ADR-0002 4.2): o que precisa existir antes, o pedido
+ * válido mínimo e de quem é o que a rota toca. Rota nova é uma entrada aqui; o {@code MatrizDeAutorizacaoE2E} e o
+ * {@code ExemplosDeErroReaisE2E} usam a mesma, e o {@code MatrizDeAutorizacaoTest} reprova a linha sem ela.
+ */
+public final class PreparosDaMatriz {
+
+    /** O que a rota toca, e portanto o que se prova contra o usuário B. */
+    public enum Posse {
+        /** Só o que é do próprio token: não há o que cruzar. */
+        PROPRIO,
+        /** Um recurso com id, de um dono: item (d), B recebe 404 e o recurso não muda. */
+        RECURSO_DE_DONO,
+        /** Lista o que é do dono: item (e), o que A criou não aparece para B. */
+        LISTAGEM_DE_DONO,
+        /** Rota de administração: vê tudo por desenho; o papel é o item (c). */
+        ADMINISTRACAO
+    }
+
+    /**
+     * O que o dono criou antes do pedido.
+     *
+     * @param parametros os parâmetros de caminho da rota
+     * @param cabecalhos a pré-condição (por exemplo, {@code If-Match})
+     * @param leitura em {@link Posse#RECURSO_DE_DONO}, o GET em que o dono vê o recurso
+     * @param marca em {@link Posse#LISTAGEM_DE_DONO}, o texto que só o que o dono criou tem
+     */
+    public record Recurso(Map<String, String> parametros, Map<String, String> cabecalhos, String leitura,
+            String marca) {
+
+        public static final Recurso NENHUM = new Recurso(Map.of(), Map.of(), null, null);
+    }
+
+    /** Cria, como o dono do token, o que a rota supõe existir. */
+    @FunctionalInterface
+    public interface Semente {
+        Recurso criar(ApiClient api, String token);
+    }
+
+    public record Preparo(Posse posse, Semente semente, Map<String, Object> corpo) {
+    }
+
+    private static final Pattern PARAMETRO = Pattern.compile("\\{([^}]+)}");
+    /** Ocupa o lugar do parâmetro quando o pedido é recusado antes de o valor importar (401 e 403). */
+    private static final String ID_QUALQUER = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+
+    private static final String EU = "/api/v1/users/me";
+    private static final String CONSENTIMENTOS = EU + "/consents";
+    private static final String EXPORTACOES = EU + "/data-exports";
+
+    private static final Map<String, Object> CONCESSAO = Map.of("purpose", "BANK_SHARING", "policyVersion", "v1");
+    private static final Map<String, Object> SENHA_ATUAL = Map.of("currentPassword", Cadastros.SENHA);
+
+    static final Map<String, Preparo> PREPAROS = Map.ofEntries(
+            Map.entry("GET " + EU, proprio(null)),
+            Map.entry("POST /api/v1/auth/logout", proprio(null)),
+            Map.entry("PATCH " + EU, new Preparo(Posse.PROPRIO, PreparosDaMatriz::etagDoPerfil,
+                    Map.of("displayName", "Teste Matriz"))),
+            Map.entry("PUT " + EU + "/password", proprio(Map.of("currentPassword", Cadastros.SENHA, "newPassword",
+                    "test-senha-nova-da-matriz-123"))),
+            Map.entry("DELETE " + EU, proprio(SENHA_ATUAL)),
+            Map.entry("GET " + CONSENTIMENTOS,
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::consentimentoVigente, null)),
+            Map.entry("POST " + CONSENTIMENTOS, proprio(CONCESSAO)),
+            // a finalidade não é recurso de ninguém: revogar age sempre sobre o consentimento do próprio token
+            Map.entry("DELETE " + CONSENTIMENTOS + "/{purpose}",
+                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::consentimentoVigente, null)),
+            Map.entry("POST " + EXPORTACOES, proprio(SENHA_ATUAL)),
+            Map.entry("GET " + EXPORTACOES + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::exportacaoPedida, null)),
+            Map.entry("GET /api/v1/admin/users", new Preparo(Posse.ADMINISTRACAO, semNada(), null)));
+
+    private PreparosDaMatriz() {
+    }
+
+    public static String chave(Linha linha) {
+        return linha.metodo() + " " + linha.caminho();
+    }
+
+    public static Preparo de(Linha linha) {
+        Preparo preparo = PREPAROS.get(chave(linha));
+        assertThat(preparo).as("preparo de %s em PreparosDaMatriz", chave(linha)).isNotNull();
+        return preparo;
+    }
+
+    public static String caminho(Linha linha, Recurso recurso) {
+        String caminho = linha.caminho();
+        for (Map.Entry<String, String> p : recurso.parametros().entrySet()) {
+            caminho = caminho.replace("{" + p.getKey() + "}", p.getValue());
+        }
+        assertThat(caminho).as("%s: a semente não preencheu todos os parâmetros", chave(linha)).doesNotContain("{");
+        return caminho;
+    }
+
+    public static String caminhoQualquer(Linha linha) {
+        return PARAMETRO.matcher(linha.caminho()).replaceAll(ID_QUALQUER);
+    }
+
+    /** O pedido válido mínimo da linha, com o token de quem pede. */
+    public static RequestSpecification pedido(ApiClient api, Preparo preparo, Recurso recurso, String token) {
+        RequestSpecification pedido = api.requisicao().header("Authorization", "Bearer " + token)
+                .headers(recurso.cabecalhos());
+        if (preparo.corpo() != null) {
+            pedido = pedido.contentType("application/json").body(Cadastros.json(preparo.corpo()));
+        }
+        return pedido;
+    }
+
+    /** O que falta ou está errado no registro, sem subir a aplicação. */
+    static List<String> faltas(Collection<Linha> linhas, Map<String, Preparo> preparos) {
+        List<String> faltas = new ArrayList<>();
+        Map<String, Linha> protegidas = new LinkedHashMap<>();
+        linhas.stream().filter(l -> l.nivel() != Nivel.PUBLICO).forEach(l -> protegidas.put(chave(l), l));
+        preparos.keySet().stream().filter(k -> !protegidas.containsKey(k))
+                .forEach(k -> faltas.add("preparo sem linha protegida: " + k));
+        protegidas.forEach((chave, linha) -> {
+            Preparo preparo = preparos.get(chave);
+            if (preparo == null) {
+                faltas.add("linha sem preparo: " + chave);
+                return;
+            }
+            List<String> nomes = PARAMETRO.matcher(linha.caminho()).results().map(r -> r.group(1)).toList();
+            boolean temId = nomes.stream().anyMatch(n -> n.equals("id") || n.endsWith("Id"));
+            if (temId && preparo.posse() != Posse.RECURSO_DE_DONO && linha.nivel() != Nivel.ADMIN) {
+                faltas.add("rota com id sem a prova do item (d): " + chave);
+            }
+            if (preparo.posse() == Posse.RECURSO_DE_DONO && !temId) {
+                faltas.add("recurso de dono em rota sem id: " + chave);
+            }
+            if (preparo.posse() == Posse.LISTAGEM_DE_DONO && !linha.metodo().equals("GET")) {
+                faltas.add("listagem que não é GET: " + chave);
+            }
+            if ((preparo.posse() == Posse.ADMINISTRACAO) != (linha.nivel() == Nivel.ADMIN)) {
+                faltas.add("posse de administração e nível ADMIN não combinam: " + chave);
+            }
+        });
+        return faltas;
+    }
+
+    // ---- sementes ---------------------------------------------------------------------------------------------
+
+    private static Semente semNada() {
+        return (api, token) -> Recurso.NENHUM;
+    }
+
+    private static Preparo proprio(Map<String, Object> corpo) {
+        return new Preparo(Posse.PROPRIO, semNada(), corpo);
+    }
+
+    private static Recurso etagDoPerfil(ApiClient api, String token) {
+        String etag = api.requisicao().header("Authorization", "Bearer " + token).get(EU).header("ETag");
+        assertThat(etag).as("ETag do GET").isNotBlank();
+        return new Recurso(Map.of(), Map.of("If-Match", etag), null, null);
+    }
+
+    /** M-0013: revogar precisa de um consentimento opcional vigente; a hora dele só aparece para quem o concedeu. */
+    private static Recurso consentimentoVigente(ApiClient api, String token) {
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body(Cadastros.json(CONCESSAO)).post(CONSENTIMENTOS);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        String concedidoEm = r.jsonPath().getString("grantedAt");
+        assertThat(concedidoEm).isNotBlank();
+        return new Recurso(Map.of("purpose", "BANK_SHARING"), Map.of(), null, concedidoEm);
+    }
+
+    /** M-0014: o primeiro recurso com id. */
+    private static Recurso exportacaoPedida(ApiClient api, String token) {
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body(Cadastros.json(SENHA_ATUAL)).post(EXPORTACOES);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(202);
+        String id = r.jsonPath().getString("id");
+        return new Recurso(Map.of("id", id), Map.of(), EXPORTACOES + "/" + id, null);
+    }
+}
