@@ -420,10 +420,15 @@ class ContratoPublicadoTest {
             parametros.forEach(p -> entradas.add(String.valueOf(mapa(p).get("name"))));
         }
         if (op.get("requestBody") != null) {
-            Map<String, Object> midia = mapa(mapa(mapa(op.get("requestBody")).get("content")).get("application/json"));
+            Map<String, Object> conteudo = mapa(mapa(op.get("requestBody")).get("content"));
+            // M-0057: o envio de arquivo é multipart; os campos dele são as partes, e não há «body» JSON
+            boolean envio = conteudo.containsKey("multipart/form-data");
+            Map<String, Object> midia = mapa(conteudo.get(envio ? "multipart/form-data" : "application/json"));
             String ref = String.valueOf(mapa(midia.get("schema")).get("$ref"));
             entradas.addAll(mapa(esquema(ref.substring(ref.lastIndexOf('/') + 1)).get("properties")).keySet());
-            entradas.add("body");
+            if (!envio) {
+                entradas.add("body");
+            }
         }
         return entradas;
     }

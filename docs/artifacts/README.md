@@ -46,6 +46,9 @@ muda.
 Desde a M-0055, `installments` em `POST /api/v1/transactions` e os campos `installmentGroupId`, `installmentNumber` e
 `installmentTotal` das transações estão no `api.yml`, e `bookedAt` aceita data futura; o `schema.yml` não muda.
 
+Desde a M-0057, `POST` e `GET /api/v1/transactions/{id}/attachments` e `GET` e `DELETE
+/api/v1/transactions/{id}/attachments/{attachmentId}` estão no `api.yml`, e a V15 (`attachments`) está no `schema.yml`.
+
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
 

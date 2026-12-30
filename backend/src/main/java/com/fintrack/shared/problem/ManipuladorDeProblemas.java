@@ -36,6 +36,7 @@ import org.springframework.web.bind.MissingRequestCookieException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -114,6 +115,17 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> indisponivel(ServicoIndisponivelException ex, HttpServletRequest req) {
         LOG.error("Dependencia fora do ar em {}", req.getRequestURI(), ex);
         return resposta(HttpStatus.SERVICE_UNAVAILABLE, "provider-unavailable", req);
+    }
+
+    @ExceptionHandler(ConteudoGrandeException.class)
+    ResponseEntity<Object> grandeDemais(ConteudoGrandeException ex, HttpServletRequest req) {
+        return resposta(HttpStatus.CONTENT_TOO_LARGE, "content-too-large", req);
+    }
+
+    /** Multipart que não se lê. Sem log: a mensagem da exceção pode levar o que veio no pedido. */
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<Object> multipartIlegivel(MultipartException ex, HttpServletRequest req) {
+        return resposta(HttpStatus.BAD_REQUEST, "request-rejected", req);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -267,7 +279,9 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         if (ex instanceof HttpMediaTypeNotAcceptableException) {
             return "not-acceptable";
         }
-        if (ex instanceof MaxUploadSizeExceededException) {
+        // Fora da rota de envio, quem recusa o multipart grande demais é o Tomcat, ao ler um parâmetro (M-0057).
+        if (ex instanceof MaxUploadSizeExceededException || ex instanceof InvalidParameterException
+                && status.value() == HttpStatus.CONTENT_TOO_LARGE.value()) {
             return "content-too-large";
         }
         if (ex instanceof HttpMediaTypeNotSupportedException) {

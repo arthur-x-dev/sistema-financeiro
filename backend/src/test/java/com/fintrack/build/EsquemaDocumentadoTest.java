@@ -255,4 +255,19 @@ class EsquemaDocumentadoTest {
                 "updated_at", "created_by", "version", "deleted_at");
         assertThat(String.valueOf(regras.get("indices"))).contains("priority", "category_id", "deleted_at IS NULL");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_attachments_quando_a_v15_existe() {
+        // prova (M-0057): o artefato acompanha a migration · mata: schema.yml sem a tabela
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("attachments");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>)
+                ((Map<String, Object>) tabelas.get("attachments")).get("colunas");
+        assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "transaction_id", "storage_key",
+                "file_name", "content_type", "size_bytes", "sha256", "created_at", "updated_at", "created_by",
+                "version", "deleted_at");
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+        assertThat(colunas.get("transaction_id")).containsEntry("referencia", "transactions.id");
+    }
 }
