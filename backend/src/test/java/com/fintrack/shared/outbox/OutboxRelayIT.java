@@ -249,6 +249,53 @@ class OutboxRelayIT {
     }
 
     @Test
+    void deve_seguir_para_os_outros_quando_o_broker_fecha_o_canal_por_causa_de_um_item() {
+        // prova: erro de canal (exchange que sumiu) é falha daquele item; a conexão segue aberta · mata: tratar o
+        // canal fechado como broker fora, que encerra a rodada e segura para sempre tudo o que vem depois
+        gravar(evento(COMANDO));
+        relay.publishPending();
+        rabbit.esvaziar(COMANDO);
+        rabbit.comCanal(canal -> {
+            canal.exchangeDelete("fintrack.events");
+            return null;
+        });
+        try {
+            Instant base = relogio.instant().minus(Duration.ofMinutes(1));
+            UUID semExchange = inserir("TransactionCreated", base, null);
+            UUID comando = inserir(COMANDO, base.plusSeconds(1), null);
+
+            relay.publishPending();
+
+            assertThat(publicada(semExchange)).isFalse();
+            assertThat(publicada(comando)).as("o comando atrás do item que falha").isTrue();
+        } finally {
+            rabbit.comCanal(canal -> canal.exchangeDeclare("fintrack.events", "topic", true));
+        }
+    }
+
+    @Test
+    void deve_manter_pendente_o_lote_cujo_commit_falha_e_publicar_de_novo() {
+        // prova: ao menos uma vez quando a transação cai depois de publicar · mata: marca fora da transação do lote;
+        // engolir a falha do commit e dar a linha por publicada
+        UUID id = gravar(evento(COMANDO));
+        jdbc.execute("create function m0061_commit() returns trigger language plpgsql as "
+                + "$$ begin raise exception 'test-falha-do-commit'; end $$");
+        jdbc.execute("create constraint trigger m0061_commit after update on outbox_events "
+                + "deferrable initially deferred for each row execute function m0061_commit()");
+        try {
+            assertThatThrownBy(relay::publishPending).isInstanceOf(RuntimeException.class);
+            assertThat(publicada(id)).isFalse();
+        } finally {
+            jdbc.execute("drop trigger m0061_commit on outbox_events");
+            jdbc.execute("drop function m0061_commit()");
+        }
+
+        assertThat(relay.publishPending()).isEqualTo(1);
+        assertThat(rabbit.esperar(COMANDO, 2, Duration.ofSeconds(10)))
+                .extracting(m -> m.getProps().getMessageId()).containsExactly(id.toString(), id.toString());
+    }
+
+    @Test
     void deve_publicar_na_ordem_em_que_as_coisas_aconteceram_alem_de_um_lote() {
         // prova: ordem por `occurred_at` e a rodada passa dos 100 · mata: sem `order by`; um lote só
         List<Integer> ordem = new ArrayList<>();

@@ -14,8 +14,11 @@ import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -80,6 +83,35 @@ class RabbitMudoIT {
             relay.publishPending();
             return pendentes() == 0;
         });
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void deve_tratar_como_sem_broker_a_conexao_que_cai_com_confirmacao_pendente(CapturedOutput saida)
+            throws Exception {
+        // prova: a queda chega como recusa e ainda é «sem broker»: nada marcado e um WARN só · mata: marcar na
+        // recusa; tratar a queda como falha do item, sem conferir a conexão
+        jdbc.update("delete from outbox_events");
+        gravar();
+        assertThat(relay.publishPending()).as("conexão aberta antes de cair").isEqualTo(1);
+        for (int i = 0; i < 5; i++) {
+            gravar();
+        }
+        int antes = saida.getAll().length();
+        RabbitAtrasDoProxy.pendurar();
+        try {
+            CompletableFuture<Integer> rodada = CompletableFuture.supplyAsync(relay::publishPending);
+            Thread.sleep(1500);
+            RabbitAtrasDoProxy.derrubar();
+
+            assertThat(rodada.get(30, TimeUnit.SECONDS)).isZero();
+            assertThat(pendentes()).isEqualTo(5);
+            assertThat(saida.getAll().substring(antes).lines()
+                    .filter(l -> l.contains("WARN") && l.contains("OutboxRelay")))
+                    .singleElement().asString().contains("broker indisponivel");
+        } finally {
+            RabbitAtrasDoProxy.devolver();
+        }
     }
 
     private void gravar() {

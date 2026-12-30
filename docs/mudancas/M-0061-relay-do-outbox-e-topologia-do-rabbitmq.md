@@ -202,3 +202,71 @@ Nenhuma pede migration, biblioteca nova nem nota em ADR. **O PIT não está mais
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito (2026-12-30): DIVERGE**, por dois defeitos: o desligamento no meio das tentativas pode mandar a mensagem à DLQ,
+e um erro de canal de um item é tratado como broker fora e segura tudo o que vem depois dele.
+
+**Mecânico** (`bed777a..4b1305f`): nenhum arquivo fora de `arquivos:` além da própria ficha; nenhum teste mudou entre a
+expectativa e a implementação.
+
+### O que precisa mudar
+
+1. **A mensagem interrompida pelo desligamento pode ir à DLQ.** A parada espera 5 s e interrompe a thread; a espera entre
+   tentativas lança, o recuperador trata como tentativas esgotadas e recusa a mensagem. Se a recusa sai antes de o canal
+   fechar, ela morre na DLQ; se não, volta à fila. É corrida: com um consumidor (o `RetryEDlqIT`) e com o relay publicando
+   um acúmulo, foi à DLQ todas as vezes; com dois consumidores e o relay parado, voltou à fila todas as vezes. Quando volta,
+   o log ainda diz «mensagem recusada para a dlq» e sai um `ERROR` da biblioteca. A ficha e o ADR-0001 (seção 5) só mandam à
+   DLQ o que esgotou as 5 tentativas ou é definitivo.
+   - **Sugestão, não provada:** interrupção não é falha da mensagem; o recuperador devolve à fila
+     (`ImmediateRequeueAmqpException`) e não diz que recusou.
+   - **Caso vermelho:** `RetryEDlqIT.deve_devolver_a_fila_a_mensagem_interrompida_pelo_desligamento`.
+   - **Causa proposta: `I`**, com `E` (a ficha só previu a aplicação morta, sem `ack`).
+2. **Erro de canal vira «broker indisponível».** Com a `fintrack.events` apagada, o primeiro evento fecha o canal (404); a
+   conferência `conectado()` pergunta pela conexão no próprio canal fechado, responde que não há, e a rodada termina nele.
+   Três rodadas seguidas não publicaram nem os comandos atrás dele: trava até a conexão ser refeita. A ficha diz que falha de
+   um item não para os outros, e a G9, que «qualquer outra falha é daquele item e não encerra».
+   - **Conserto:** distinguir o canal fechado da conexão fechada.
+   - **Casos:** `OutboxRelayIT.deve_seguir_para_os_outros_quando_o_broker_fecha_o_canal_por_causa_de_um_item` (vermelho) e,
+     para o conserto não perder o outro lado,
+     `RabbitMudoIT.deve_tratar_como_sem_broker_a_conexao_que_cai_com_confirmacao_pendente` (verde).
+   - **Causa proposta: `I`**, com `E` (nenhum caso isolava a conferência).
+
+### Emenda dos testes
+
+Além dos três acima, verdes: `OutboxRelayIT.deve_manter_pendente_o_lote_cujo_commit_falha_e_publicar_de_novo` e
+`RetryEDlqIT.deve_nao_escrever_no_log_o_message_id_que_nao_e_uuid`.
+
+### Conferido (sondas num clone, contra o broker)
+
+- **Nada marcado sem confirmação:** devolvida, recusada, conexão caída com confirmação pendente, commit que falha e
+  interrupção da thread deixam a linha pendente.
+- **Prazo ao abrir:** servidor que aceita o TCP e não responde dá `BrokerUnavailableException` em 5 s; a rodada dura 5 s.
+- **Fila divergente** (quatro variantes, fila e DLQ): as demais filas e ligações foram todas declaradas.
+- **Log:** falha de conversão (tipo, codificação, serialização), cabeçalho e `messageId` de fora não vazaram corpo, cabeçalho
+  nem mensagem de exceção, nem nos registros da biblioteca.
+- **Desligamento com acúmulo no relay:** encerra a rodada com um `WARN`; o que saiu sem marca repete depois.
+- `RetryEDlqIT` (fora o caso vermelho), `RabbitMudoIT` e `PitAlcanceTest` (57/57) verdes.
+
+### Mutantes
+
+Um por vez, pelo `Edit`, com o `sha256sum` de volta ao de antes. Todos morreram.
+
+| Mutante | Quem matou |
+|---|---|
+| `lockPending` sem `skip locked` | `OutboxRelayIT.deve_pular_a_linha_que_outro_relay_travou` |
+| `markPublished` sem `rollback to savepoint` | `OutboxRelayIT.deve_repetir_com_o_mesmo_id_…` |
+| recusa do broker ignorada com a conexão aberta | `OutboxRelayIT.deve_deixar_pendente_quando_o_broker_recusa_a_mensagem` |
+| sem a conferência `conectado()` | o caso novo do `RabbitMudoIT` |
+| uma tentativa a mais no consumidor | `RetryEDlqIT.deve_tentar_5_vezes_…` |
+| `messageId` cru no log | o caso novo do `RetryEDlqIT` |
+
+### Lacunas e observações (não decidem o veredito)
+
+- Os demais `mata:` não foram aplicados. «MDC sem limpar» não é observável no consumidor, que sempre grava a correlação antes
+  (leitura, sem mutante).
+- A política de repetição, as esperas, a correlação e o `messageId` seguro ficam em `ConsumidorConfig`, fora do PIT: só os
+  `*IT` os veem. A ficha admite (fábrica do listener).
+- Mensagem que não converte gasta as 5 tentativas antes da DLQ: não é `PermanentMessageException`.
+- Fila divergente sem `x-dead-letter-exchange` descarta o que for recusado (custo da G7).
+- Seguem sem caso: broker lento perto do prazo, ShedLock entre contêineres e alarme de memória do broker.
+- Não rodados aqui: `cover`, `mutation:diff`, `lint` e `api:check` (loop principal), nem os demais filtros da ficha.

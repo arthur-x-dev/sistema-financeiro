@@ -30,8 +30,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -66,6 +68,9 @@ class RetryEDlqIT {
 
     @Autowired
     Consumidor consumidor;
+
+    @Autowired
+    ConfigurableApplicationContext contexto;
 
     @Autowired
     Outbox outbox;
@@ -185,6 +190,40 @@ class RetryEDlqIT {
             assertThat(consumidor.correlacoes.get(id)).isNotEqualTo(anterior)
                     .matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
         }
+    }
+
+    @Test
+    void deve_nao_escrever_no_log_o_message_id_que_nao_e_uuid(CapturedOutput saida) {
+        // prova: nada de texto de fora no log · mata: recuperador que imprime o `messageId` como veio
+        String forjado = "test-segredo-do-id";
+        consumidor.comportamentos.put(forjado, n -> {
+            throw new PermanentMessageException("test-definitivo");
+        });
+        rabbit.publicar("fintrack.integrations", FILA, forjado, Map.of(), "{}");
+
+        naDlq(forjado);
+
+        assertThat(saida).contains("mensagem recusada para a dlq: id=-").doesNotContain(forjado);
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void deve_devolver_a_fila_a_mensagem_interrompida_pelo_desligamento() {
+        // prova: a 5.ª tentativa não foi gasta e a falha não é da mensagem, então o deploy não cria morta · mata:
+        // recuperador que manda à DLQ a espera interrompida
+        String id = enviar(n -> {
+            throw new IllegalStateException("test-sempre-falha");
+        });
+        Awaitility.await().atMost(ATE).pollInterval(Duration.ofMillis(100))
+                .until(() -> consumidor.tentativas(id).size() >= 2);
+
+        // `stop`, e não `close`: é a mesma parada dos consumidores, e o framework de teste religa o contexto depois
+        contexto.stop();
+
+        assertThat(consumidor.tentativas(id)).hasSizeLessThan(5);
+        assertThat(rabbit.esvaziar(FILA + ".dlq")).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
+        assertThat(rabbit.esperar(FILA, 1, Duration.ofSeconds(10)))
+                .extracting(m -> m.getProps().getMessageId()).containsExactly(id);
     }
 
     private String enviar(Comportamento comportamento) {
