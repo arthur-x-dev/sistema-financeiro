@@ -2,9 +2,9 @@
 id: M-0075
 titulo: Terminar de apagar os arquivos dos comprovantes de conta expurgada
 origem: TODO.md, «Expurgo que não termina de apagar os arquivos» (LGPD, achado no confronto da M-0058)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 467cb72
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/application/attachments/AttachmentStorage.java
