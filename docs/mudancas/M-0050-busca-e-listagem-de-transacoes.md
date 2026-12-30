@@ -2,9 +2,9 @@
 id: M-0050
 titulo: Buscar e listar as próprias transações, com filtros, ordem e páginas
 origem: docs/fases/fase-2.md, seção «M-0050», com a seção 1 e as decisões D3 e D5; notas de 2026-12-29 do ADR-0002 (contagem no `DataSource` e teto do B18); filtros do ADR-0001 (seção 4)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 75b9817
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
