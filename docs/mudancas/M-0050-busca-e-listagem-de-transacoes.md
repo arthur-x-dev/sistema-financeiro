@@ -2,10 +2,10 @@
 id: M-0050
 titulo: Buscar e listar as próprias transações, com filtros, ordem e páginas
 origem: docs/fases/fase-2.md, seção «M-0050», com a seção 1 e as decisões D3 e D5; notas de 2026-12-29 do ADR-0002 (contagem no `DataSource` e teto do B18); filtros do ADR-0001 (seção 4)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 75b9817
-ultimo_commit: 7dda0e1
+ultimo_commit: d4b9bfc
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/resources/messages.properties
@@ -176,11 +176,71 @@ Nenhuma muda ADR.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'BuscaDeTransacoes*,TransacoesWebTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest'` passa
-- [ ] `task test:filtro -- 'TransacoesBuscaE2E,ConsultasPorListagemIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
-- [ ] página de 50 com categoria em até 3 comandos SQL, o mesmo número que a de 1
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'BuscaDeTransacoes*,TransacoesWebTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest'` passa
+- [x] `task test:filtro -- 'TransacoesBuscaE2E,ConsultasPorListagemIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
+- [x] página de 50 com categoria em até 3 comandos SQL, o mesmo número que a de 1
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+**CONFORME** (2026-12-30), com uma emenda de teste a commitar: o código faz o que a ficha pede, e só isso.
+
+**Mecânico** (`task confrontar -- M-0050 --ate 7dda0e1`): 12 arquivos dentro do escopo, nenhum fora. `api.yml`,
+`docs/artifacts/README.md` e a matriz do `security.md` estão no mesmo commit (`09f6f20`).
+
+**Suíte.** `task test` (2271), `lint` e `api:check` verdes pelo implementador. `task cover`, `mutation:diff`, `lint` e
+`api:check`: rodados pelo loop principal, que confere o resultado antes de fechar. No confronto, num clone:
+`TransacoesBuscaE2E` 35/35 com a emenda e `task lint` verde. O vermelho de `expectativa_commit` não foi refeito.
+
+**Teste alterado depois da expectativa:** só o caso `q="   "` (`7dda0e1`), já registrado em «Emenda na execução». Não
+afrouxa a asserção.
+
+**Método dos mutantes.** Em vez de um `Edit` por mutante: chave temporária no adaptador e no serviço do clone, e
+`@ParameterizedClass` nas duas classes, numa rodada só, com a linha `nenhum` toda verde. Depois os arquivos voltaram, com
+o `sha256sum` igual ao de antes. Os dois sobreviventes foram reaplicados por `Edit`, um a um.
+
+| Mutante | Quem matou |
+|---|---|
+| cada um dos 9 filtros retirado (`from`, `to`, conta, categoria, mínimo, máximo, `status`, `direction`; no `q`, descrição, estabelecimento e nota) | filtros combinados, datas, extremos ou `q` |
+| `>=` por `>` e `<=` por `<` (`from`, `minAmount`, `maxAmount`); `<` por `<=` (`to`) | datas e extremos |
+| `like` no lugar de `strpos`; `lower` fora do parâmetro; `lower` fora do estabelecimento | `q` |
+| **`lower` fora da descrição; `lower` fora da nota** | **sobreviveram**; matados pela emenda, cada um na sua asserção |
+| `or` do `q` sem parênteses (escapa do dono e da exclusão) | `q` e filtros |
+| sem `user_id` | isolamento e mais 6 casos; `MatrizDeAutorizacaoE2E`, item (e) («B em /api/v1/transactions») |
+| sem `deleted_at` nos dois, só na contagem, só na página; contagem sem `q` ou sem categoria | filtros combinados |
+| sem desempate; desempate `desc`; desempate que segue a direção | ordem |
+| cada uma das 6 ordens invertida; valor como texto; descrição sem `lower` | ordem |
+| `limit` com um a mais; `offset` igual ao número da página | ordem, página a página |
+| interrogações trocadas: `from`/`before`, conta/categoria, mínimo/máximo, `status`/`direction`, `q`/`status` | filtros, datas, extremos, isolamento ou `q` |
+| dias em UTC; dia de 24 h; `to` sem somar o dia | datas (o de 24 h, nos casos de 23 e 25 horas) |
+| posse não conferida | isolamento |
+| posse conferida antes; categoria lida linha a linha; fuso lido por linha | `ConsultasPorListagemIT` |
+
+Retirar o `coalesce` é mutante equivalente (nulo com `or` dá no mesmo) e não foi contado.
+
+**Lacuna achada e fechada** (causa proposta `E`): a ficha pedia `strpos` sem `lower` num campo só, mas o único texto
+gravado com maiúscula que um caso procurava em minúscula era o do estabelecimento. Caso novo no `TransacoesBuscaE2E`:
+`deve_achar_o_texto_gravado_em_maiusculas_em_cada_um_dos_tres_campos`.
+
+**Sondas** (clone; nenhuma deu 500):
+- anos 0000 e 9999-12-31 (o dia seguinte tem 5 dígitos) respondem 200, também em `Pacific/Kiritimati`, `Etc/GMT+12` e
+  `Pacific/Apia`, com o dia que Apia pulou;
+- dígito não ASCII, sinal, espaço e quebra de linha em valor ou dia são 400 no campo; `q` vai até 254 unidades UTF-16
+  (127 emojis);
+- página além do fim, até `page=2147483647`, é 200 vazia com o total certo;
+- id de outra pessoa dá o mesmo 400 que o inexistente, sozinho ou combinado; conta com transação viva não se exclui
+  (409) e a categoria excluída solta as transações, então um resultado não esconde id excluído;
+- parâmetro repetido (o que a ficha deixou ao Spring): `q`, `from`, `to`, valores, `status` e `direction` juntam por
+  vírgula (`q=&q=` procura «,»); `page`, `size`, `accountId` e `categoryId` ficam com o primeiro; `sort=amount&sort=desc`
+  vale como `amount,desc`.
+
+**Contrato e dado pessoal.** `from` e `to` sem exemplo, com o motivo no `TransactionController`; `accountId` e
+`categoryId` também sem. O `InstitutionResponse` só mudou de posição no `api.yml`: os esquemas que já existiam são
+iguais, e o único novo é `PaginaTransactionResponse`. `toString()` de `Query` e `Filter` sem texto nem valores; o código
+novo não registra log.
+
+**Observação, sem pedir mudança:** com total zero, conta, categoria e dias juntos somam 4 comandos; o G4 limita o teto
+ao pedido com resultado.
+
+**Rodados pelo loop principal em 2026-12-30, antes da última emenda de teste:** `task cover` (2271 e 837 testes, cobertura atendida),
+`task mutation:diff` (395 de 450, 88%), `task lint` e `task api:check` verdes.
