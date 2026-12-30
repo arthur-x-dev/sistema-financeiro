@@ -1,4 +1,4 @@
-package com.fintrack.users.api;
+package com.fintrack.shared.web;
 
 import jakarta.validation.Constraint;
 import jakarta.validation.Payload;
@@ -13,7 +13,7 @@ import java.lang.annotation.Target;
 @Constraint(validatedBy = NomeDeExibicaoValidator.class)
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
-@interface NomeDeExibicao {
+public @interface NomeDeExibicao {
 
     String message() default "{validation.nome}";
 

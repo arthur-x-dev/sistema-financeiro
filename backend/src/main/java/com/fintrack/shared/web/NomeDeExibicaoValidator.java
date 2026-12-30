@@ -1,10 +1,10 @@
-package com.fintrack.users.api;
+package com.fintrack.shared.web;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import java.util.Set;
 
-class NomeDeExibicaoValidator implements ConstraintValidator<NomeDeExibicao, String> {
+public class NomeDeExibicaoValidator implements ConstraintValidator<NomeDeExibicao, String> {
 
     private static final int MAXIMO = 100;
 

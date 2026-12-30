@@ -138,8 +138,8 @@
 - [x] **M-0033** (texto de entrada e caixa do e-mail): fechada CONFORME em 2026-12-29, com emenda de teste no mesmo confronto. Texto do
   corpo com U+0000 ou surrogate solto é 400 em toda rota, senha inclusive; o e-mail é gravado com o `lower` do banco. Sem migration: conta
   antiga com `ς` ou `İ` continua como está. `sort=` vazio segue valendo «sem ordem», agora com teste.
-- [ ] **Nome do cadastro aceita quebra de linha e inversor de escrita** (M-0033, decisão 7): o `PATCH /users/me` recusa e o cadastro não. Aplicar
-  `@NomeDeExibicao` também no cadastro muda o contrato de erro da rota. Ficha própria.
+- [x] **M-0043** (nome do cadastro com quebra de linha e inversor de escrita): fechada CONFORME no 1º confronto em 2026-12-29. A regra do nome é
+  uma só, em `shared/web`, para o cadastro e a edição do perfil. Contas antigas seguem funcionando com o nome que têm.
 
 ## Dívidas conhecidas
 

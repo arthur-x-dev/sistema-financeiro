@@ -1,15 +1,14 @@
-package com.fintrack.users.api;
+package com.fintrack.shared.web;
 
-import com.fintrack.shared.web.TextoDeEntrada;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.std.StdDeserializer;
 
 /** Só texto JSON: o padrão do Jackson converteria número e booleano. */
-final class TextoEstrito extends StdDeserializer<String> {
+public final class TextoEstrito extends StdDeserializer<String> {
 
-    TextoEstrito() {
+    public TextoEstrito() {
         super(String.class);
     }
 
