@@ -2,7 +2,7 @@
 id: M-0061
 titulo: Publicar o outbox no RabbitMQ e declarar as filas com DLQ
 origem: docs/fases/fase-3.md, seção «M-0061», com as seções 1, 2, 5.4 a 5.7 e as decisões D2 e D3
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: bed777a
 ultimo_commit: fd69fc6
@@ -194,11 +194,11 @@ Nenhuma pede migration, biblioteca nova nem nota em ADR. **O PIT não está mais
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur; a G9 entrou na revisão do loop principal.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'OutboxRelayTest,MensagemSemDadoPessoalTest,PublicacaoDoOutboxTest,RetryDelaysTest'` passa
-- [ ] `task test:filtro -- 'OutboxRelayIT,RabbitForaIT,RabbitMudoIT,Topologia*IT,RetryEDlqIT,SubidaSemRabbitIT'` passa
-- [ ] Com o broker fora, gravar funciona e a saúde fica `UP`; de volta, a mensagem chega sem ação de ninguém
-- [ ] `task test:filtro -- PitAlcanceTest` passa, e `task mutation:diff` mede `shared.outbox` e `shared.messaging` com ≥ 70%
-- [ ] `task test`, `task lint` e `task api:check` verdes
+- [x] `task test:filtro -- 'OutboxRelayTest,MensagemSemDadoPessoalTest,PublicacaoDoOutboxTest,RetryDelaysTest'` passa
+- [x] `task test:filtro -- 'OutboxRelayIT,RabbitForaIT,RabbitMudoIT,Topologia*IT,RetryEDlqIT,SubidaSemRabbitIT'` passa
+- [x] Com o broker fora, gravar funciona e a saúde fica `UP`; de volta, a mensagem chega sem ação de ninguém
+- [x] `task test:filtro -- PitAlcanceTest` passa, e `task mutation:diff` mede `shared.outbox` e `shared.messaging` com ≥ 70%
+- [x] `task test`, `task lint` e `task api:check` verdes
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
@@ -308,3 +308,7 @@ mensagem chegar ao broker, e o caso apaga as pendentes que deixava para o vizinh
 | canal fechado contado como broker fora | o do canal, no `OutboxRelayIT` |
 
 Não rodados aqui: `cover`, `mutation:diff`, `lint` e `api:check`, nem os demais filtros da ficha.
+
+**Suíte completa, loop principal (2026-12-30), já com a M-0059 junto:** `task lint`, `task cover` (2709 testes de unidade e 1024 de
+integração e E2E) e `task api:check` verdes; `task mutation:diff` com 89 de 93 (96%). A ressalva da quinta tentativa foi para a seção 8 de
+`docs/fases/fase-3.md`, para a primeira ficha com consumidor.
