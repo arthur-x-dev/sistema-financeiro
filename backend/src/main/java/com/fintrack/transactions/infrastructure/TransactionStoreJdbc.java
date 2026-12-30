@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** As transações por JDBC, na transação de quem chama. O SQL é só de constantes. */
 class TransactionStoreJdbc implements TransactionStore {
 
-    private static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
+    static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
             + "description, merchant_name, category_id, category_source, origin, notes, international, created_at, "
             + "version";
 
@@ -101,7 +101,7 @@ class TransactionStoreJdbc implements TransactionStore {
         return instante.atOffset(ZoneOffset.UTC);
     }
 
-    private static Transaction transacao(ResultSet rs, int linha) throws SQLException {
+    static Transaction transacao(ResultSet rs, int linha) throws SQLException {
         return new Transaction(rs.getObject("id", UUID.class), rs.getObject("account_id", UUID.class),
                 new Money(rs.getBigDecimal("amount"), new CurrencyCode(rs.getString("currency"))),
                 Direction.valueOf(rs.getString("direction")), Transaction.Status.valueOf(rs.getString("status")),

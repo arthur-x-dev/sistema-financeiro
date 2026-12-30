@@ -2,13 +2,17 @@ package com.fintrack.transactions.infrastructure;
 
 import com.fintrack.accounts.application.port.in.FindAccount;
 import com.fintrack.accounts.application.port.in.MoveBalance;
+import com.fintrack.categories.application.port.in.FindCategory;
 import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.transactions.application.TransactionSearchService;
 import com.fintrack.transactions.application.TransactionService;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.application.port.out.TransactionSearch;
 import com.fintrack.transactions.application.port.out.TransactionStore;
 import com.fintrack.users.application.port.in.FindProfile;
 import java.time.Clock;
@@ -43,6 +47,17 @@ class TransactionsConfig {
         }
 
         @Bean
+        TransactionSearch transactionSearch(JdbcTemplate jdbc) {
+            return new TransactionSearchJdbc(jdbc);
+        }
+
+        @Bean
+        SearchTransactions searchTransactions(TransactionSearch transacoes, FindAccount contas,
+                FindCategory categorias, FindProfile perfis) {
+            return new TransactionSearchService(transacoes, contas, categorias, perfis);
+        }
+
+        @Bean
         OuvintesDasTransacoesJdbc ouvintesDasTransacoes(TransactionStore transacoes, Clock clock) {
             return new OuvintesDasTransacoesJdbc(transacoes, clock);
         }
@@ -65,6 +80,13 @@ class TransactionsConfig {
         @Bean
         FindTransaction findTransaction() {
             return (usuario, id) -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        SearchTransactions searchTransactions() {
+            return consulta -> {
                 throw new UnsupportedOperationException(SEM_BANCO);
             };
         }

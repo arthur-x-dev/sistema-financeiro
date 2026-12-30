@@ -21,6 +21,7 @@ import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.domain.Direction;
@@ -79,6 +80,7 @@ class TransacoesWebTest {
     @MockitoBean FindTransaction ler;
     @MockitoBean UpdateTransaction editar;
     @MockitoBean DeleteTransaction excluir;
+    @MockitoBean SearchTransactions buscar;
 
     private static Transaction transacao() {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED, QUANDO,
