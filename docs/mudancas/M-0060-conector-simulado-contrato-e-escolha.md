@@ -158,3 +158,25 @@ cobria a concorrência com `/token` que responde; a ficha apontava o risco e nen
 - Descrição, nome e estabelecimento aceitam caractere de controle, inclusive `\u0000`, que o Postgres recusa: levar ao gate da
   M-0066 (ou ao contrato) antes de gravar.
 - Página com mais de 100 transações é aceita; o contrato dá o número e não diz que é inválida.
+
+### Segundo confronto, 2026-12-30 (conserto `64e608c`): **CONFORME**
+
+**Conferido**
+- O caso do token pendurado passa. Medido por sonda descartada: com 3, 10 e 60 chamadas juntas, cada uma leva 10,0 s e sai um só
+  pedido ao `/token`; com chegadas a cada 1,5 s (até 16), nenhuma passa de 10,0 s.
+- Falha compartilhada: quem esperava sai sem novo pedido, e quem chega depois tenta de novo. O token guardado é olhado antes da
+  falha, então um sucesso não é desfeito por ela.
+- Interrupção na troca, na vez do limitador e na espera pela trava: erro da porta, marca religada e nada no circuito. A recusa
+  local em meia-abertura devolve a permissão. Pela leitura, `RecusaLocalException` só nasce dentro de `Circuito.executar`, que a troca.
+- Casos novos: falha só para quem esperava, interrupção (troca e espera), permissão na meia-abertura e o prazo da vez, este direto
+  em `UmPorVez`: sem ele, a trava sem prazo passava, porque a falha repassada já solta a fila.
+- Mutantes, um por vez, todos mortos: trava sem prazo, falha não repassada, repassada também a quem chega depois, interrupção
+  contada no circuito (na troca e na espera), marca não religada (nos dois lugares) e permissão não devolvida.
+- Contrato do simulado, `ConectorResilienciaIT` e `ArchitectureRulesTest`: 162 casos verdes.
+
+**Lacunas, sem defeito contra o que está escrito**
+- Quem só esperava recebe `ProviderUnavailableException` sem a espera do `Retry-After`, também quando o pedido da frente deu 429 ou
+  resposta inválida. Aceitável (não fez pedido, e repetir é o lado seguro), mas o mesmo `/token` inválido dá erros diferentes.
+- No circuito só conta quem pediu o token. Com o `/token` pendurado, são 20 pedidos em série até abrir, perto de 200 s (conta, não
+  medido); nesse tempo, sai um pedido por vez ao provedor.
+- Da lista do primeiro bloco, a interrupção está resolvida; as outras continuam.

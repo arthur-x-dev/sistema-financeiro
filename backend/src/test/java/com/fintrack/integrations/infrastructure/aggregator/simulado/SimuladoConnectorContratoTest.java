@@ -8,6 +8,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.fintrack.integrations.contrato.BankConnectorContrato;
 import com.fintrack.integrations.domain.ConnectionStatus;
@@ -22,6 +23,7 @@ import com.fintrack.integrations.domain.port.Handoff;
 import com.fintrack.integrations.domain.port.InvalidPayloadException;
 import com.fintrack.integrations.domain.port.ProviderUnavailableException;
 import com.fintrack.integrations.domain.port.TransactionPage;
+import com.fintrack.integrations.infrastructure.aggregator.http.UmPorVez;
 import com.fintrack.shared.money.Money;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -32,7 +34,11 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -444,6 +450,38 @@ class SimuladoConnectorContratoTest extends BankConnectorContrato {
             erro(InvalidPayloadException.class, () -> conector.fetchAccounts(acesso));
         }
         assertThat(recebidos(pedidoDeContas())).isEmpty();
+    }
+
+    @Test
+    void deve_desistir_da_vez_em_dez_segundos_sem_fazer_o_pedido() throws Exception {
+        // prova: o confronto; a espera pela vez tem prazo próprio, ainda que o pedido em curso demore mais (o limite
+        // e a troca somam 20 s) · mata: trava sem prazo
+        UmPorVez vez = new UmPorVez();
+        CountDownLatch dentro = new CountDownLatch(1);
+        CountDownLatch solta = new CountDownLatch(1);
+        Thread primeira = Thread.ofPlatform().start(() -> vez.obter(Optional::empty, () -> {
+            dentro.countDown();
+            try {
+                return solta.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }));
+        try {
+            assertThat(dentro.await(5, TimeUnit.SECONDS)).isTrue();
+            AtomicBoolean pediu = new AtomicBoolean();
+            long inicio = System.nanoTime();
+
+            Throwable lancado = catchThrowable(() -> vez.obter(Optional::empty, () -> pediu.getAndSet(true)));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - inicio))
+                    .isBetween(Duration.ofMillis(9_000), Duration.ofMillis(12_500));
+            assertThat(lancado).isNotNull();
+            assertThat(pediu).isFalse();
+        } finally {
+            solta.countDown();
+            primeira.join(Duration.ofSeconds(5));
+        }
     }
 
     @Test

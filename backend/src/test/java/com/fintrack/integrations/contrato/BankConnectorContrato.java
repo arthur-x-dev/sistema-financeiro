@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 import ch.qos.logback.classic.Level;
 import com.fintrack.integrations.domain.ConnectionStatus;
@@ -43,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -606,6 +608,137 @@ public abstract class BankConnectorContrato {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void deve_repassar_a_falha_do_token_so_a_quem_ja_esperava() throws Exception {
+        // prova: o confronto; quem esperava sai sem pedir de novo, e quem chega depois tenta · mata: cada um faz a sua
+        // tentativa; a falha antiga derruba todo pedido seguinte
+        servidor.stubFor(pedidoDeToken().willReturn(aResponse().withStatus(500).withFixedDelay(2_000)));
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        try {
+            CyclicBarrier largada = new CyclicBarrier(5);
+            List<Future<Throwable>> feitas = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                feitas.add(pool.submit(() -> {
+                    largada.await();
+                    return catchThrowable(() -> conector.fetchAccounts(acesso));
+                }));
+            }
+            for (Future<Throwable> feita : feitas) {
+                assertThat(feita.get(30, TimeUnit.SECONDS)).isInstanceOf(ProviderUnavailableException.class)
+                        .hasNoCause();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(recebidos(pedidoDeToken())).hasSize(1);
+
+        servidor.stubFor(pedidoDeToken().willReturn(okJson(corpoDoToken(token))));
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of()))));
+
+        assertThat(conector.fetchAccounts(acesso)).isEmpty();
+        assertThat(recebidos(pedidoDeToken())).hasSize(2);
+    }
+
+    // ---- interrupção --------------------------------------------------------------------------------------------
+
+    /** Chama já interrompida: a thread tem de sair com o erro da porta e a marca de volta. */
+    private void chamarInterrompida(int vezes) {
+        for (int i = 0; i < vezes; i++) {
+            Thread.currentThread().interrupt();
+            Throwable lancado = catchThrowable(() -> conector.fetchAccounts(acesso));
+            assertThat(Thread.interrupted()).as("marca de interrupção na chamada %d", i).isTrue();
+            assertThat(lancado).isInstanceOf(ProviderUnavailableException.class).hasNoCause();
+        }
+    }
+
+    /** Interrompe com o pedido já no provedor: o que se abandona é a troca, e não a vez no limite. */
+    private void interromperNoAr(int vezes) throws InterruptedException {
+        for (int i = 0; i < vezes; i++) {
+            int antes = recebidos(pedidoDeContas()).size();
+            List<Throwable> erros = new CopyOnWriteArrayList<>();
+            List<Boolean> marcas = new CopyOnWriteArrayList<>();
+            Thread chamada = Thread.ofPlatform().start(() -> {
+                erros.add(catchThrowable(() -> conector.fetchAccounts(acesso)));
+                marcas.add(Thread.currentThread().isInterrupted());
+            });
+            await().atMost(Duration.ofSeconds(5)).pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10))
+                    .until(() -> recebidos(pedidoDeContas()).size() > antes);
+
+            chamada.interrupt();
+
+            assertThat(chamada.join(Duration.ofSeconds(2))).as("chamada %d solta", i).isTrue();
+            assertThat(marcas).containsExactly(true);
+            assertThat(erros).singleElement().isInstanceOf(ProviderUnavailableException.class);
+        }
+    }
+
+    @Test
+    void deve_religar_a_interrupcao_sem_contar_no_circuito() throws InterruptedException {
+        // prova: o confronto; quem desistiu fomos nós, na troca e na vez do limite · mata: interrupção contada como
+        // falha; marca engolida
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of()))));
+        conector.fetchAccounts(acesso);
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of())).withFixedDelay(5_000)));
+
+        interromperNoAr(22);
+        chamarInterrompida(25);
+
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of()))));
+        assertThat(conector.fetchAccounts(acesso)).isEmpty();
+    }
+
+    @Test
+    void deve_devolver_a_permissao_da_meia_abertura_na_recusa_local() {
+        // prova: o confronto; recusa nossa não gasta as chamadas de prova · mata: permissão presa na meia-abertura
+        servidor.stubFor(pedidoDeContas().willReturn(aResponse().withStatus(500)));
+        chamarContas(20);
+        relogio.avancar(Duration.ofSeconds(61));
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of())).withFixedDelay(300)));
+
+        chamarInterrompida(15);
+
+        assertThat(conector.fetchAccounts(acesso)).isEmpty();
+    }
+
+    @Test
+    void deve_soltar_quem_espera_o_token_quando_a_thread_e_interrompida() throws Exception {
+        // prova: o confronto; a espera pela vez é interrompível · mata: espera surda; marca engolida; a desistência
+        // contada no circuito
+        servidor.stubFor(pedidoDeToken().willReturn(okJson(corpoDoToken(token)).withFixedDelay(6_000)));
+        servidor.stubFor(pedidoDeContas().willReturn(okJson(corpoDeContas(List.of()))));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> primeira = pool.submit(() -> conector.fetchAccounts(acesso));
+            await().atMost(Duration.ofSeconds(5))
+                    .untilAsserted(() -> assertThat(recebidos(pedidoDeToken())).hasSize(1));
+            List<Throwable> erros = new CopyOnWriteArrayList<>();
+            List<Boolean> marcas = new CopyOnWriteArrayList<>();
+            List<Thread> esperando = new ArrayList<>();
+            for (int i = 0; i < 25; i++) {
+                esperando.add(Thread.ofPlatform().start(() -> {
+                    erros.add(catchThrowable(() -> conector.fetchAccounts(acesso)));
+                    marcas.add(Thread.currentThread().isInterrupted());
+                }));
+            }
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(esperando)
+                    .allMatch(t -> t.getState() == Thread.State.TIMED_WAITING));
+
+            esperando.forEach(Thread::interrupt);
+
+            for (Thread thread : esperando) {
+                assertThat(thread.join(Duration.ofSeconds(2))).isTrue();
+            }
+            assertThat(erros).hasSize(25)
+                    .allSatisfy(e -> assertThat(e).isInstanceOf(ProviderUnavailableException.class).hasNoCause());
+            assertThat(marcas).hasSize(25).containsOnly(true);
+            primeira.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(conector.fetchAccounts(acesso)).isEmpty();
+        assertThat(recebidos(pedidoDeToken())).hasSize(1);
     }
 
     private void emParalelo(int threads) throws Exception {
