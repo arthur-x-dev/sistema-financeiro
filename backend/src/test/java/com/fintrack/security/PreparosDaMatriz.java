@@ -70,6 +70,10 @@ public final class PreparosDaMatriz {
     private static final Map<String, Object> CONCESSAO = Map.of("purpose", "BANK_SHARING", "policyVersion", "v1");
     private static final Map<String, Object> SENHA_ATUAL = Map.of("currentPassword", Cadastros.SENHA);
 
+    private static final String CONTAS = "/api/v1/accounts";
+    private static final Map<String, Object> CONTA = Map.of("type", "CASH", "name", "Teste Matriz",
+            "openingBalance", Map.of("amount", "1.00", "currency", "BRL"));
+
     static final Map<String, Preparo> PREPAROS = Map.ofEntries(
             Map.entry("GET " + EU, proprio(null)),
             Map.entry("POST /api/v1/auth/logout", proprio(null)),
@@ -88,6 +92,16 @@ public final class PreparosDaMatriz {
             Map.entry("GET " + EXPORTACOES + "/{id}",
                     new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::exportacaoPedida, null)),
             Map.entry("GET /api/v1/admin/users", new Preparo(Posse.ADMINISTRACAO, semNada(), null)),
+            // M-0047
+            Map.entry("GET /api/v1/institutions", proprio(null)),
+            Map.entry("GET " + CONTAS, new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::contaCriada, null)),
+            Map.entry("POST " + CONTAS, proprio(CONTA)),
+            Map.entry("GET " + CONTAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaCriada, null)),
+            Map.entry("PATCH " + CONTAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaComEtag, Map.of("name", "Teste Nova"))),
+            Map.entry("DELETE " + CONTAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaCriada, null)),
             Map.entry("GET " + CATEGORIAS,
                     new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::categoriaCriada, null)),
             Map.entry("POST " + CATEGORIAS, proprio(Map.of("name", "Teste Matriz", "kind", "EXPENSE"))),
@@ -206,5 +220,21 @@ public final class PreparosDaMatriz {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(202);
         String id = r.jsonPath().getString("id");
         return new Recurso(Map.of("id", id), Map.of(), EXPORTACOES + "/" + id, null);
+    }
+
+    /** M-0047: a conta do dono; o id dela é a marca da listagem. */
+    private static Recurso contaCriada(ApiClient api, String token) {
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body(Cadastros.json(CONTA)).post(CONTAS);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        String id = r.jsonPath().getString("id");
+        return new Recurso(Map.of("id", id), Map.of(), CONTAS + "/" + id, id);
+    }
+
+    private static Recurso contaComEtag(ApiClient api, String token) {
+        Recurso conta = contaCriada(api, token);
+        String etag = api.requisicao().header("Authorization", "Bearer " + token).get(conta.leitura()).header("ETag");
+        assertThat(etag).as("ETag da conta").isNotBlank();
+        return new Recurso(conta.parametros(), Map.of("If-Match", etag), conta.leitura(), conta.marca());
     }
 }
