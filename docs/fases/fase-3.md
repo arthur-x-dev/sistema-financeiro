@@ -718,6 +718,9 @@ As notas e o contrato simulado estão escritos. O comportamento está nas seçõ
 - **M-0064** (idem): sem as chaves não há bean `CredentialCipher`, e o serviço não pode derrubar a aplicação que hoje sobe sem ele.
 - **M-0069** (idem): a porta do cofre não diz qual é o `kid` ativo, que a rotação precisa para escolher as linhas.
 - **M-0066:** descrição do banco com mais de 100 caracteres é cortada na ingestão, não recusada.
+- **M-0067 e toda ficha com consumidor** (do confronto da M-0061): consumidor cortado pelo desligamento bem na 5ª tentativa só volta à
+  fila se a exceção dele levar a `InterruptedException` como causa. Quem a engole pode parar na DLQ: a ficha cobra isso, ou o
+  `recuperador` passa a olhar também a flag da thread.
 - **M-0067 e M-0069:** o `/sync` consulta o estado no provedor também em `EXPIRED` e `ERROR`, para confirmar a reconexão.
 - **M-0069:** apagar a conta de uma conexão simulada exclui antes as recorrências dela; sem isso, a M-0056 responde 409.
 - **M-0071:** no expurgo, `imports` sai antes de `accounts`, e `bank_connections`, depois.
