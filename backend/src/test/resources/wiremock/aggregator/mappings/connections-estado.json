@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/sim/v1/connections/[A-Za-z0-9_-]{1,64}",
+    "headers": {"Authorization": {"matches": "Bearer .+"}, "X-Connection-Secret": {"matches": ".+"}}
+  },
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json"},
+    "jsonBody": {"status": "ACTIVE", "consentExpiresAt": "2099-01-01T00:00:00Z"}
+  }
+}

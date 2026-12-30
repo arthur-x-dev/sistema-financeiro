@@ -721,3 +721,5 @@ As notas e o contrato simulado estão escritos. O comportamento está nas seçõ
 - **M-0067 e M-0069:** o `/sync` consulta o estado no provedor também em `EXPIRED` e `ERROR`, para confirmar a reconexão.
 - **M-0069:** apagar a conta de uma conexão simulada exclui antes as recorrências dela; sem isso, a M-0056 responde 409.
 - **M-0071:** no expurgo, `imports` sai antes de `accounts`, e `bank_connections`, depois.
+- **M-0073** (da M-0060, decisão 10): `https` obrigatório em `prod` para provedor que não seja o simulado (3.3) **ainda não é cobrado no
+  código**, porque só há o simulado. O guia tem de pôr a trava e o teste dela no primeiro passo do conector real.

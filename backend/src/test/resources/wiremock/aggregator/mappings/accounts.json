@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/sim/v1/connections/[A-Za-z0-9_-]{1,64}/accounts",
+    "headers": {"Authorization": {"matches": "Bearer .+"}, "X-Connection-Secret": {"matches": ".+"}}
+  },
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json"},
+    "jsonBody": {
+      "items": [
+        {"accountId": "exemplo-corrente", "type": "checking", "name": "Conta corrente de exemplo", "lastFour": "0001", "currency": "BRL", "balance": "2500.00"},
+        {"accountId": "exemplo-cartao", "type": "credit_card", "name": "Cartão de exemplo", "lastFour": "0002", "currency": "BRL", "balance": "350.00"}
+      ]
+    }
+  }
+}

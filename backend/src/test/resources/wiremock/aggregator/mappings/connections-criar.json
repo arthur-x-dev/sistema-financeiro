@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/sim/v1/connections",
+    "headers": {"Authorization": {"matches": "Bearer .+"}},
+    "bodyPatterns": [
+      {"matchesJsonPath": "$.clientReference"},
+      {"matchesJsonPath": "$.returnUrl"}
+    ]
+  },
+  "response": {
+    "status": 201,
+    "headers": {"Content-Type": "application/json"},
+    "body": "{\"connectionId\":\"sim-{{jsonPath request.body '$.clientReference'}}\",\"connectionSecret\":\"exemplo-credencial-da-conexao\",\"handoff\":{\"type\":\"REDIRECT\",\"url\":\"{{jsonPath request.body '$.returnUrl'}}\",\"expiresAt\":\"2099-01-01T00:00:00Z\"}}",
+    "transformers": ["response-template"]
+  }
+}

@@ -1,0 +1,118 @@
+---
+id: M-0060
+titulo: Criar o conector simulado, a suíte de contrato do conector e a escolha por configuração
+origem: docs/fases/fase-3.md, seção «M-0060», com a decisão D1 (aprovada pelo Arthur em 2026-12-30) e docs/integrations.md
+status: expectativa
+# expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
+expectativa_commit:
+arquivos:
+  - backend/src/main/java/com/fintrack/integrations/infrastructure/aggregator/**
+  - backend/src/main/java/com/fintrack/integrations/infrastructure/IntegrationsConfig.java
+  - backend/src/main/resources/application.yml   # só `fintrack.integrations.aggregator` e o segredo do webhook
+  - backend/pom.xml                              # só as dependências do Resilience4j e a versão delas
+fora_do_escopo:
+  - "Portas e tipos de `integrations.domain` (M-0059), cofre, migration, rota, `api.yml`, `messages*.properties`"
+  - "`docker-compose.yml`, `.env.example`, `task up:simulado`, `smoke.sh` e `README.md`: M-0063. Os stubs já nascem aqui, na pasta que o compose vai montar"
+  - "`GET /integrations/providers` e `simulated: true`: M-0064. Rota do webhook, limite de 256 KiB e cota por IP: M-0068"
+  - "`docs/integrations.md`: o contrato é do `tech-lead` e não muda; `docs/security.md`: M-0074"
+  - "Exigir `https` de provedor real: não há outro provedor para exercitar a regra (decisão 10)"
+testes:
+  - backend/src/test/java/com/fintrack/integrations/contrato/AgregadorDeTeste.java
+  - backend/src/test/java/com/fintrack/integrations/contrato/LogsCapturados.java
+  - backend/src/test/java/com/fintrack/integrations/contrato/BankConnectorContrato.java
+  - backend/src/test/java/com/fintrack/integrations/contrato/WebhookVerifierContrato.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/aggregator/simulado/SimuladoConnectorContratoTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/aggregator/simulado/SimuladoWebhookVerifierContratoTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/aggregator/simulado/StubsDaDemonstracaoTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/aggregator/ConectorResilienciaIT.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/EscolhaDoConectorTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/EscolhaDoConectorIT.java
+  - backend/src/test/java/com/fintrack/build/SimuladoForaDoPadraoTest.java
+  - backend/src/test/java/com/fintrack/architecture/AssinaturaEmTempoConstanteTest.java
+  - backend/src/test/resources/wiremock/aggregator/**
+artefatos: []
+regras: [7]
+---
+
+## O quê
+Com `FINTRACK_AGGREGATOR_PROVIDER=simulado`, a aplicação publica um `BankConnector` e um `WebhookVerifier` que falam HTTP com o
+contrato de `docs/integrations.md`, com prazo, teto, circuit breaker e limite de chamadas; sem a variável, sobe como hoje.
+
+## Por quê
+Só há as portas (M-0059). Prazo, autenticação, circuito e tradução de erro têm de estar provados antes do conector real (D1), e o
+simulado não pode subir em produção sem querer (Fase 3, seções 3.3 e 3.4).
+
+## Como
+- `aggregator.http`: cliente comum (2 s para conectar, 10 s para a resposta **inteira**, 5 MiB contados no que se lê, sem seguir
+  redirecionamento, circuit breaker e limite por provedor). `aggregator.simulado`: rotas, token, tradução e webhook, com a
+  própria `@Configuration`. A escolha e as recusas de partida em `IntegrationsConfig`, fora do perfil `openapi`.
+- Resilience4j **sem starter**: `resilience4j-circuitbreaker`, `-ratelimiter` e `-timelimiter` 2.4.0. O BOM do Boot 4.2.1 não o
+  gerencia, e o Spring Framework 7 não traz circuit breaker. Não muda o ADR-0001.
+- O `HttpRequest.timeout` do JDK só vai até os cabeçalhos: o prazo do total é por fora, e cancela a troca.
+- Do contexto, o adaptador recebe só o `Clock` e o `JsonMapper` do Boot, que recusa campo desconhecido (o adaptador tem de
+  ignorar). O circuito usa esse `Clock`. A porta só lança os quatro erros, sem causa.
+- `application.yml`: cada variável da seção 3.3 com padrão vazio (`ALLOW_SIMULATED`, `false`). O nome das propriedades é livre.
+- O `Cursor` guarda o número da página e o cursor do provedor.
+- A suíte de contrato só conhece as portas; o conector real herda as duas classes e diz como montar cada cenário.
+
+**Referência de implementação:** houve, num clone descartado: cliente HTTP, prazo total, token concorrente e circuito são risco que o vermelho
+não mostra. Com ela, os 192 casos novos e o `ArchitectureRulesTest` passam (em duas rodadas, depois de corrigir dois defeitos dos
+testes e um da própria referência). Os módulos núcleo do Resilience4j 2.4.0 sobem com o Boot 4.2.1, e o circuito aceita o `Clock`.
+
+## Decisões para o gate
+| # | Decisão | Recomendada (é a que os testes fixam) | Alternativa |
+|---|---|---|---|
+| 1 | Como usar o Resilience4j | módulos núcleo 2.4.0, fiação em código | `resilience4j-spring-boot4` 2.4.0: traz autoconfiguração e anotações que a fronteira do adaptador não precisa; não foi medido |
+| 2 | Quando o circuito avalia | com a janela cheia: 20 chamadas | a partir de 10 |
+| 3 | O que não é falha no circuito | consentimento e payload inválido; a chamada sem vez no nosso limite também não | contar a recusa local |
+| 4 | `Retry-After` do 429 e do 5xx | só dígitos; acima de 3600 vira 1 h; negativo, data ou ilegível, sem espera | repassar o número; descartar o enorme |
+| 5 | `url` do `handoff` | só `http` ou `https` absoluto, porque o front redireciona para ela | repassar o que vier |
+| 6 | `ALLOW_SIMULATED` | só `true` permite; `1`, `yes` e `sim` não | a conversão de booleano do Spring |
+| 7 | Perfil `openapi` | não monta agregador nem valida variável | validar também |
+| 8 | Provedor escolhido sem chave do cofre | derruba a partida, com o nome da variável | subir, e a M-0064 responde 503 |
+| 9 | Forma do endereço | `http(s)` com host, sem caminho, credencial, consulta nem fragmento | aceitar caminho |
+| 10 | `https` obrigatório em `prod` para provedor real | fica para a ficha do conector real e o guia (M-0073): hoje o ramo seria inalcançável | escrever já, sem teste que o alcance |
+| 11 | Casos lentos (prazo de 10 s) em `*Test` | ficam: o gate de mutação só conta `*Test`, e a fase previa `*ContratoIT`. A suíte de unidade ganha perto de 50 s | `excludedGroups` `lento` no PIT, ou a suíte do simulado em `*IT`, fora do gate |
+
+Não é decisão, o contrato já diz: o 429 conta no circuito (`docs/integrations.md`, seção 4); descrição acima de 100 caracteres é
+item inválido no `simulado` (seção 3.4), e o corte da M-0066 vale para quem entregar mais.
+
+**Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur. A 10 está anotada para a M-0073 na seção 8 da fase.
+
+## Pronto quando
+- [ ] os testes de `testes:` passam
+- [ ] `task test`, `task test:it` e `task lint` verdes
+- [ ] `task mutation:diff` passa dos 70% em `integrations`; `task scan` sem HIGH nem CRITICAL nas dependências novas
+- [ ] com o simulado em `prod` sem `FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true`, a partida falha; sem variável nenhuma, sobe
+
+### O que fica sem cobertura
+- O prazo de **2 s para conectar**: não há como simular no teste um host que não responde ao SYN de forma estável.
+- Comparação em tempo constante: só conferida por estrutura (`MessageDigest.isEqual` é chamado), não por tempo.
+- Que o cliente não guarde o corpo antes de medir só é visto pelo fluxo sem fim, em `ConectorResilienciaIT`, fora do PIT.
+- `WebhookVerifier` com provedor desconhecido (404) é da rota, na M-0068.
+
+### Vermelho
+`task test:filtro` com as classes novas, sem código de produção: os testes compilam (só conhecem as portas) e falham 186 de 192.
+
+```
+159  NoSuchBeanDefinitionException: BankConnector (140) e WebhookVerifier (19)  contrato, webhook, stubs, resiliência, partida
+ 24  EscolhaDoConectorTest: partida que devia falhar não falha, ou conector não publicado
+  1  AssinaturaEmTempoConstanteTest: nenhum `Mac.doFinal` no adaptador
+  1  SimuladoForaDoPadraoTest: `application.yml` sem as variáveis
+  1  EscolhaDoConectorIT: `prod` com o simulado sobe sem permissão
+```
+
+Os 6 que já passam são guardas do que não pode mudar: subir sem agregador (4 casos, um deles na aplicação inteira) e nada no
+repositório ligar o simulado (2).
+
+### Varredura do raio
+| Comando (na raiz) | Achou |
+|---|---|
+| `grep -rniE "aggregator\|resilience4j\|FINTRACK_WEBHOOK\|simulado"` em `backend/src/main`, `pom.xml`, `Taskfile.yml`, compose, `.env.example`, `README.md`, `.github`, `backend/config` | só o valor `AGGREGATOR` de origem de transação (`V12`, `Transaction.Origin`), que não muda |
+| o mesmo em `docs` e `backend/src/test/java` | ADRs, fase e pedido (descrevem o que se faz); `FintrackArchRules` e `PitAlcanceTest` já cobrem `aggregator`; `ContasE2E` usa «simulado» em outro sentido |
+| Varreduras que alcançam classe nova | R14 passa a ter produção para olhar; `PitAlcanceTest` já exclui `*Config*`; `PedidosSemSegredoNoTextoTest` monta todo `record` com nome de segredo: o DTO de token do adaptador tem de esconder o segredo no `toString` |
+
+Nenhuma mensagem, código de erro ou log existente muda.
+
+## Confronto
+_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
