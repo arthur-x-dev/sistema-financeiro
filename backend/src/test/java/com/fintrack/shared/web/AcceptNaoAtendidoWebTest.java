@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,6 +28,7 @@ import com.fintrack.auth.application.port.in.Refresh;
 import com.fintrack.auth.application.port.in.RequestOwnDataExport;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
+import com.fintrack.testsupport.BytesDeAnexo;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
@@ -74,11 +76,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -100,7 +103,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.transactions.api.TransactionController.class,
     com.fintrack.categories.api.CategoryRuleController.class,
     com.fintrack.transactions.api.TagController.class,
-    com.fintrack.transactions.api.TransferController.class})
+    com.fintrack.transactions.api.TransferController.class,
+    com.fintrack.transactions.api.attachments.AttachmentController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -109,6 +113,7 @@ class AcceptNaoAtendidoWebTest {
     private static final String BEARER = "test-bearer.de-mentira.admin";
     private static final String ILEGIVEL = ";;;";
     private static final String XML = "application/xml";
+    private static final String ANEXOS = "/api/v1/transactions/{id}/attachments";
 
     /** Uma requisição válida por rota; {@code corpo}: a resposta de sucesso tem corpo. */
     private record Rota(String metodo, String padrao, String caminho, String json, boolean corpo) {
@@ -122,8 +127,11 @@ class AcceptNaoAtendidoWebTest {
             return chave();
         }
 
-        MockHttpServletRequestBuilder pedido() {
-            MockHttpServletRequestBuilder pedido = request(HttpMethod.valueOf(metodo), caminho)
+        AbstractMockHttpServletRequestBuilder<?> pedido() {
+            // M-0057: o envio do comprovante é multipart
+            AbstractMockHttpServletRequestBuilder<?> pedido = (chave().equals("POST " + ANEXOS)
+                    ? multipart(caminho).file(new MockMultipartFile("file", BytesDeAnexo.pdf()))
+                    : request(HttpMethod.valueOf(metodo), caminho))
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + BEARER);
             if (json != null) {
                 pedido.contentType(MediaType.APPLICATION_JSON).content(json);
@@ -140,6 +148,7 @@ class AcceptNaoAtendidoWebTest {
 
     private static Rota rota(String metodo, String padrao, String json, boolean corpo) {
         return new Rota(metodo, padrao, padrao.replace("{id}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")
+                .replace("{attachmentId}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c")
                 .replace("{purpose}", "BANK_SHARING"), json, corpo);
     }
 
@@ -207,7 +216,12 @@ class AcceptNaoAtendidoWebTest {
                     {"fromAccountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
                      "toAccountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
                      "amount": {"amount": "1.00", "currency": "BRL"}, "bookedAt": "2026-01-10T12:00:00Z",
-                     "description": "Teste"}""", true));
+                     "description": "Teste"}""", true),
+            // M-0057; o download não atende JSON: entra só nas recusas
+            rota("POST", ANEXOS, null, true),
+            rota("GET", ANEXOS, null, true),
+            rota("GET", ANEXOS + "/{attachmentId}", null, true),
+            rota("DELETE", ANEXOS + "/{attachmentId}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -256,6 +270,7 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean CategorizeTransaction categorizarTransacao;
     @MockitoBean com.fintrack.transactions.application.port.in.ListTags listarTags;
     @MockitoBean com.fintrack.transactions.application.port.in.CreateTransfer transferir;
+    @MockitoBean com.fintrack.transactions.application.attachments.Attachments anexos;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -269,7 +284,7 @@ class AcceptNaoAtendidoWebTest {
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
                         listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao,
-                        listarTags, transferir)
+                        listarTags, transferir, anexos)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }
@@ -326,6 +341,8 @@ class AcceptNaoAtendidoWebTest {
 
     static Stream<Arguments> rotasComCorpoEAcceptAtendido() {
         return ROTAS.stream().filter(Rota::corpo)
+                // M-0057: o download é binário; o Accept que ele atende está no AnexosE2E
+                .filter(r -> !r.chave().equals("GET " + ANEXOS + "/{attachmentId}"))
                 .flatMap(r -> Stream.of(null, "*/*", "application/json", "application/*",
                                 "application/json, text/plain, */*", "text/html,application/xhtml+xml,*/*;q=0.8")
                         .map(accept -> Arguments.of(r, accept)));
@@ -337,7 +354,7 @@ class AcceptNaoAtendidoWebTest {
     @MethodSource("rotasComCorpoEAcceptAtendido")
     void deve_chegar_ao_caso_de_uso_quando_o_accept_admite_json(Rota rota, String accept) throws Exception {
         valeOBearer();
-        MockHttpServletRequestBuilder pedido = rota.pedido();
+        AbstractMockHttpServletRequestBuilder<?> pedido = rota.pedido();
         if (accept != null) {
             pedido.header(HttpHeaders.ACCEPT, accept);
         }
