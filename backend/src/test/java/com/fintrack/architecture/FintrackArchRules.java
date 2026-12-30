@@ -40,7 +40,7 @@ final class FintrackArchRules {
      * um módulo nascer o tira daqui, na expectativa; o {@code ArchitectureRulesTest} cobra a lista nos dois sentidos.
      */
     static final Set<String> NAO_NASCIDOS = Set.of(
-            "accounts", "transactions", "categories", "budgets", "integrations", "reports");
+            "accounts", "transactions", "budgets", "integrations", "reports");
 
     private static final Set<String> PONTO_FLUTUANTE = Set.of("double", "float", "java.lang.Double", "java.lang.Float");
 

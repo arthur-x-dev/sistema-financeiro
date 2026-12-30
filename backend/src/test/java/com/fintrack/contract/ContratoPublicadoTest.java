@@ -39,6 +39,7 @@ class ContratoPublicadoTest {
     private static final Set<String> OMITIVEIS = Set.of(
             "ConsentResponse.policyVersion", "ConsentResponse.grantedAt", "ConsentResponse.revokedAt",
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
+            "CategoryResponse.parentId",
             "Problema.errors");
 
     private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
@@ -187,6 +188,22 @@ class ContratoPublicadoTest {
         assertThat(semRequired).as("campos sempre presentes sem required").isEmpty();
         assertThat(omitiveisVistos).as("entrada de OMITIVEIS que não existe mais no contrato")
                 .containsExactlyInAnyOrderElementsOf(OMITIVEIS);
+    }
+
+    @Test
+    void deve_publicar_o_tipo_que_a_pessoa_cria_o_limite_do_nome_e_o_if_match_das_categorias() {
+        // prova (M-0048): o cliente gerado sabe o que pode mandar · mata: TRANSFER no pedido; nome sem limite; kind da
+        // resposta sem TRANSFER; If-Match fora do contrato
+        Map<String, Object> pedido = esquema("CreateCategoryRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactlyInAnyOrder("name", "kind");
+        assertThat(mapa(campos.get("name"))).containsEntry("minLength", 1).containsEntry("maxLength", 60);
+        assertThat((List<?>) mapa(campos.get("kind")).get("enum")).map(String::valueOf)
+                .containsExactly("EXPENSE", "INCOME");
+        assertThat((List<?>) mapa(mapa(esquema("CategoryResponse").get("properties")).get("kind")).get("enum"))
+                .map(String::valueOf).containsExactly("EXPENSE", "INCOME", "TRANSFER");
+        assertThat((List<?>) operacoes().get("PATCH /api/v1/categories/{id}").get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
     }
 
     // ---- leitura do contrato ----------------------------------------------------------------------------------

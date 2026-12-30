@@ -31,7 +31,10 @@ class EsquemaDocumentadoTest {
     private static List<String> migrations() throws IOException {
         Path pasta = Repo.backend().resolve("src/main/resources/db/migration");
         try (Stream<Path> arquivos = Files.list(pasta)) {
-            return arquivos.map(p -> p.getFileName().toString()).filter(n -> n.matches("V\\d+__.+\\.sql")).sorted().toList();
+            return arquivos.map(p -> p.getFileName().toString()).filter(n -> n.matches("V\\d+__.+\\.sql"))
+                    // pela versão: como texto, V10 e V11 viriam antes de V1
+                    .sorted(java.util.Comparator.comparingInt(n -> Integer.parseInt(n.substring(1, n.indexOf('_')))))
+                    .toList();
         }
     }
 
@@ -190,5 +193,18 @@ class EsquemaDocumentadoTest {
         assertThat((List<String>) tabela.get("chave_primaria")).containsExactly("jti");
         List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
         assertThat(indices).extracting(i -> String.valueOf(i.get("colunas"))).containsExactly("[expires_at]");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_categories_quando_a_v11_existe() {
+        // prova (M-0048): o artefato acompanha a migration · mata: schema.yml sem a tabela ou sem o índice de nomes
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("categories");
+        Map<String, Object> categorias = (Map<String, Object>) tabelas.get("categories");
+        assertThat(((Map<String, Object>) categorias.get("colunas")).keySet()).containsExactlyInAnyOrder("id",
+                "user_id", "parent_id", "name", "kind", "created_at", "updated_at", "created_by", "version",
+                "deleted_at");
+        assertThat(String.valueOf(categorias.get("indices"))).contains("lower(name)", "parent_id", "deleted_at IS NULL");
     }
 }

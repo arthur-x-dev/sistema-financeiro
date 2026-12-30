@@ -82,7 +82,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.auth.api.PedidoDeExportacaoController.class, com.fintrack.auth.api.RefreshController.class,
     com.fintrack.users.api.ConsentController.class,
     com.fintrack.users.api.DataExportController.class, com.fintrack.users.api.MeController.class,
-    com.fintrack.users.api.admin.AdminUsersController.class})
+    com.fintrack.users.api.admin.AdminUsersController.class,
+    com.fintrack.categories.api.CategoryController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -151,7 +152,13 @@ class AcceptNaoAtendidoWebTest {
             rota("POST", "/api/v1/users/me/data-exports", """
                     {"currentPassword": "test-senha-longa-12345"}""", true),
             rota("GET", "/api/v1/users/me/data-exports/{id}", null, true),
-            rota("GET", "/api/v1/admin/users", null, true));
+            rota("GET", "/api/v1/admin/users", null, true),
+            rota("GET", "/api/v1/categories", null, true),
+            rota("POST", "/api/v1/categories", """
+                    {"name": "Teste", "kind": "EXPENSE"}""", true),
+            rota("PATCH", "/api/v1/categories/{id}", """
+                    {"name": "Teste"}""", true),
+            rota("DELETE", "/api/v1/categories/{id}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -178,6 +185,10 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean RequestOwnDataExport pedirExportacao;
     @MockitoBean FindDataExport lerExportacao;
     @MockitoBean ListUsers listarUsuarios;
+    @MockitoBean com.fintrack.categories.application.port.in.ListCategories listarCategorias;
+    @MockitoBean com.fintrack.categories.application.port.in.CreateCategory criarCategoria;
+    @MockitoBean com.fintrack.categories.application.port.in.RenameCategory renomearCategoria;
+    @MockitoBean com.fintrack.categories.application.port.in.DeleteCategory excluirCategoria;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -187,7 +198,8 @@ class AcceptNaoAtendidoWebTest {
     private long chamadasAosCasosDeUso() {
         return Stream.of(registrar, limite, login, refresh, logout, pedirRedefinicao, redefinir, trocarSenha,
                         excluirConta, lerPerfil, editarPerfil, listarConsentimentos, conceder, revogar, pedirExportacao,
-                        lerExportacao, listarUsuarios)
+                        lerExportacao, listarUsuarios, listarCategorias, criarCategoria, renomearCategoria,
+                        excluirCategoria)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

@@ -138,6 +138,11 @@ class MatrizDeAutorizacaoTest {
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("DELETE", "/api/v1/users/me", Nivel.USER));
         // prova (M-0016): tudo sob /api/v1/admin é ADMIN · mata: a rota de administração marcada como USER ou PUBLICO
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
+        // prova (M-0048): as categorias exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/categories", Nivel.USER),
+                new Linha("POST", "/api/v1/categories", Nivel.USER),
+                new Linha("PATCH", "/api/v1/categories/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/categories/{id}", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> l.caminho().startsWith("/api/v1/admin"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.ADMIN));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))

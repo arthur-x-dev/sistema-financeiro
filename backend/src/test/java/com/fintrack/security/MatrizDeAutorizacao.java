@@ -61,7 +61,12 @@ public final class MatrizDeAutorizacao {
             // M-0015: a exclusão da própria conta (ADR-0001 seção 4)
             new Linha("DELETE", "/api/v1/users/me", Nivel.USER),
             // M-0016: a primeira rota de administração (ADR-0001 seção 4)
-            new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
+            new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN),
+            // M-0048: as categorias (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/categories", Nivel.USER),
+            new Linha("POST", "/api/v1/categories", Nivel.USER),
+            new Linha("PATCH", "/api/v1/categories/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/categories/{id}", Nivel.USER));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

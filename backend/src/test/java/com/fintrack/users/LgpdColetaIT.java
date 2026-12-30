@@ -37,6 +37,8 @@ class LgpdColetaIT {
                     "revoked_at", "revoked_reason"),
             "password_reset_tokens", Set.of("id", "user_id", "expires_at", "used_at"),
             "data_exports", Set.of("id", "user_id", "status", "requested_at", "completed_at", "expires_at"),
+            "categories", Set.of("id", "user_id", "parent_id", "name", "kind", "created_at", "updated_at",
+                    "created_by", "version", "deleted_at"),
             "audit_log", Set.of("id", "actor_user_id", "action", "entity_type", "entity_id", "occurred_at",
                     "correlation_id", "details"));
 
@@ -75,6 +77,7 @@ class LgpdColetaIT {
         UUID semente1 = UUID.randomUUID();
         UUID semente2 = UUID.randomUUID();
         String conteudo = "test-export-anterior-" + UUID.randomUUID();
+        UUID categoria = UUID.randomUUID();
         String ip = "test-ip-" + UUID.randomUUID();
         jdbc.update("insert into consents (id, user_id, purpose, policy_version, granted_at, created_at, updated_at, "
                 + "version) values (?, ?, 'TERMS', 'v1', '2026-01-15T12:00:00.123456Z', now(), now(), 0)",
@@ -86,12 +89,14 @@ class LgpdColetaIT {
         jdbc.update("insert into data_exports (id, user_id, status, content, requested_at, completed_at, expires_at) "
                 + "values (?, ?, 'READY', ?::jsonb, now(), now(), now())", export, dono,
                 "{\"x\":\"" + conteudo + "\"}");
+        jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
+                + "values (?, ?, 'Teste Categoria', 'EXPENSE', now(), now(), 0)", categoria, dono);
         jdbc.update("insert into audit_log (actor_user_id, action, entity_type, entity_id, occurred_at, "
                 + "correlation_id, ip_hash, details) values (?, 'TESTE_ACAO', 'teste', ?, now(), 'test-correlacao', "
                 + "convert_to(?, 'UTF8'), '{\"purpose\":\"TERMS\"}')", dono, entidade, ip);
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
-                        export.toString(), entidade.toString()),
+                        export.toString(), entidade.toString(), categoria.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }
@@ -127,6 +132,8 @@ class LgpdColetaIT {
         EXPORTADO.forEach((tabela, colunas) -> assertThat(export.get(tabela)).as(tabela).singleElement()
                 .satisfies(linha -> assertThat(linha.keySet()).containsExactlyInAnyOrderElementsOf(colunas)));
         assertThat(json).doesNotContain(ana.segredos().toArray(String[]::new));
+        // M-0048: as categorias do sistema não são dado de ninguém · mata: «where user_id = ? or user_id is null»
+        assertThat(json).doesNotContain("Alimentação", "Transferência");
     }
 
     @Test
