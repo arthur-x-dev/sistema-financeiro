@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0046», com as decisões D3 e D4 (apro
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: b0e00d2
-ultimo_commit:
+ultimo_commit: b126180
 arquivos:
   - backend/src/main/java/com/fintrack/shared/money/**
   - backend/src/main/java/com/fintrack/shared/web/*Dinheiro*.java
