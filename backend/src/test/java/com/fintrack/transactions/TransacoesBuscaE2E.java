@@ -310,6 +310,25 @@ class TransacoesBuscaE2E {
         exigeAchados(buscar(cliente, s, "q", q), q, esperadas == null ? List.of() : List.of(esperadas.split(";")));
     }
 
+    @Test
+    void deve_achar_o_texto_gravado_em_maiusculas_em_cada_um_dos_tres_campos(ApiClient api) {
+        // prova: a caixa não conta, campo a campo · mata: strpos sem lower na descrição, no estabelecimento ou na nota
+        Sessao s = entrar(api);
+        String conta = conta(api, s);
+        Linha naDescricao = new Linha("TESTE ALFA", conta);
+        Linha noEstabelecimento = new Linha("segunda", conta);
+        noEstabelecimento.estabelecimento = "TESTE BETA";
+        Linha naNota = new Linha("terceira", conta);
+        naNota.nota = "TESTE GAMA";
+        for (Linha l : List.of(naDescricao, noEstabelecimento, naNota)) {
+            semear(s, l);
+        }
+
+        exigeAchados(buscar(api, s, "q", "alfa"), "descrição", List.of("TESTE ALFA"));
+        exigeAchados(buscar(api, s, "q", "beta"), "estabelecimento", List.of("segunda"));
+        exigeAchados(buscar(api, s, "q", "gama"), "nota", List.of("terceira"));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "|TESTE futura;Banana;DAMASCO;damasco;abacate;cenoura",
