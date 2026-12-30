@@ -35,7 +35,13 @@ testes:
   - backend/src/test/java/com/fintrack/architecture/FintrackArchRules.java
   # passam desde a expectativa: provam a R14 nas amostras, e a varredura de segredo aprende a montar o `Handoff`
   - backend/src/test/java/com/fintrack/architecture/FintrackArchRulesTest.java
-  - backend/src/test/java/exemplo/plantadas/integrations/**
+  - backend/src/test/java/exemplo/plantadas/integrations/application/UsaAdaptadorDeFora.java
+  - backend/src/test/java/exemplo/plantadas/integrations/domain/port/PortaComHttp.java
+  - backend/src/test/java/exemplo/plantadas/integrations/infrastructure/aggregator/alfa/AdaptadorAlvo.java
+  - backend/src/test/java/exemplo/plantadas/integrations/infrastructure/aggregator/alfa/AdaptadorLimpo.java
+  - backend/src/test/java/exemplo/plantadas/integrations/infrastructure/aggregator/alfa/AdaptadorUsaOutroModulo.java
+  - backend/src/test/java/exemplo/plantadas/integrations/infrastructure/aggregator/beta/AdaptadorBetaUsaAlfa.java
+  - backend/src/test/java/exemplo/plantadas/integrations/infrastructure/aggregator/http/ClienteHttpComum.java
   - backend/src/test/java/com/fintrack/auth/api/PedidosSemSegredoNoTextoTest.java
 artefatos:
   - README.md
