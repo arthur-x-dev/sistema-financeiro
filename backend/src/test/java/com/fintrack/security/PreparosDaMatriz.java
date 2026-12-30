@@ -74,6 +74,12 @@ public final class PreparosDaMatriz {
     private static final Map<String, Object> CONTA = Map.of("type", "CASH", "name", "Teste Matriz",
             "openingBalance", Map.of("amount", "1.00", "currency", "BRL"));
 
+    private static final String TRANSACOES = "/api/v1/transactions";
+    /** O valor entre chaves é trocado pelo parâmetro de mesmo nome que a semente criou. */
+    private static final Map<String, Object> LANCAMENTO = Map.of("accountId", "{id}", "amount",
+            Map.of("amount", "1.00", "currency", "BRL"), "direction", "DEBIT", "bookedAt", "2026-01-10T12:00:00Z",
+            "description", "Teste Matriz");
+
     static final Map<String, Preparo> PREPAROS = Map.ofEntries(
             Map.entry("GET " + EU, proprio(null)),
             Map.entry("POST /api/v1/auth/logout", proprio(null)),
@@ -108,7 +114,15 @@ public final class PreparosDaMatriz {
             Map.entry("PATCH " + CATEGORIAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
                     PreparosDaMatriz::categoriaCriada, Map.of("name", "Teste Matriz Nova"))),
             Map.entry("DELETE " + CATEGORIAS + "/{id}",
-                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::categoriaCriada, null)));
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::categoriaCriada, null)),
+            // M-0049
+            Map.entry("POST " + TRANSACOES, new Preparo(Posse.PROPRIO, PreparosDaMatriz::contaCriada, LANCAMENTO)),
+            Map.entry("GET " + TRANSACOES + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::transacaoCriada, null)),
+            Map.entry("PATCH " + TRANSACOES + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
+                    PreparosDaMatriz::transacaoComEtag, Map.of("description", "Teste Nova"))),
+            Map.entry("DELETE " + TRANSACOES + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::transacaoCriada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -141,7 +155,10 @@ public final class PreparosDaMatriz {
         RequestSpecification pedido = api.requisicao().header("Authorization", "Bearer " + token)
                 .headers(recurso.cabecalhos());
         if (preparo.corpo() != null) {
-            pedido = pedido.contentType("application/json").body(Cadastros.json(preparo.corpo()));
+            Map<String, Object> corpo = new LinkedHashMap<>(preparo.corpo());
+            recurso.parametros().forEach((nome, valor) -> corpo.replaceAll(
+                    (campo, atual) -> ("{" + nome + "}").equals(atual) ? valor : atual));
+            pedido = pedido.contentType("application/json").body(Cadastros.json(corpo));
         }
         return pedido;
     }
@@ -229,6 +246,23 @@ public final class PreparosDaMatriz {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         String id = r.jsonPath().getString("id");
         return new Recurso(Map.of("id", id), Map.of(), CONTAS + "/" + id, id);
+    }
+
+    /** M-0049: o lançamento do dono, numa conta dele. */
+    private static Recurso transacaoCriada(ApiClient api, String token) {
+        Recurso conta = contaCriada(api, token);
+        Response r = pedido(api, new Preparo(Posse.PROPRIO, semNada(), LANCAMENTO), conta, token).post(TRANSACOES);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        String id = r.jsonPath().getString("id");
+        return new Recurso(Map.of("id", id), Map.of(), TRANSACOES + "/" + id, null);
+    }
+
+    private static Recurso transacaoComEtag(ApiClient api, String token) {
+        Recurso transacao = transacaoCriada(api, token);
+        String etag = api.requisicao().header("Authorization", "Bearer " + token).get(transacao.leitura())
+                .header("ETag");
+        assertThat(etag).as("ETag da transação").isNotBlank();
+        return new Recurso(transacao.parametros(), Map.of("If-Match", etag), transacao.leitura(), null);
     }
 
     private static Recurso contaComEtag(ApiClient api, String token) {

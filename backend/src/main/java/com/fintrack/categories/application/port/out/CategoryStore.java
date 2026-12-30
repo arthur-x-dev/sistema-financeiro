@@ -15,6 +15,9 @@ public interface CategoryStore {
     /** Como {@link #find}, segurando a linha até o fim da transação: quem cria filha e quem exclui esperam um pelo outro. */
     Optional<Category> lock(UUID user, UUID id);
 
+    /** Como {@link #find}, com trava compartilhada: quem exclui ou renomeia espera o fim da transação. */
+    Optional<Category> share(UUID user, UUID id);
+
     /** @throws com.fintrack.shared.problem.ConflitoException se um irmão já tem o nome */
     void insert(UUID user, Category category, Instant when);
 

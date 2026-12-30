@@ -203,6 +203,8 @@ public class AccountController {
         @ApiResponse(responseCode = "401", description = "openapi.eu.401",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
         @ApiResponse(responseCode = "404", description = "openapi.contas.404",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "409", description = "openapi.contas.excluir.409",
                 content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
     })
     void excluir(Principal quem, @Parameter(description = "openapi.contas.id") @PathVariable("id") UUID id,

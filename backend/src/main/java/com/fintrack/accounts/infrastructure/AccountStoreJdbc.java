@@ -8,6 +8,7 @@ import com.fintrack.shared.money.CurrencyCode;
 import com.fintrack.shared.money.Money;
 import com.fintrack.shared.paging.Pagina;
 import com.fintrack.shared.paging.PedidoDePagina;
+import com.fintrack.shared.problem.ConflitoException;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** As contas por JDBC. O SQL é só de constantes: o que vem de fora entra por parâmetro. */
@@ -58,6 +60,13 @@ class AccountStoreJdbc implements AccountStore {
             + "updated_at = ?, version = version + 1 "
             + "where id = ? and user_id = ? and deleted_at is null and version = ? returning " + COLUNAS;
 
+    // relativo e na linha que o próprio UPDATE trava: ler, somar em Java e gravar perderia movimento
+    private static final String MOVE = "update accounts set balance = balance + ?, balance_updated_at = ?, "
+            + "updated_at = ? where id = ? and user_id = ? and deleted_at is null";
+
+    /** {@code numeric_value_out_of_range}: o saldo não cabe no {@code NUMERIC(19,4)}. */
+    private static final String FORA_DA_FAIXA = "22003";
+
     private static final String EXCLUI = "update accounts set deleted_at = ?, updated_at = ?, version = version + 1 "
             + "where id = ? and user_id = ? and deleted_at is null";
 
@@ -96,15 +105,29 @@ class AccountStoreJdbc implements AccountStore {
     public Optional<AccountView> update(UpdateAccountCommand c, Instant now) {
         Timestamp agora = Timestamp.from(now);
         BigDecimal abertura = valor(c.openingBalance());
-        return jdbc.query(EDITA, AccountStoreJdbc::conta, c.name(),
-                c.cleared().contains("institutionId"), c.institutionId(),
-                c.cleared().contains("numberLast4"), c.numberLast4(),
-                c.cleared().contains("creditLimit"), valor(c.creditLimit()),
-                c.cleared().contains("closingDay"), c.closingDay(),
-                c.cleared().contains("dueDay"), c.dueDay(),
-                abertura, abertura, agora, abertura, agora,
-                c.id(), c.userId(), c.expectedVersion())
-                .stream().findFirst();
+        try {
+            return jdbc.query(EDITA, AccountStoreJdbc::conta, c.name(),
+                    c.cleared().contains("institutionId"), c.institutionId(),
+                    c.cleared().contains("numberLast4"), c.numberLast4(),
+                    c.cleared().contains("creditLimit"), valor(c.creditLimit()),
+                    c.cleared().contains("closingDay"), c.closingDay(),
+                    c.cleared().contains("dueDay"), c.dueDay(),
+                    abertura, abertura, agora, abertura, agora,
+                    c.id(), c.userId(), c.expectedVersion())
+                    .stream().findFirst();
+        } catch (DataAccessException e) {
+            throw conflitoSeEstourou(e);
+        }
+    }
+
+    @Override
+    public boolean move(UUID userId, UUID id, Money delta, Instant now) {
+        Timestamp agora = Timestamp.from(now);
+        try {
+            return jdbc.update(MOVE, delta.amount(), agora, agora, id, userId) == 1;
+        } catch (DataAccessException e) {
+            throw conflitoSeEstourou(e);
+        }
     }
 
     @Override
@@ -116,6 +139,12 @@ class AccountStoreJdbc implements AccountStore {
     @Override
     public void purge(UUID userId) {
         jdbc.update(EXPURGA, userId);
+    }
+
+    /** Só o estouro vira conflito; qualquer outra falha do banco segue como veio. */
+    private static RuntimeException conflitoSeEstourou(DataAccessException e) {
+        return e.getMostSpecificCause() instanceof SQLException sql && FORA_DA_FAIXA.equals(sql.getSQLState())
+                ? new ConflitoException() : e;
     }
 
     private static String consulta(PedidoDePagina page) {

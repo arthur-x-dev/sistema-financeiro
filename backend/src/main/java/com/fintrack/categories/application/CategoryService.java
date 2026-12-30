@@ -5,6 +5,7 @@ import com.fintrack.categories.application.port.in.CreateCategory;
 import com.fintrack.categories.application.port.in.DeleteCategory;
 import com.fintrack.categories.application.port.in.FindCategory;
 import com.fintrack.categories.application.port.in.ListCategories;
+import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.categories.application.port.in.RenameCategory;
 import com.fintrack.categories.application.port.out.CategoryStore;
 import com.fintrack.categories.domain.event.CategoryDeleted;
@@ -27,7 +28,7 @@ import org.springframework.transaction.support.TransactionOperations;
 
 /** As categorias da pessoa. A trilha guarda ação e id, nunca o nome. */
 public final class CategoryService
-        implements ListCategories, CreateCategory, RenameCategory, DeleteCategory, FindCategory {
+        implements ListCategories, CreateCategory, RenameCategory, DeleteCategory, FindCategory, LockCategory {
 
     private static final String ENTIDADE = "category";
 
@@ -55,6 +56,11 @@ public final class CategoryService
     @Override
     public Optional<Category> find(UUID user, UUID id) {
         return categorias.find(user, id);
+    }
+
+    @Override
+    public Optional<Category> lock(UUID user, UUID id) {
+        return categorias.share(user, id);
     }
 
     @Override

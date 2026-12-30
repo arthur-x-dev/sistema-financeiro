@@ -34,6 +34,8 @@ class CategoryStoreJdbc implements CategoryStore {
     private static final String TRAVA_DO_SISTEMA = "select " + COLUNAS + " from categories "
             + "where id = ? and user_id is null and deleted_at is null for share";
 
+    private static final String PARTILHA = BUSCA + " for share";
+
     private static final String INSERE = "insert into categories (id, user_id, parent_id, name, kind, created_at, "
             + "updated_at, created_by, version) "
             + "select ?, ?, cast(? as uuid), ?, ?, cast(? as timestamptz), cast(? as timestamptz), ?, 0 "
@@ -79,6 +81,11 @@ class CategoryStoreJdbc implements CategoryStore {
     public Optional<Category> lock(UUID user, UUID id) {
         return jdbc.query(TRAVA_DA_PESSOA, CategoryStoreJdbc::categoria, id, user).stream().findFirst()
                 .or(() -> jdbc.query(TRAVA_DO_SISTEMA, CategoryStoreJdbc::categoria, id).stream().findFirst());
+    }
+
+    @Override
+    public Optional<Category> share(UUID user, UUID id) {
+        return jdbc.query(PARTILHA, CategoryStoreJdbc::categoria, id, user).stream().findFirst();
     }
 
     @Override
