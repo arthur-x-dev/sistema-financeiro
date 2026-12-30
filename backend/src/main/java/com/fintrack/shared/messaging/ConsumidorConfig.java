@@ -10,16 +10,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
+import org.springframework.amqp.ImmediateRequeueAmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.listener.ListenerExecutionFailedException;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.boot.rabbitmq.autoconfigure.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.retry.RetryException;
+import org.springframework.core.retry.RetryListener;
 import org.springframework.core.retry.RetryPolicy;
+import org.springframework.core.retry.Retryable;
 import org.springframework.util.ErrorHandler;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
@@ -46,12 +52,73 @@ class ConsumidorConfig {
         configurer.configure(fabrica, conexoes);
         fabrica.setDefaultRequeueRejected(false);
         fabrica.setErrorHandler(tratadorSemTexto());
-        // A ordem importa: a correlação envolve as tentativas e o recuperador.
-        fabrica.setAdviceChain(correlacao(), RetryInterceptorBuilder.stateless()
-                .retryPolicy(politica())
-                .recoverer(paraADlq())
-                .build());
+        // Por contêiner: a cadeia precisa saber se é o dela que está parando.
+        fabrica.setContainerCustomizer(container -> {
+            ThreadLocal<Boolean> interrompida = new ThreadLocal<>();
+            // A ordem importa: a correlação envolve as tentativas e o recuperador; a última envolve cada tentativa.
+            container.setAdviceChain(correlacao(), RetryInterceptorBuilder.stateless()
+                    .retryPolicy(politica())
+                    .retryListener(anotarInterrupcao(interrompida))
+                    .recoverer(recuperador(container, interrompida))
+                    .build(), semInterrupcaoDoConsumidor(container));
+        });
         return fabrica;
+    }
+
+    /**
+     * Só a parada do contêiner interrompe as tentativas. O {@code interrupt()} que o próprio consumidor deixa na
+     * thread é limpo: sem isso a espera seguinte lançaria, e a mensagem ficaria indo e voltando da fila sem fim.
+     */
+    private static MethodInterceptor semInterrupcaoDoConsumidor(SimpleMessageListenerContainer container) {
+        return chamada -> {
+            try {
+                return chamada.proceed();
+            } finally {
+                if (container.isActive()) {
+                    Thread.interrupted();
+                }
+            }
+        };
+    }
+
+    /** A espera entre tentativas interrompida chega ao recuperador como se as tentativas tivessem acabado. */
+    private static RetryListener anotarInterrupcao(ThreadLocal<Boolean> interrompida) {
+        return new RetryListener() {
+            @Override
+            public void onRetryPolicyInterruption(RetryPolicy policy, Retryable<?> retryable, RetryException falha) {
+                interrompida.set(true);
+            }
+        };
+    }
+
+    /**
+     * À DLQ vai só o que esgotou as tentativas ou é definitivo. O que a parada interrompeu volta à fila, também quando
+     * ela pegou a última tentativa no meio.
+     */
+    private static MessageRecoverer recuperador(SimpleMessageListenerContainer container,
+            ThreadLocal<Boolean> interrompida) {
+        MessageRecoverer paraADlq = paraADlq();
+        return (mensagem, falha) -> {
+            boolean naEspera = interrompida.get() != null;
+            interrompida.remove();
+            if (naEspera || !container.isActive() && temNaCadeia(falha, InterruptedException.class)) {
+                LOG.info("parada no meio das tentativas, mensagem devolvida a fila: id={} fila={}", idSeguro(mensagem),
+                        mensagem.getMessageProperties().getConsumerQueue());
+                // Dentro de uma ListenerExecutionFailedException, a única que o laço do consumidor trata sem avisar.
+                throw new ListenerExecutionFailedException("mensagem devolvida",
+                        new ImmediateRequeueAmqpException("parada no meio das tentativas"), mensagem);
+            }
+            paraADlq.recover(mensagem, falha);
+        };
+    }
+
+    private static boolean temNaCadeia(Throwable falha, Class<? extends Throwable> tipo) {
+        for (Throwable causa = falha; causa != null; causa = causa.getCause()) {
+            if (tipo.isInstance(causa)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static MethodInterceptor correlacao() {
@@ -78,12 +145,7 @@ class ConsumidorConfig {
         return new RetryPolicy() {
             @Override
             public boolean shouldRetry(Throwable falha) {
-                for (Throwable causa = falha; causa != null; causa = causa.getCause()) {
-                    if (causa instanceof PermanentMessageException) {
-                        return false;
-                    }
-                }
-                return true;
+                return !temNaCadeia(falha, PermanentMessageException.class);
             }
 
             @Override
@@ -125,8 +187,9 @@ class ConsumidorConfig {
 
     private static ErrorHandler tratadorSemTexto() {
         return falha -> {
-            // A recusa para a DLQ já foi registrada pelo recuperador.
-            if (!(falha instanceof AmqpRejectAndDontRequeueException)) {
+            // A recusa para a DLQ e a devolução à fila já foram registradas pelo recuperador.
+            if (!(falha instanceof AmqpRejectAndDontRequeueException)
+                    && !temNaCadeia(falha, ImmediateRequeueAmqpException.class)) {
                 LOG.warn("falha no consumidor ({})", falha.getClass().getName());
             }
         };

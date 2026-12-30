@@ -2,6 +2,8 @@ package com.fintrack.shared.outbox;
 
 import com.fintrack.shared.messaging.MessagingConfig;
 import com.fintrack.shared.web.CorrelationIdFilter;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -18,7 +20,6 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -71,8 +72,10 @@ class PublicadorAmqpConfig {
             try {
                 template.invoke(operacoes -> {
                     canalAberto.set(true);
+                    // Guardada antes do envio: um erro no item fecha o canal, e é pela conexão dele que se pergunta.
+                    Connection conexao = operacoes.execute(Channel::getConnection);
                     operacoes.send(exchange, message.eventType(), envelope, correlacao);
-                    confirmar(operacoes, correlacao);
+                    confirmar(conexao, correlacao);
                     return null;
                 });
             } catch (AmqpConnectException | AmqpIOException | AmqpTimeoutException
@@ -86,7 +89,7 @@ class PublicadorAmqpConfig {
             }
         }
 
-        private static void confirmar(RabbitOperations operacoes, CorrelationData correlacao) {
+        private static void confirmar(Connection conexao, CorrelationData correlacao) {
             CorrelationData.Confirm confirmacao;
             try {
                 confirmacao = correlacao.getFuture().get(PRAZO_DA_CONFIRMACAO_SEGUNDOS, TimeUnit.SECONDS);
@@ -99,22 +102,15 @@ class PublicadorAmqpConfig {
                 throw new IllegalStateException("falha na confirmacao", e);
             }
             if (!confirmacao.ack()) {
-                // Conexão que cai com confirmação pendente também chega como recusa.
-                if (!conectado(operacoes)) {
+                // Conexão que cai com confirmação pendente e canal fechado por causa do item também chegam como
+                // recusa: só a primeira é falta de broker.
+                if (!conexao.isOpen()) {
                     throw new BrokerUnavailableException(null);
                 }
                 throw new IllegalStateException("o broker recusou a mensagem");
             }
             if (correlacao.getReturned() != null) {
                 throw new IllegalStateException("mensagem sem fila de destino");
-            }
-        }
-
-        private static boolean conectado(RabbitOperations operacoes) {
-            try {
-                return Boolean.TRUE.equals(operacoes.execute(canal -> canal.getConnection().isOpen()));
-            } catch (RuntimeException e) {
-                return false;
             }
         }
 
