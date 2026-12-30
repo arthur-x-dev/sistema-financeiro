@@ -584,6 +584,30 @@ public abstract class BankConnectorContrato {
         assertThat(recebidos(pedidoDeToken())).hasSize(2);
     }
 
+    @Tag("lento")
+    @Test
+    void deve_nao_enfileirar_as_chamadas_atras_do_token_pendurado() throws Exception {
+        // prova: o confronto; a espera por outro pedido de token tem prazo: no pior caso, 10 s pela vez e 10 s da
+        // própria troca · mata: trava sem prazo, em que a enésima chamada espera n vezes o prazo
+        servidor.stubFor(pedidoDeToken().willReturn(okJson(corpoDoToken(token)).withFixedDelay(14_000)));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            List<Future<Duration>> feitas = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                feitas.add(pool.submit(() -> {
+                    long inicio = System.nanoTime();
+                    erro(ProviderUnavailableException.class, () -> conector.fetchAccounts(acesso));
+                    return Duration.ofNanos(System.nanoTime() - inicio);
+                }));
+            }
+            for (Future<Duration> feita : feitas) {
+                assertThat(feita.get(60, TimeUnit.SECONDS)).isLessThan(Duration.ofSeconds(25));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private void emParalelo(int threads) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {

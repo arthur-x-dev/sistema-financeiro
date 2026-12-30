@@ -123,3 +123,38 @@ Nenhuma mensagem, código de erro ou log existente muda.
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### Confronto, 2026-12-30 (`3c1483d`..`ad069e1`): **DIVERGE**, causa proposta `I`
+
+**O que diverge: a espera pelo token não tem prazo.** `SimuladoTokens` pede o `/token` segurando um `ReentrantLock` sem prazo.
+Com o `/token` pendurado, cada chamada espera a anterior e depois faz a própria tentativa: com três threads, a terceira levou
+**30,0 s** (10, 20, 30). Pela mesma conta, a enésima leva n × 10 s. O circuito não corta: quem entrou com ele fechado já tem a
+permissão e ainda vai ao `/token` depois de aberto. A seção 5 do contrato diz que a chamada sem vez em 10 s sai como
+`ProviderUnavailableException` sem ir ao provedor. Caso vermelho, na suíte de contrato:
+`deve_nao_enfileirar_as_chamadas_atras_do_token_pendurado` (teto de 25 s: 10 s pela vez e 10 s da troca). A expectativa só
+cobria a concorrência com `/token` que responde; a ficha apontava o risco e nenhum caso o media.
+
+**Conferido**
+- Diff dentro de `arquivos:`, sem teste alterado pela implementação; `application.yml` e `pom.xml` só com o que a ficha diz.
+- Com os casos deste confronto, contrato do simulado, `ConectorResilienciaIT` e `ArchitectureRulesTest`: 157 casos, só o do
+  token vermelho. Partida (unidade e IT), webhook, stubs e as duas guardas passaram na primeira rodada.
+- Segredo: nenhum log em TRACE, exceção ou `toString` com token, credencial, endereço ou corpo; as recusas de partida dizem só o
+  nome da variável e não têm causa. A suíte de contrato não cita o simulado.
+- Mutantes, um por vez: morreram sem a trava do token, recusa local contada no circuito, circuito sem o `Clock`, sem o prazo do
+  total, página 200 recusada, cabeçalho repetido aceito, corpo lido antes da assinatura, adaptador usando classe de fora (R14
+  agora morde em produção), 404 sem `code` como revogação e qualquer texto como permissão em `prod`.
+- **Um sobreviveu:** concatenar a referência sem conferir. O 404 do caminho desviado também vira payload inválido; o caso agora
+  exige que nenhum pedido saia, e o mutante morre.
+- Caso novo em `ConectorResilienciaIT`: a troca abandonada no prazo fecha a conexão, e o contexto fechado não deixa thread do
+  cliente HTTP. Morde sem o `shutdownNow`.
+
+**Lacunas, sem defeito contra o que está escrito**
+- Os demais `mata:` declarados não foram aplicados.
+- Não há prazo por operação: são até quatro pedidos, cada um com até 10 s de vez e 10 s de troca (cerca de 80 s).
+- Thread interrompida durante a troca vira `ProviderUnavailableException` e conta no circuito; visto só na leitura do código.
+- Meia-abertura fica no padrão do Resilience4j (10 chamadas de prova antes de reabrir), não medido; o ADR não fixa o número.
+- 429 ou 401 sem o `code` (um intermediário, por exemplo) vira payload inválido: é o que a tabela diz; se não for a intenção, é
+  do `tech-lead`.
+- Descrição, nome e estabelecimento aceitam caractere de controle, inclusive `\u0000`, que o Postgres recusa: levar ao gate da
+  M-0066 (ou ao contrato) antes de gravar.
+- Página com mais de 100 transações é aceita; o contrato dá o número e não diz que é inválida.

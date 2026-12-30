@@ -24,12 +24,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -44,6 +48,9 @@ class ConectorResilienciaIT {
 
     private final AtomicInteger chamadas = new AtomicInteger();
     private final AtomicInteger paginas = new AtomicInteger();
+    private final CountDownLatch desligou = new CountDownLatch(1);
+    private final CountDownLatch ritmo = new CountDownLatch(1);
+    private final Set<Thread> doCliente = new HashSet<>();
     private final ExecutorService atendentes = Executors.newCachedThreadPool();
     private HttpServer servidor;
     private AnnotationConfigApplicationContext contexto;
@@ -56,8 +63,11 @@ class ConectorResilienciaIT {
         servidor.setExecutor(atendentes);
         servidor.createContext("/", this::atender);
         servidor.start();
+        Set<Thread> antes = seletores();
         contexto = AgregadorDeTeste.abrir(AgregadorDeTeste.variaveis("simulado",
                 "http://localhost:" + servidor.getAddress().getPort()), new TestClock());
+        doCliente.addAll(seletores());
+        doCliente.removeAll(antes);
         conector = contexto.getBean(BankConnector.class);
         acesso = new ConnectionAccess("test-conexao-1", new ConnectionCredential(AgregadorDeTeste.segredo()));
     }
@@ -78,6 +88,20 @@ class ConectorResilienciaIT {
             responder(troca, "{\"accessToken\":\"exemplo-token\",\"tokenType\":\"Bearer\",\"expiresIn\":3600}");
         } else if (caminho.endsWith("/transactions")) {
             responder(troca, "{\"items\":[],\"nextCursor\":\"test-c" + paginas.incrementAndGet() + "\"}");
+        } else if (caminho.contains("calada")) {
+            troca.sendResponseHeaders(200, 0);
+            try (OutputStream corpo = troca.getResponseBody()) {
+                while (!Thread.currentThread().isInterrupted()) {
+                    corpo.write(' ');
+                    corpo.flush();
+                    // o ritmo do gotejo; ninguém solta esta trava
+                    ritmo.await(100, TimeUnit.MILLISECONDS);
+                }
+            } catch (IOException e) {
+                desligou.countDown();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         } else if (caminho.contains("sem-fim")) {
             troca.sendResponseHeaders(200, 0);
             byte[] bloco = new byte[64 * 1024];
@@ -110,6 +134,28 @@ class ConectorResilienciaIT {
                 .isInstanceOf(InvalidPayloadException.class).hasNoCause();
 
         assertThat(Duration.ofNanos(System.nanoTime() - inicio)).isLessThan(Duration.ofSeconds(8));
+    }
+
+    private static Set<Thread> seletores() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().startsWith("HttpClient-") && t.getName().endsWith("-SelectorManager"))
+                .collect(Collectors.toSet());
+    }
+
+    @Test
+    void deve_fechar_a_conexao_abandonada_no_prazo_e_nao_deixar_thread_ao_fechar() throws Exception {
+        // prova: o confronto; a troca abandonada é cancelada e o cliente sai com o contexto · mata: prazo que desiste
+        // de esperar e deixa a troca no ar; `close` sem encerrar o cliente
+        ConnectionAccess calada = new ConnectionAccess("calada", acesso.credential());
+
+        assertThat(catchThrowable(() -> conector.fetchAccounts(calada)))
+                .isInstanceOf(ProviderUnavailableException.class).hasNoCause();
+
+        assertThat(desligou.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(doCliente).isNotEmpty();
+        contexto.close();
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(doCliente).noneMatch(Thread::isAlive));
     }
 
     @Test

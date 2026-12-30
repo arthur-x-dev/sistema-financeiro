@@ -452,6 +452,7 @@ class SimuladoConnectorContratoTest extends BankConnectorContrato {
         ConnectionAccess torta = new ConnectionAccess("../token", credencial);
 
         erro(InvalidPayloadException.class, () -> conector.fetchAccounts(torta));
-        assertThat(recebidos(pedidoDeContas())).isEmpty();
+        // nada sai, nem o pedido do token: o 404 de um caminho desviado também viraria payload inválido
+        assertThat(servidor.getAllServeEvents()).isEmpty();
     }
 }
