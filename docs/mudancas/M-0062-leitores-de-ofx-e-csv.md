@@ -5,7 +5,7 @@ origem: docs/fases/fase-3.md, seção «M-0062», com a D7 e a seção 5.2; ADR-
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8ea5996
-ultimo_commit: 9c54e7c
+ultimo_commit: ee3a610
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/domain/statement/**
   - backend/src/main/java/com/fintrack/integrations/infrastructure/statement/**
