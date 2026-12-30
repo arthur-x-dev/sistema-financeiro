@@ -84,7 +84,7 @@ alvos no `README.md`. «PR» = estágio do CI da seção 9; «check» = `task ch
 | B15 | Observabilidade | `X-Correlation-Id` atravessa HTTP → MDC → `ProblemDetail` → header AMQP → log do worker → `audit_log`; mascaramento de e-mail, CPF, conta/cartão, tokens, `Authorization`, inclusive em mensagem de exceção; actuator só na porta de gestão; métricas de negócio presentes | `OutputCaptureExtension` + log JSON parseado; Actuator | `*IT` + `@Tag("observabilidade")` | PR | `task test:it` | Valor sensível nunca aparece na saída capturada | 0 (correlation-id, mascaramento, actuator), 5 (métricas) |
 | B16 | LGPD | Exportação contém **toda** tabela com coluna `user_id` (enumerada de `information_schema`); exclusão, após a carência no `TestClock`, deixa 0 linhas do usuário nessas tabelas, apaga anexos do storage e chaves do Redis, preserva `audit_log` sem dado pessoal; consentimento `BANK_SHARING` revogado para o polling | Testcontainers | `com/fintrack/users/**/Lgpd*IT` + `@Tag("lgpd")` | PR | `task test:it` | Tabela nova com `user_id` sem tratamento = falha | 1 |
 | B17 | Mutação | Provar que os testes dos módulos críticos mordem | PIT + `pitest-junit5-plugin` | config no `pom.xml` | PR: só classes alteradas; noturno: completo | `task mutation:diff`; `task mutation` | ≥ 70% nos pacotes da seção 5 | 1 |
-| B18 | Desempenho de consulta | Sem N+1 nas listagens: página de 50 transações com categoria e tags | Hibernate `Statistics` (trocado: ver nota de 2026-12-29, D3 da Fase 2, na seção 5) | `*IT` + `@Tag("desempenho")` | PR | `task test:it` | ≤ 3 comandos SQL por requisição de listagem | 2 |
+| B18 | Desempenho de consulta | Sem N+1 nas listagens: página de 50 transações com categoria e tags | Hibernate `Statistics` (trocado: ver nota de 2026-12-29, D3 da Fase 2, na seção 5) | `*IT` + `@Tag("desempenho")` | PR | `task test:it` | ≤ 3 comandos SQL por requisição de listagem (só os da listagem, sem os da autenticação: ver nota de 2026-12-29, teto do B18, na seção 5) | 2 |
 | B19 | Relatórios e exportação | Valores do dashboard e relatórios contra dados semeados; CSV com separador, escape, UTF-8 e injeção de fórmula neutralizada; PDF com texto extraído conferido | Testcontainers; leitor de texto do OpenPDF | `reports/**/*IT` | PR | `task test:it` | 100% verde | 4 |
 | B20 | i18n do backend | Toda chave de `messages.properties` existe em `messages_pt_BR` (e em `messages_en`, se houver) e vice-versa; nenhuma mensagem ao usuário sem chave | JUnit | `com/fintrack/shared/I18nCompletudeTest` | PR | `task test` | Chave órfã = falha | 1 |
 
@@ -241,6 +241,23 @@ não mudam.
   não vê esses comandos: contaria zero, e o teste passaria sempre. O contador existe só em `src/test`. O teto segue em 3.
 - **Alternativas recusadas:** PIT só em `transactions.domain`, que deixaria sem mutação os casos de uso que mexem no saldo; manter
   o `Statistics`, que só mediria algo com JPA.
+
+**Nota de 2026-12-29 (Arthur; origem: [Fase 2](../fases/fase-2.md), M-0050): teto do B18.** O teto de 3 comandos SQL conta só os
+da listagem, sem os da autenticação.
+
+- **Conta:** a página, a contagem do total e tudo o mais que a listagem consultar, inclusive o fuso do usuário e as tags, em
+  qualquer camada, do controller ao adaptador.
+- **Não conta:** as duas consultas da autenticação, que são a revogação do token (`revoked_access_tokens`) e a carga do usuário ativo.
+- **Por quê:** a autenticação faz essas consultas em todo pedido autenticado, com 1 ou com 50 itens na página. Contadas, elas mais a
+  página e a contagem já dariam 4, sem N+1 nenhum.
+- **Como o teste separa:** pelo momento, e não pelo texto do SQL. A autenticação consulta o banco no `FiltroDoBearer`, na cadeia de
+  segurança, antes do `DispatcherServlet`. O teste faz o pedido por HTTP, e um `HandlerInterceptor` de `src/test` liga a contagem no
+  `preHandle`, só na thread do pedido, e a desliga no `afterCompletion`. O que o controller e a listagem consultarem entra na conta.
+- **Como o N+1 não escapa:** o teste pede 1 e depois 50 itens dos mesmos dados: mais de 50 transações, cada uma com categoria e tags
+  próprias (tags, a partir da M-0053). O número de comandos tem de ser igual nos dois pedidos, no máximo
+  3 e no mínimo 1: zero quer dizer contador desligado.
+- **Alternativa recusada:** contar o pedido inteiro, com teto maior. O número passaria a depender da autenticação, e uma mudança nela
+  esconderia uma consulta a mais na listagem ou reprovaria uma listagem que não mudou.
 
 ### 6. Pirâmide
 
