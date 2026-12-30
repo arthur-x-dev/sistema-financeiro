@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0056», com as seções 1, 4.2 e 4.5 e
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c255eb8
-ultimo_commit:
+ultimo_commit: 9b6472e
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/resources/db/migration/V16__*.sql
@@ -45,6 +45,10 @@ testes:
   - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacao.java
   - backend/src/test/java/com/fintrack/security/PreparosDaMatriz.java
   - backend/src/test/java/com/fintrack/shared/web/AcceptNaoAtendidoWebTest.java
+  # ampliado na execução: a lista fechada de colunas de `transactions` e os dois leitores que tomam o dia do `api.yml` por instante
+  - backend/src/test/java/com/fintrack/build/EsquemaDocumentadoTest.java
+  - backend/src/test/java/com/fintrack/contract/OpenApiSnapshotIT.java
+  - backend/src/test/java/com/fintrack/contract/ExemplosDeErroReaisE2E.java
   # só o `null` da ocorrência nos construtores de `Transaction` e de `CreateTransaction.Command`
   - backend/src/test/java/com/fintrack/transactions/api/BuscaDeTransacoesWebTest.java
   - backend/src/test/java/com/fintrack/transactions/api/CategoriaDaTransacaoWebTest.java
