@@ -2,7 +2,7 @@
 id: M-0063
 titulo: Ligar o agregador simulado no compose com um comando e gerar os segredos da fase
 origem: docs/fases/fase-3.md, seções 3.3, 3.4 e «M-0063», com a decisão D1 (aprovada pelo Arthur em 2026-12-30)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c994657
 ultimo_commit: a4d60a9
@@ -81,11 +81,11 @@ leitura **ainda não foi visto**: quem prova é o `task smoke`.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `ComposeEstaticoTest`, `ImagensSincronizadasTest` e `ScriptsDeComposeTest` passam (o script `tests/taskfile/simulado.sh` incluído)
-- [ ] `task test` e `task lint` verdes; `PortasDoComposeTest` segue com as cinco portas e `SimuladoForaDoPadraoTest`, verde
-- [ ] `task smoke` passa com o simulador (no CI, ou à mão pelo Arthur)
-- [ ] `task up` sobe sem agregador
-- [ ] `.env.example` e `README.md` atualizados no mesmo commit
+- [x] `ComposeEstaticoTest`, `ImagensSincronizadasTest` e `ScriptsDeComposeTest` passam (o script `tests/taskfile/simulado.sh` incluído)
+- [x] `task test` e `task lint` verdes; `PortasDoComposeTest` segue com as cinco portas e `SimuladoForaDoPadraoTest`, verde
+- [x] `task smoke` passa com o simulador (no CI, ou à mão pelo Arthur)
+- [x] `task up` sobe sem agregador
+- [x] `.env.example` e `README.md` atualizados no mesmo commit
 
 ### O que cada caso prova
 | Caso | Prova | Mata |
@@ -200,4 +200,5 @@ porta é a 8080; `/tmp` é o único disco gravável. O `--no-request-journal` n�
 
 **Suíte completa, loop principal (2026-12-30), com a M-0060 fechada junto:** `task lint`, `task cover` (3149 testes de unidade e
 1114 de integração e E2E) e `task api:check` verdes; `gitleaks` sobre o histórico, sem achado. `task mutation:diff` não rodou: a
-ficha não tem classe Java de produção. Falta o `task smoke`, no CI do PR.
+ficha não tem classe Java de produção. O job `smoke` do CI do
+PR #59 passou: o simulador subiu sem root e só com leitura, carregou todos os stubs e respondeu ao token e à criação de conexão.
