@@ -175,7 +175,7 @@ tasks:
 
   # --- infraestrutura local, imagem e segurança (M-0002) ---------------------------------
   up:
-    desc: Sobe o compose inteiro e espera ficar saudável; gera/completa o .env com valores aleatórios (sem imprimir) e cria o papel da aplicação em volume antigo
+    desc: Sobe o compose inteiro e espera ficar saudável; gera/completa o .env com valores aleatórios (sem imprimir) e cria o papel da aplicação em volume antigo; não liga o agregador
     cmds:
       - |
         sorteio() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 32; }
@@ -193,13 +193,35 @@ tasks:
           chmod 600 .env
           echo ".env gerado com valores aleatórios (não versionado)"
         fi
-        # acrescenta só o que falta (um .env antigo não tem as variáveis da M-0005); nunca regrava o que já existe
-        for nome in POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY FINTRACK_JWT_PRIVATE_KEY FINTRACK_JWT_KEY_ID; do
+        # o último valor da linha, como o compose lê; só para as variáveis do cofre
+        le() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | tr -d "\"' \r"; }
+        # acrescenta só o que falta ou está vazio (um .env antigo não tem as variáveis novas); nunca regrava o que já existe
+        for nome in POSTGRES_APP_PASSWORD FINTRACK_AUDIT_IP_HMAC_KEY FINTRACK_JWT_PRIVATE_KEY FINTRACK_JWT_KEY_ID \
+          FINTRACK_CRYPTO_KEYS FINTRACK_CRYPTO_ACTIVE_KEY_ID FINTRACK_AGGREGATOR_CLIENT_ID \
+          FINTRACK_AGGREGATOR_CLIENT_SECRET FINTRACK_WEBHOOK_SECRET_SIMULADO; do
           if ! grep -Eq "^${nome}=.+" .env; then
             if [ "$nome" = "FINTRACK_JWT_PRIVATE_KEY" ]; then
               # chave ES256 (M-0007): o PEM PKCS#8 inteiro em base64, numa linha
               pem="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)" || exit 1
               valor="$(printf '%s\n' "$pem" | base64 | tr -d '\n')"
+            elif [ "$nome" = "FINTRACK_CRYPTO_KEYS" ]; then
+              # chave AES-256 do cofre (M-0063), como kid:base64; usa o kid ativo que já houver
+              kid="$(le FINTRACK_CRYPTO_ACTIVE_KEY_ID)"
+              chave="$(openssl rand -base64 32)" || exit 1
+              valor="${kid:-k1}:${chave}"
+            elif [ "$nome" = "FINTRACK_CRYPTO_ACTIVE_KEY_ID" ]; then
+              # só se tira o kid de uma chave única: entre duas, ou sem o formato kid:base64, não se adivinha
+              chaves="$(le FINTRACK_CRYPTO_KEYS)"
+              case "$chaves" in
+                *,* | *:*:*) unica="" ;;
+                ?*:?*) unica="sim" ;;
+                *) unica="" ;;
+              esac
+              if [ -z "$unica" ]; then
+                echo "ERRO: escreva no .env, em FINTRACK_CRYPTO_ACTIVE_KEY_ID, o kid da chave que grava (FINTRACK_CRYPTO_KEYS não é uma única kid:base64)"
+                exit 1
+              fi
+              valor="${chaves%%:*}"
             else
               valor="$(sorteio)"
             fi
@@ -219,12 +241,26 @@ tasks:
           echo "papel fintrack_app ausente (volume antigo): aplicando docker/postgres"
           docker compose exec -T postgres sh -c 'for f in /docker-entrypoint-initdb.d/*.sh; do sh "$f" || exit 1; done'
         fi
-      - docker compose up -d --wait --build
+      # COM_SIMULADOR vem do up:simulado: provedor, permissão e endereço valem só nesta chamada, nunca no .env
+      - >-
+        {{if .COM_SIMULADOR}}FINTRACK_AGGREGATOR_PROVIDER=simulado FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true
+        FINTRACK_AGGREGATOR_BASE_URL=http://simulador:8080 {{end}}docker compose
+        {{if .COM_SIMULADOR}}--profile simulado {{end}}up -d --wait --build
+
+  up:simulado:
+    desc: Como o task up, mais o agregador simulado (contêiner WireMock com dados fictícios) ligado no app
+    cmds:
+      # o contêiner do simulador não é root nem dono dos arquivos: um checkout com umask restrito o deixaria sem os stubs
+      - chmod -R a+rX backend/src/test/resources/wiremock/aggregator
+      - task: up
+        vars:
+          COM_SIMULADOR: 'sim'
 
   down:
     desc: Derruba o compose preservando os volumes (o dado do Postgres fica)
     cmds:
-      - docker compose down
+      # com o profile: sem ele o contêiner do simulador fica de pé e prende a rede
+      - docker compose --profile simulado down
 
   image:
     desc: Constrói a imagem fintrack-backend:local (multi-stage, distroless, não-root)
@@ -237,9 +273,9 @@ tasks:
       - bash tests/smoke/imagem.sh
 
   smoke:
-    desc: Sobe o compose, espera ficar saudável e confere que tudo responde (S1 do ADR-0002)
+    desc: Sobe o compose com o simulador, espera ficar saudável e confere que tudo responde (S1 do ADR-0002)
     cmds:
-      - task: up
+      - task: up:simulado
       - bash tests/smoke/smoke.sh
 
   secrets:

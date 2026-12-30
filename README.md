@@ -12,7 +12,7 @@ Como o backend cuida de senhas, sessões, limites e dados pessoais está em [doc
 - [Task](https://taskfile.dev) 3.x: o `Taskfile.yml` é a única porta de comando.
 - Docker com o plugin Compose, para o `task up`, para os testes de integração e E2E (Testcontainers), para um teste do `task test` que lê o
   `docker compose config` (só a CLI, sem contêiner), para o `oasdiff` do `task api:check` e para o gitleaks do `task secrets` (que o `task check` roda).
-- `openssl`, para o `task up` gerar a chave do JWT.
+- `openssl`, para o `task up` gerar a chave do JWT e a do cofre das credenciais.
 - `curl` para o roteiro abaixo, e `python3` para o `task hooks:test`, o `task confrontar` e o `task smoke`.
 - O Maven vem do wrapper na raiz (`./mvnw`); não precisa instalar.
 
@@ -139,10 +139,11 @@ pessoa pede de novo. No compose, o e-mail aparece no Mailpit.
 | Comando | O que faz |
 |---|---|
 | `task up` | Sobe o compose (app, Postgres, Redis, RabbitMQ, Prometheus, Grafana, Mailpit) e espera ficar saudável. Gera o `.env` com valores aleatórios, sem imprimir, se ele não existir; o `.env` não é versionado (`.env.example` lista só os nomes). |
-| `task down` | Derruba o compose preservando os volumes: o dado do Postgres fica. |
+| `task up:simulado` | O mesmo que o `task up`, com o agregador bancário simulado ligado. |
+| `task down` | Derruba o compose, o simulador incluído, preservando os volumes: o dado do Postgres fica. |
 | `task image` | Constrói `fintrack-backend:local` (multi-stage, runtime distroless, usuário não-root, HEALTHCHECK em forma exec). |
 | `task image:test` | Confere a imagem: não-root, HEALTHCHECK exec, sem `.env` nem classes de teste. |
-| `task smoke` | Sobe o compose e confere que tudo responde. |
+| `task smoke` | Sobe o compose com o simulador e confere que tudo responde. |
 | `task secrets` | gitleaks na história do repositório, com a `.gitleaks.toml`. |
 | `task secrets:test` | Prova que o `task secrets` e a `.gitleaks.toml` acusam credencial e liberam os prefixos de exemplo (repositório descartável; roda no job `secrets` da CI). |
 | `task scan` | Trivy na imagem; HIGH e CRITICAL corrigíveis quebram. Exceções só no `.trivyignore`, com justificativa e validade. |
@@ -150,6 +151,13 @@ pessoa pede de novo. No compose, o e-mail aparece no Mailpit.
 Portas no host (sobrescrevíveis por variável): app 8080, gestão 8081 (`/actuator/health`), Prometheus 9090,
 Grafana 3000, Mailpit 8025. Todas são publicadas só em `127.0.0.1`: outra máquina da rede não as alcança (com Docker
 Engine 28.0 ou mais novo; os anteriores deixam uma brecha para o mesmo segmento de rede). O app sobe com o perfil `prod`.
+
+Para ligar o agregador simulado, rode `task up:simulado`. Ele sobe um contêiner WireMock, sem porta no host. Os dados que
+ele devolve são fictícios. Para voltar, rode `task up`: o app sobe sem agregador. O contêiner do simulador fica de pé, sem
+uso, até o `task down`. As rotas para conectar uma conta ainda não existem.
+
+O `task up` gera no `.env` a chave do cofre (`FINTRACK_CRYPTO_KEYS`), que cifra as credenciais de conexão. **Não apague nem
+troque essa chave**: o que foi gravado com ela deixa de abrir.
 
 Para abrir uma porta na sua máquina, crie um `docker-compose.override.yml` na raiz: o git o ignora e o compose o lê
 sozinho. O `!override` pede Docker Compose 2.24.4 ou mais novo; sem ele, as listas de portas se somam e a mesma porta é
