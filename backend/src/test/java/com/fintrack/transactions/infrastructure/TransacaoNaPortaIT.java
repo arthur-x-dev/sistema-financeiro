@@ -58,7 +58,7 @@ class TransacaoNaPortaIT {
         return new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, CRIADA, "Teste", "Teste Loja", categoria,
                 categoria == null ? Transaction.CategorySource.NONE : Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of());
+                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null);
     }
 
     private Transaction gravada(Dono dono, UUID categoria) {
@@ -92,7 +92,7 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, null);
         Transaction mudada = new Transaction(t.id(), t.accountId(), Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), t.bookedAt(), "Teste Nova", null, null, t.categorySource(), t.origin(), null, false,
-                t.createdAt(), 0, List.of());
+                t.createdAt(), 0, List.of(), null);
 
         assertThat(transacoes.update(b.usuario(), mudada, 0, DEPOIS)).isEmpty();
         assertThat(transacoes.update(a.usuario(), mudada, 1, DEPOIS)).isEmpty();
@@ -118,10 +118,10 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, ALIMENTACAO);
         Transaction trocada = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", "Teste Outra", MERCADO, Transaction.CategorySource.USER, t.origin(),
-                "test-outra-nota", false, t.createdAt(), 1, List.of());
+                "test-outra-nota", false, t.createdAt(), 1, List.of(), null);
         Transaction limpa = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", null, null, Transaction.CategorySource.NONE, t.origin(), null, true,
-                t.createdAt(), 2, List.of());
+                t.createdAt(), 2, List.of(), null);
 
         assertThat(transacoes.update(a.usuario(), trocada, 0, DEPOIS)).contains(trocada);
         assertThat(transacoes.update(a.usuario(), limpa, 1, DEPOIS)).contains(limpa);

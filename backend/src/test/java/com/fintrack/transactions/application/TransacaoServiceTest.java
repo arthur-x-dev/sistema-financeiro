@@ -85,7 +85,7 @@ class TransacaoServiceTest {
 
         assertThat(criada).isEqualTo(new Transaction(criada.id(), MENOR, brl("30.00"), direcao,
                 Transaction.Status.POSTED, ONTEM, "Teste Compra", "Teste Loja", null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of()));
+                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of(), null));
         assertThat(livro.linhas).containsOnly(java.util.Map.entry(criada.id(), criada));
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo(saldo);
         assertThat(livro.passos).containsSubsequence("linha", "saldo:" + MENOR)

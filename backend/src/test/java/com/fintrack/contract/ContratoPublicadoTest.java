@@ -41,6 +41,8 @@ class ContratoPublicadoTest {
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
             "CategoryResponse.parentId",
             "Problema.errors",
+            // M-0054: só a perna de uma transferência o traz
+            "TransactionResponse.transferGroupId",
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
@@ -190,7 +192,7 @@ class ContratoPublicadoTest {
         Set<String> omitiveisVistos = new HashSet<>();
         Set<String> esquemas = esquemasDeResposta();
         assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse",
-                "PaginaTransactionResponse", "PaginaTagResponse", "TagResponse");
+                "PaginaTransactionResponse", "PaginaTagResponse", "TagResponse", "TransferResponse");
         for (String nome : esquemas) {
             Map<String, Object> esquema = esquema(nome);
             List<?> required = (List<?>) esquema.getOrDefault("required", List.of());
@@ -263,6 +265,33 @@ class ContratoPublicadoTest {
         assertThat((List<?>) lista.get("parameters")).map(p -> String.valueOf(mapa(p).get("name")))
                 .containsExactlyInAnyOrder("page", "size", "sort");
         assertThat(mapa(lista.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401");
+    }
+
+    @Test
+    void deve_publicar_a_transferencia_e_o_que_muda_para_a_perna_dela() {
+        // prova (M-0054): o cliente gerado sabe o que mandar, o que vem e o que a perna recusa · mata: operationId
+        // trocado; campo opcional ou a mais no pedido; perna opcional na resposta; 409 sem documentar; a descrição da
+        // edição, da correção e da exclusão calada sobre a transferência
+        Map<String, Object> operacao = operacoes().get("POST /api/v1/transfers");
+        assertThat(operacao).as("POST /api/v1/transfers no contrato").isNotNull()
+                .containsEntry("operationId", "criarTransferencia");
+        assertThat(mapa(operacao.get("responses")).keySet()).containsExactlyInAnyOrder("201", "400", "401", "409");
+        List<String> campos = List.of("fromAccountId", "toAccountId", "amount", "bookedAt", "description");
+        Map<String, Object> pedido = esquema("CreateTransferRequest");
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactlyInAnyOrderElementsOf(campos);
+        assertThat(mapa(pedido.get("properties")).keySet()).containsExactlyInAnyOrderElementsOf(campos);
+        assertThat(mapa(mapa(pedido.get("properties")).get("description"))).containsEntry("minLength", 1)
+                .containsEntry("maxLength", 100);
+        assertThat((List<?>) esquema("TransferResponse").get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("transferGroupId", "debit", "credit");
+        assertThat(mapa(mapa(esquema("TransactionResponse").get("properties")).get("transferGroupId")))
+                .containsEntry("format", "uuid");
+        for (List<String> onde : List.of(List.of("PATCH /api/v1/transactions/{id}", "409"),
+                List.of("PUT /api/v1/transactions/{id}/category", "409"),
+                List.of("DELETE /api/v1/transactions/{id}", "204"))) {
+            assertThat(String.valueOf(mapa(mapa(operacoes().get(onde.get(0)).get("responses")).get(onde.get(1)))
+                    .get("description"))).as(onde.toString()).containsIgnoringCase("transferência");
+        }
     }
 
     @Test

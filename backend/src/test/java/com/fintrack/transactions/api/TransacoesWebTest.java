@@ -87,7 +87,7 @@ class TransacoesWebTest {
     private static Transaction transacao() {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED, QUANDO,
                 "Teste Compra", null, null, Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of());
+                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of(), null);
     }
 
     @BeforeEach
