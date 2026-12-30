@@ -5,6 +5,8 @@ import static com.fintrack.integrations.infrastructure.statement.Extratos.SGML;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.conta;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.contexto;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.csv;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.envelope;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.extrato;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.ofx;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.trn;
 import static com.fintrack.integrations.infrastructure.statement.Extratos.utf8;
@@ -138,6 +140,19 @@ class ParsersPropriedadeTest {
             byte[] arquivo = utf8("Data;Valor;Descrição\n01/12/2026;" + unidade.repeat(quase / unidade.length()));
             assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new CsvParser(), arquivo), unidade);
         }
+    }
+
+    @Test
+    void deve_terminar_logo_com_conta_enorme_e_muitas_transacoes() {
+        // prova: o tempo não cresce com o produto da conta pelo número de transações · mata: a conta inteira relida no
+        // id de cada transação, sem teto
+        StringBuilder muitas = new StringBuilder();
+        for (int i = 0; i < 10_000; i++) {
+            muitas.append("<STMTTRN><DTPOSTED>20261201<TRNAMT>-1<FITID>").append(i).append("<MEMO>x</STMTTRN>\n");
+        }
+        byte[] arquivo = utf8(SGML + envelope(extrato("0000", "1".repeat(1_000_000), "BRL", muitas.toString())));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), arquivo));
     }
 
     private static void catchInvalido(StatementParser leitor, byte[] arquivo) {

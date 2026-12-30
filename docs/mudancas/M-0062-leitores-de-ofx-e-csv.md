@@ -124,6 +124,11 @@ não mostra.
 **Gate de 2026-12-30:** a decisão 6 foi aprovada pelo Arthur, com nota no ADR-0001. As demais seguiram as recomendadas, sob a
 autorização geral dele.
 
+**Decisão 16, de 2026-12-30 (do 1º confronto, sob a autorização geral do Arthur): campos que formam o id.** `BANKID`, `ACCTID` e `FITID`
+têm no máximo 255 caracteres, o teto do OFX para o maior deles, e não levam caractere de controle nem surrogate solto, conferidos depois
+das entidades. `FITID` fora disso é `MISSING_ID`, erro da linha. `BANKID` ou `ACCTID` fora disso é `MISSING_ACCOUNT`, e o arquivo é
+recusado. `BANKID` ausente continua valendo. Sem motivo novo: o campo que não serve conta como ausente.
+
 ## Pronto quando
 - [ ] os testes de `testes:` passam (vermelhos em `expectativa_commit`)
 - [ ] o mesmo arquivo lido duas vezes dá os mesmos ids, e nenhuma entrada gerada escapa dos dois desfechos, em menos de 1 s
@@ -144,11 +149,51 @@ autorização geral dele.
 Nenhum comportamento antigo muda.
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+Confronto de 2026-12-30 sobre `8ea5996..9c54e7c`, por quem não escreveu a expectativa nem o código.
 
-- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
-- Suíte: `<comando>` → verde? o que ficou vermelho?
-- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
-- **Veredito: CONFORME | DIVERGE**
-- **Causa** (uma por item, com a evidência)
-- Commits: `<hash>` …
+- `task confrontar -- M-0062`: CONFORME na parte mecânica (10 arquivos dentro do escopo).
+- Suíte: `task test:filtro -- OfxParserTest,CsvParserTest,ParsersPropriedadeTest`, com os casos acrescentados aqui: **2 vermelhos**,
+  os dois defeitos abaixo. `cover`, `mutation:diff`, `lint` e `api:check` ficam com quem chamou.
+- O diff faz o **O quê**, e só isso: tipos, os dois leitores e o motivo na `InvalidPayloadException`. Sem rota, banco, log ou
+  dependência.
+- **Veredito: DIVERGE**
+
+**Divergências** (causa proposta; a confirmação é do Arthur)
+
+1. **Conta grande torna o tempo quadrático.** Os tetos de linha não alcançam `ACCTID` nem `BANKID`, e a conta inteira entra no hash
+   de cada transação. Com 2 000 transações e `ACCTID` de 200 mil caracteres (0,3 MB de arquivo), 531 ms; com 10 000 e 1 milhão,
+   passa de 2 s. Extrapolando, um arquivo dentro de 5 MiB ocupa uma thread por cerca de um minuto. Contraria o «Pronto quando» (menos
+   de 1 s). Caso: `ParsersPropriedadeTest.deve_terminar_logo_com_conta_enorme_e_muitas_transacoes`. Causa: **I** (o prazo estava na
+   ficha; os casos adversários da expectativa não cobriam a conta).
+2. **Duas transações do mesmo extrato com o mesmo id.** `FITID` com U+0000 (`&#0;`) imita o número de ordem da repetição, e um
+   surrogate solto (`&#xD800;`) vira «?» no hash. O mesmo vale para o U+0000 em `BANKID`/`ACCTID`. Só em arquivo hostil ou
+   corrompido; na M-0066, uma das duas sumiria. Caso: `OfxParserTest.nao_deve_repetir_id_no_mesmo_extrato`. Causa: **E** (a ficha
+   fixa o separador e não diz o que fazer com ele dentro do campo).
+
+**Mutantes** (aplicados num clone, um por vez, com o `sha256sum` conferido depois)
+
+| Mutante | Antes dos casos novos | Quem mata |
+|---|---|---|
+| duas casas fixas no valor | vivo | `deve_ler_o_valor_nas_casas_da_moeda` |
+| repetição sem comparar o `NAME` | vivo | `deve_dar_outro_id_quando_a_repeticao_muda_so_a_data_ou_so_o_estabelecimento` |
+| repetição sem comparar a data | vivo | o mesmo |
+| `recognizes` sem pular comentário | vivo | `deve_reconhecer_ofx_depois_de_comentario` |
+| fuso sem conferir o número (`NumberFormatException` escapa) | vivo | `nao_deve_aceitar_data_impossivel`, casos novos |
+| `<?` sem fim, a leitura segue | vivo (o de `<!--` já caía) | `deve_tomar_por_cortado_o_arquivo_com_trecho_sem_fim` |
+| `toLowerCase()` sem `Locale.ROOT` | morto | `deve_ignorar_caixa_acento_e_espacos_no_id_e_contar_cada_parte_da_chave` |
+
+**Conferido por sonda, sem defeito:** entidade zero, de surrogate ou fora do Unicode no texto; CDATA, comentário e `<?` sem fim
+(`TRUNCATED`); `STMTTRN` dentro de outro e conta depois das transações; arquivo vazio, só BOM e UTF-16 (recusa ou erro de linha);
+5 MiB de `<STMTRS>`, `<STMTTRN>`, `&amp;`, `<a<`, aspas, linhas curtas ou vazias, cada um abaixo de 0,4 s; `−1,00`, `(1,00)`,
+`1,00-` e `US$` são `INVALID_AMOUNT`, sem trocar o sinal; nada de dado do extrato em exceção ou `toString()`.
+
+**Lacunas** (não reprovam; o que pede decisão é do Arthur)
+
+- **`<!DOCTYPE` antes de `<OFX>`:** `recognizes` responde que não é OFX. A M-0071 escolhe o leitor pelo que a pessoa informa (sem
+  layout, o `OfxParser`, que recusa com `FORBIDDEN_MARKUP`), e não só pelo `recognizes`. O mesmo vale para `<OFX >`.
+- **Depois do primeiro `</OFX>` nada é lido:** dois arquivos concatenados perdem o segundo sem aviso.
+- **`STMTTRN` de `INVSTMTRS`** num arquivo que também tem `STMTRS` entra na conta corrente, sem `MULTIPLE_ACCOUNTS`.
+- **Cabeçalho com quebra de linha entre aspas:** conta a última linha física, e toda linha vira `EXTRA_COLUMN`. Preâmbulo sem
+  cabeçalho dá o mesmo (a ficha diz que a última linha pulada é o cabeçalho). Nada é importado, e a M-0071 precisa dizer isso.
+- **`R$` em conta de outra moeda** é aceito na moeda da conta.
+- **`FITID` igual com textos que só diferem depois do 100º caractere** vira `REPEATED_ID`: o gasto fica de fora, com aviso. Aceitável.

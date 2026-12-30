@@ -122,7 +122,8 @@ class OfxParserTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"20260231", "20261301", "2026120", "hoje", "20261201250000", "20261201[99:X]",
-            "20261201100000[-3:BRT]lixo", ""})
+            "20261201100000[-3:BRT]lixo", "",
+            "20261201[BRT]", "20261201[]", "20261201[1e1]", "20261201[-3", "20261201[-3][-3]"})
     void nao_deve_aceitar_data_impossivel(String data) {
         // prova: erro de linha, e o resto do arquivo entra · mata: resolução leniente (31/02 vira março); exceção
         // que derruba o arquivo
@@ -466,5 +467,44 @@ class OfxParserTest {
         assertThat(lido.items().getLast().merchantName()).isEqualTo("n".repeat(100));
         assertThat(lido.errors())
                 .containsExactly(erro(linhaDe(arquivo, "<STMTTRN>", 3), Code.MISSING_DESCRIPTION));
+    }
+    @Test
+    void deve_dar_outro_id_quando_a_repeticao_muda_so_a_data_ou_so_o_estabelecimento() {
+        // prova: «outro conteúdo» é data, valor e textos · mata: conteúdo comparado sem a data ou sem o NAME
+        String compra = trn("test-fit-1");
+        String outroDia = compra.replace("<DTPOSTED>20261201", "<DTPOSTED>20261202");
+        String outraLoja = compra.replace("<MEMO>", "<NAME>Loja Exemplo\n<MEMO>");
+
+        Statement lido = ler(compra + outroDia + outraLoja);
+
+        assertThat(lido.errors()).isEmpty();
+        assertThat(ids(lido)).hasSize(3).doesNotHaveDuplicates().startsWith(ID_DO_FIT_1);
+    }
+
+    @Test
+    void deve_reconhecer_ofx_depois_de_comentario() {
+        // prova: comentário antes da raiz não muda o formato · mata: só pular a declaração <?
+        assertThat(leitor.recognizes(utf8("<?xml version=\"1.0\"?>\n<!-- exemplo -->\n" + conta("")))).isTrue();
+        assertThat(leitor.recognizes(utf8("<!-- sem fim " + conta("")))).isFalse();
+        assertThat(leitor.recognizes(utf8("<? sem fim " + conta("")))).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<?", "<!--", "<![CDATA["})
+    void deve_tomar_por_cortado_o_arquivo_com_trecho_sem_fim(String abertura) {
+        // prova: o </OFX> engolido por instrução, comentário ou CDATA não fecha o arquivo · mata: seguir lendo depois
+        // da abertura sem par
+        recusa(() -> parse(SGML + conta(trn("test-fit-1") + abertura + " x\n")), Reason.TRUNCATED);
+    }
+
+    @Test
+    void nao_deve_repetir_id_no_mesmo_extrato() {
+        // prova: o id é a chave de deduplicação; o separador e o surrogate vindos do arquivo não podem imitar outro
+        // · mata: FITID com U+0000 colidindo com o número de ordem; surrogate solto virando «?» no hash
+        String compra = trn("test-fit-1");
+        String iof = trn("20261201", "-0.80", "test-fit-1", "IOF Exemplo");
+
+        assertThat(ids(ler(compra + iof + trn("test-fit-1&#0;2")))).doesNotHaveDuplicates();
+        assertThat(ids(ler(trn("test-fit-&#xD800;") + trn("test-fit-?")))).doesNotHaveDuplicates();
     }
 }

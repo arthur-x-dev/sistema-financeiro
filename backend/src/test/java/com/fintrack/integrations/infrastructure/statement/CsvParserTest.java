@@ -23,6 +23,7 @@ import com.fintrack.integrations.domain.statement.CsvLayout;
 import com.fintrack.integrations.domain.statement.LineError.Code;
 import com.fintrack.integrations.domain.statement.Statement;
 import com.fintrack.integrations.domain.statement.StatementContext;
+import com.fintrack.shared.money.CurrencyCode;
 import com.fintrack.shared.money.Money;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -108,6 +109,8 @@ class CsvParserTest {
         "COMMA | 1,005               | INVALID_AMOUNT",
         "COMMA | 10,00 D             | INVALID_AMOUNT",
         "COMMA | (10,00)             | INVALID_AMOUNT",
+        "COMMA | \u221210,00          | INVALID_AMOUNT",
+        "COMMA | 10,00-              | INVALID_AMOUNT",
         "COMMA | ''                  | INVALID_AMOUNT",
         "COMMA | 9999999999999999,00 | INVALID_AMOUNT",
         "COMMA | -0,00               | ZERO_AMOUNT",
@@ -345,5 +348,21 @@ class CsvParserTest {
     private static CsvLayout montar(int pular, int data, int descricao, CsvLayout.Amounts valores) {
         return new CsvLayout(CsvLayout.Separator.SEMICOLON, pular, data, CsvLayout.DateFormat.DMY, descricao,
                 CsvLayout.DecimalSeparator.COMMA, valores);
+    }
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "JPY | 1.500 | 1500",
+        "KWD | 1,005 | 1.005",
+    })
+    void deve_ler_o_valor_nas_casas_da_moeda(String moeda, String texto, String valor) {
+        // prova: moeda sem centavos e de três casas · mata: duas casas fixas (muda o id do iene e estoura no dinar)
+        StatementContext contexto = new StatementContext(CONTA, new CurrencyCode(moeda), FUSO, PADRAO);
+
+        Statement lido = leitor.parse(csv("01/12/2026;-" + texto + ";x\n"), contexto);
+
+        assertThat(lido.errors()).isEmpty();
+        assertThat(lido.items().getFirst().amount()).isEqualTo(Money.of(valor, moeda));
+        assertThat(ids(lido)).containsExactly(Leitura.id("csv",
+                String.join("\0", CONTA.toString(), "2026-12-01", valor, "DEBIT", "x"), "1"));
     }
 }
