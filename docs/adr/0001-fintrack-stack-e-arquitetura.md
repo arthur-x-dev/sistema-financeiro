@@ -677,6 +677,14 @@ fase, que substitui a interface acima.
 - **Alternativa recusada:** a porta ao pé da letra. Arquivo e lançamento manual teriam métodos que não fazem nada, e o id da pessoa
   iria ao provedor sem necessidade.
 
+**Nota de 2026-12-30 (sob autorização do Arthur; origem: [M-0068](../mudancas/M-0068-webhook-do-provedor.md), G3 e G4): estado e instante
+do webhook.** No passo 5 acima, quem passa o evento de `RECEIVED` a `PUBLISHED` é o **consumidor**, na primeira entrega, e não o
+relay. E o `WebhookVerifier` devolve também o instante assinado, que preenche `signed_at`.
+
+- **Por quê:** o relay serve a todos os módulos e não conhece `webhook_events`.
+- **Custo aceito:** o aviso já enviado e ainda parado na fila aparece como `RECEIVED`.
+- **Alternativa recusada:** o relay atualizar a tabela, o que levaria `integrations` para dentro de `shared.outbox`.
+
 **Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), M-0059 e M-0069): estados da conexão.** O diagrama acima ganha
 quatro transições: `PENDING`, `EXPIRED` e `ERROR` → `REVOKED`, e `ERROR` → `EXPIRED` quando o prazo do consentimento vence. `REVOKED`
 segue final, e transição fora do diagrama segue sendo exceção.
