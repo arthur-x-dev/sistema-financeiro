@@ -197,7 +197,7 @@ public class RecurrenceController {
 
     private static final String EXEMPLO_CRIACAO = """
             {"accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "amount": {"amount": "1500.00", "currency": "BRL"},
-             "direction": "DEBIT", "description": "Aluguel", "frequency": "MONTHLY", "startDate": "2026-02-10"}""";
+             "direction": "DEBIT", "description": "Aluguel", "frequency": "MONTHLY", "startDate": "2030-02-10"}""";
 
     private static final String EXEMPLO_EDICAO = """
             {"description": "Aluguel do apartamento"}""";
@@ -205,7 +205,7 @@ public class RecurrenceController {
     private static final String EXEMPLO = """
             {"id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d", "accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
              "amount": {"amount": "1500.00", "currency": "BRL"}, "direction": "DEBIT", "description": "Aluguel",
-             "frequency": "MONTHLY", "nextDate": "2026-02-10", "version": 0, "createdAt": "2026-01-15T12:00:00Z"}""";
+             "frequency": "MONTHLY", "nextDate": "2030-02-10", "version": 0, "createdAt": "2026-01-15T12:00:00Z"}""";
 
     private static final String EXEMPLO_LISTA = "{\"content\": [" + EXEMPLO
             + "], \"page\": {\"number\": 0, \"size\": 20, \"totalElements\": 1, \"totalPages\": 1}}";
