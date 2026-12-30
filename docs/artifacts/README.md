@@ -43,6 +43,9 @@ Desde a M-0053, `GET /api/v1/tags`, o campo `tags` das transações e o filtro `
 Desde a M-0054, `POST /api/v1/transfers` e o campo `transferGroupId` das transações estão no `api.yml`; o `schema.yml` não
 muda.
 
+Desde a M-0055, `installments` em `POST /api/v1/transactions` e os campos `installmentGroupId`, `installmentNumber` e
+`installmentTotal` das transações estão no `api.yml`, e `bookedAt` aceita data futura; o `schema.yml` não muda.
+
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
 

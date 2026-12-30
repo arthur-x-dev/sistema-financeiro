@@ -16,6 +16,7 @@ import com.fintrack.transactions.application.port.in.CreateTransfer;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
 import com.fintrack.transactions.application.port.in.ListTags;
+import com.fintrack.transactions.application.port.in.PostDueTransactions;
 import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.application.port.out.TagSearch;
@@ -44,13 +45,18 @@ class TransactionsConfig {
             return new TransactionStoreJdbc(jdbc, clock);
         }
 
-        /** Uma instância para as seis portas de transação. */
+        /** Uma instância para as sete portas de transação. */
         @Bean
         TransactionService transactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
                 LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
                 TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager gerente) {
             return new TransactionService(transacoes, contas, saldos, categorias, motor, aprendizado, perfis, trilha,
                     clock, new TransactionTemplate(gerente));
+        }
+
+        @Bean
+        EfetivacaoDeTransacoes efetivacaoDeTransacoes(PostDueTransactions efetivacao) {
+            return new EfetivacaoDeTransacoes(efetivacao);
         }
 
         @Bean

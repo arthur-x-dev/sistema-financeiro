@@ -10,6 +10,9 @@ fintrack:
   # Exportação desligada: o job atenderia um pedido no meio de um teste.
   exportacao:
     cron: "-"
+  # Efetivação desligada: quem a roda nos testes é o próprio teste.
+  efetivacao:
+    cron: "-"
   # Expurgo das contas desligado: quem o roda nos testes é o próprio teste.
   expurgo-de-contas:
     cron: "-"

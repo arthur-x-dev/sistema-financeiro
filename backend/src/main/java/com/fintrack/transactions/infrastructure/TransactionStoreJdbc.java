@@ -24,7 +24,7 @@ class TransactionStoreJdbc implements TransactionStore {
 
     static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
             + "description, merchant_name, category_id, category_source, origin, notes, international, created_at, "
-            + "version, transfer_group_id, "
+            + "version, transfer_group_id, installment_group_id, installment_number, installment_total, "
             // subconsulta, e não join: nenhuma linha da transação se repete
             + "array(select t.name from transaction_tags tt join tags t on t.id = tt.tag_id and t.user_id = tt.user_id "
             + "where tt.transaction_id = transactions.id and tt.user_id = transactions.user_id "
@@ -32,8 +32,9 @@ class TransactionStoreJdbc implements TransactionStore {
 
     private static final String INSERE = "insert into transactions (id, user_id, account_id, amount, currency, "
             + "direction, status, booked_at, description, merchant_name, category_id, category_source, origin, notes, "
-            + "international, created_at, updated_at, created_by, version, transfer_group_id) "
-            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "international, created_at, updated_at, created_by, version, transfer_group_id, installment_group_id, "
+            + "installment_number, installment_total) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String LE = "select " + COLUNAS
             + " from transactions where id = ? and user_id = ? and deleted_at is null";
@@ -42,12 +43,26 @@ class TransactionStoreJdbc implements TransactionStore {
             + " from transactions where transfer_group_id = ? and user_id = ? and deleted_at is null";
 
     private static final String EDITA = "update transactions set account_id = ?, amount = ?, currency = ?, "
-            + "direction = ?, booked_at = ?, description = ?, merchant_name = ?, category_id = ?, "
+            + "direction = ?, status = ?, booked_at = ?, description = ?, merchant_name = ?, category_id = ?, "
             + "category_source = ?, notes = ?, international = ?, updated_at = ?, version = version + 1 "
             + "where id = ? and user_id = ? and deleted_at is null and version = ? returning " + COLUNAS;
 
     private static final String EXCLUI = "update transactions set deleted_at = ?, updated_at = ?, "
             + "version = version + 1 where id = ? and user_id = ? and deleted_at is null returning " + COLUNAS;
+
+    private static final String PENDENTES = "select id, user_id, booked_at from transactions "
+            + "where status = 'PENDING' and deleted_at is null and booked_at < ? ";
+
+    private static final String NA_ORDEM = "order by booked_at, id limit ?";
+
+    private static final String PRIMEIRAS_PENDENTES = PENDENTES + NA_ORDEM;
+
+    private static final String PROXIMAS_PENDENTES = PENDENTES + "and (booked_at, id) > (?, ?) " + NA_ORDEM;
+
+    // condicional: quem mudou, apagou ou já efetivou a linha depois da lista não deixa nada a gravar
+    private static final String EFETIVA = "update transactions set status = 'POSTED', updated_at = ?, "
+            + "version = version + 1 where id = ? and user_id = ? and status = 'PENDING' and deleted_at is null "
+            + "and booked_at < ? returning " + COLUNAS;
 
     private static final String HA_NA_CONTA = "select exists (select 1 from transactions "
             + "where account_id = ? and user_id = ? and deleted_at is null)";
@@ -89,10 +104,12 @@ class TransactionStoreJdbc implements TransactionStore {
     @Override
     public void insert(UUID userId, Transaction t) {
         Timestamp criada = Timestamp.from(t.createdAt());
+        Transaction.Installment parcela = t.installment();
         jdbc.update(INSERE, t.id(), userId, t.accountId(), t.amount().amount(), t.amount().currency().code(),
                 t.direction().name(), t.status().name(), emUtc(t.bookedAt()), t.description(), t.merchantName(),
                 t.categoryId(), t.categorySource().name(), t.origin().name(), t.notes(), t.international(), criada,
-                criada, userId, t.version(), t.transferGroupId());
+                criada, userId, t.version(), t.transferGroupId(), parcela == null ? null : parcela.groupId(),
+                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total());
     }
 
     @Override
@@ -103,7 +120,8 @@ class TransactionStoreJdbc implements TransactionStore {
     @Override
     public Optional<Transaction> update(UUID userId, Transaction t, long expectedVersion, Instant now) {
         return jdbc.query(EDITA, TransactionStoreJdbc::transacao, t.accountId(), t.amount().amount(),
-                t.amount().currency().code(), t.direction().name(), emUtc(t.bookedAt()), t.description(),
+                t.amount().currency().code(), t.direction().name(), t.status().name(), emUtc(t.bookedAt()),
+                t.description(),
                 t.merchantName(), t.categoryId(), t.categorySource().name(), t.notes(), t.international(),
                 Timestamp.from(now), t.id(), userId, expectedVersion).stream().findFirst();
     }
@@ -126,6 +144,21 @@ class TransactionStoreJdbc implements TransactionStore {
     public Optional<Transaction> softDelete(UUID userId, UUID id, Instant now) {
         Timestamp agora = Timestamp.from(now);
         return jdbc.query(EXCLUI, TransactionStoreJdbc::transacao, agora, agora, id, userId).stream().findFirst();
+    }
+
+    @Override
+    public List<Pending> findPending(Instant before, Pending after, int limit) {
+        if (after == null) {
+            return jdbc.query(PRIMEIRAS_PENDENTES, TransactionStoreJdbc::pendente, emUtc(before), limit);
+        }
+        return jdbc.query(PROXIMAS_PENDENTES, TransactionStoreJdbc::pendente, emUtc(before), emUtc(after.bookedAt()),
+                after.id(), limit);
+    }
+
+    @Override
+    public Optional<Transaction> post(UUID userId, UUID id, Instant before, Instant now) {
+        return jdbc.query(EFETIVA, TransactionStoreJdbc::transacao, Timestamp.from(now), id, userId, emUtc(before))
+                .stream().findFirst();
     }
 
     @Override
@@ -164,7 +197,18 @@ class TransactionStoreJdbc implements TransactionStore {
                 Transaction.CategorySource.valueOf(rs.getString("category_source")),
                 Transaction.Origin.valueOf(rs.getString("origin")), rs.getString("notes"),
                 rs.getBoolean("international"), rs.getTimestamp("created_at").toInstant(), rs.getLong("version"),
-                textos(rs.getArray("tags")), rs.getObject("transfer_group_id", UUID.class));
+                textos(rs.getArray("tags")), rs.getObject("transfer_group_id", UUID.class), parcela(rs));
+    }
+
+    private static Transaction.Installment parcela(ResultSet rs) throws SQLException {
+        UUID grupo = rs.getObject("installment_group_id", UUID.class);
+        return grupo == null ? null : new Transaction.Installment(grupo, rs.getInt("installment_number"),
+                rs.getInt("installment_total"));
+    }
+
+    private static Pending pendente(ResultSet rs, int linha) throws SQLException {
+        return new Pending(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
+                rs.getObject("booked_at", OffsetDateTime.class).toInstant());
     }
 
     private static List<String> textos(Array array) throws SQLException {

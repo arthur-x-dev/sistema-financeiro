@@ -46,17 +46,25 @@ record TransactionResponse(
                 requiredMode = Schema.RequiredMode.REQUIRED))
         List<String> tags,
         @Schema(description = "openapi.transacoes.transferGroupId") @JsonInclude(JsonInclude.Include.NON_NULL)
-        UUID transferGroupId) {
+        UUID transferGroupId,
+        @Schema(description = "openapi.transacoes.installmentGroupId") @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID installmentGroupId,
+        @Schema(description = "openapi.transacoes.installmentNumber") @JsonInclude(JsonInclude.Include.NON_NULL)
+        Integer installmentNumber,
+        @Schema(description = "openapi.transacoes.installmentTotal") @JsonInclude(JsonInclude.Include.NON_NULL)
+        Integer installmentTotal) {
 
     TransactionResponse {
         tags = List.copyOf(tags);
     }
 
     static TransactionResponse de(Transaction t) {
+        Transaction.Installment parcela = t.installment();
         return new TransactionResponse(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
                 t.international(), t.version(), t.createdAt(), t.tags(),
-                t.transferGroupId());
+                t.transferGroupId(), parcela == null ? null : parcela.groupId(),
+                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total());
     }
 
     @Override
