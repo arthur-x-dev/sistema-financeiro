@@ -128,6 +128,7 @@
 - [x] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
 - [x] **M-0059** (portas do conector, estados e cofre; a primeira da Fase 3): fechada CONFORME no 1º confronto em 2026-12-30. As lacunas para as próximas estão na seção 8 de `docs/fases/fase-3.md`.
 - [x] **M-0061** (relay do outbox e filas do RabbitMQ): DIVERGE no 1º confronto (desligamento podia mandar mensagem boa à DLQ; erro de um evento segurava os outros), consertada, e CONFORME no 2º em 2026-12-30, com ressalva para a primeira ficha com consumidor (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
+- [x] **M-0060** (conector bancário simulado): DIVERGE no 1º confronto (com a autenticação pendurada, as chamadas faziam fila de 10 s cada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
 - [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
