@@ -109,6 +109,10 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | POST | `/api/v1/users/me/data-exports` | USER |
 | GET | `/api/v1/users/me/data-exports/{id}` | USER |
 | GET | `/api/v1/admin/users` | ADMIN |
+| GET | `/api/v1/categories` | USER |
+| POST | `/api/v1/categories` | USER |
+| PATCH | `/api/v1/categories/{id}` | USER |
+| DELETE | `/api/v1/categories/{id}` | USER |
 
 `PUBLICO` no refresh quer dizer sem access token: a credencial é o cookie.
 

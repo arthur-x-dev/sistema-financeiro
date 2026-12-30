@@ -350,6 +350,197 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/categories:
+    get:
+      tags:
+      - category-controller
+      summary: Lista as categorias do sistema e as suas
+      description: As do sistema valem para todas as contas e não se editam nem se
+        excluem.
+      operationId: listarCategorias
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      - name: kind
+        in: query
+        description: Só as categorias deste tipo.
+        required: false
+        schema:
+          type: string
+          enum:
+          - EXPENSE
+          - INCOME
+          - TRANSFER
+        example: EXPENSE
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaCategoryResponse"
+              examples:
+                categorias:
+                  description: categorias
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      name: Pets
+                      kind: EXPENSE
+                      system: false
+                      version: 0
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - category-controller
+      summary: Cria uma categoria sua
+      description: "Com parentId, cria uma subcategoria do mesmo tipo do pai; o pai\
+        \ não pode ter pai."
+      operationId: criarCategoria
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+            examples:
+              categoria:
+                description: categoria
+                value:
+                  name: Pets
+                  kind: EXPENSE
+        required: true
+      responses:
+        "201":
+          description: Categoria criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryResponse"
+              examples:
+                categoria:
+                  description: categoria
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    name: Pets
+                    kind: EXPENSE
+                    system: false
+                    version: 0
+        "400":
+          description: "Corpo inválido, ou pai que não serve."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: "Use de 1 a 60 caracteres visíveis, sem quebra de linha\
+                        \ nem caracteres de controle."
+                      field: name
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: Já há uma categoria com este nome no mesmo nível.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/auth/register:
     post:
       tags:
@@ -1004,6 +1195,217 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/categories/{id}:
+    delete:
+      tags:
+      - category-controller
+      summary: Exclui uma categoria sua
+      description: A categoria deixa de aparecer e o nome fica livre. Subcategorias
+        precisam ser excluídas antes.
+      operationId: excluirCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da categoria.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        "204":
+          description: Categoria excluída.
+        "400":
+          description: Id inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A categoria não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Categoria do sistema, ou com subcategoria."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories/01940000-0000-7000-8000-000000000001
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - category-controller
+      summary: Renomeia uma categoria sua
+      description: "Muda só o nome e exige no If-Match a versão lida, entre aspas."
+      operationId: renomearCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da categoria.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      - name: If-Match
+        in: header
+        description: "A versão lida, entre aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameCategoryRequest"
+            examples:
+              nome:
+                description: nome
+                value:
+                  name: Bichos
+        required: true
+      responses:
+        "200":
+          description: Categoria renomeada; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryResponse"
+              examples:
+                categoria:
+                  description: categoria
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    name: Pets
+                    kind: EXPENSE
+                    system: false
+                    version: 0
+        "400":
+          description: "Corpo, id ou If-Match inválido."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A categoria não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Categoria do sistema, versão desatualizada ou nome já usado\
+            \ no mesmo nível."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories/01940000-0000-7000-8000-000000000001
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/data-exports/{id}:
     get:
       tags:
@@ -1498,6 +1900,65 @@ components:
       - mandatory
       - purpose
       - status
+    CreateCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+          example: Pets
+          maxLength: 60
+          minLength: 1
+        kind:
+          type: string
+          description: EXPENSE (gasto) ou INCOME (receita).
+          enum:
+          - EXPENSE
+          - INCOME
+          example: EXPENSE
+          pattern: EXPENSE|INCOME
+        parentId:
+          type: string
+          format: uuid
+          description: Categoria pai; ausente na categoria raiz.
+      required:
+      - kind
+      - name
+    CategoryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador da categoria.
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+        kind:
+          type: string
+          description: "EXPENSE (gasto), INCOME (receita) ou TRANSFER (entre contas,\
+            \ só do sistema)."
+          enum:
+          - EXPENSE
+          - INCOME
+          - TRANSFER
+        parentId:
+          type: string
+          format: uuid
+          description: Categoria pai; ausente na categoria raiz.
+        system:
+          type: boolean
+          description: Se é uma categoria do sistema.
+        version:
+          type: integer
+          format: int64
+          description: "Versão, para o If-Match."
+      required:
+      - id
+      - kind
+      - name
+      - system
+      - version
     CadastroRequest:
       type: object
       properties:
@@ -1663,6 +2124,17 @@ components:
       - locale
       - roles
       - timezone
+    RenameCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+          example: Bichos
+          maxLength: 60
+          minLength: 1
+      required:
+      - name
     DataExportResponse:
       type: object
       properties:
@@ -1713,6 +2185,38 @@ components:
       required:
       - consents
       - currentPolicyVersion
+    Metadados:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+      required:
+      - number
+      - size
+      - totalElements
+      - totalPages
+    PaginaCategoryResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
     AdminUserResponse:
       type: object
       properties:
@@ -1750,26 +2254,6 @@ components:
       - id
       - roles
       - status
-    Metadados:
-      type: object
-      properties:
-        number:
-          type: integer
-          format: int32
-        size:
-          type: integer
-          format: int32
-        totalElements:
-          type: integer
-          format: int64
-        totalPages:
-          type: integer
-          format: int32
-      required:
-      - number
-      - size
-      - totalElements
-      - totalPages
     PaginaAdminUserResponse:
       type: object
       properties:
