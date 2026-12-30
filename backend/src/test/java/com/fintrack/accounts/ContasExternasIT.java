@@ -170,6 +170,18 @@ class ContasExternasIT {
     }
 
     @Test
+    void deve_adotar_a_propria_conta_ainda_que_outra_pessoa_tenha_uma_igual() {
+        // prova (confronto): a conta alheia não entra na contagem · mata: busca da candidata sem «user_id», que o caso
+        // acima só pega com sobra de outros casos no banco, porque a adoção também filtra o dono
+        manual(usuario());
+        UUID dono = usuario();
+        UUID propria = manual(dono);
+
+        assertThat(entregar(dono, conexao(dono), externa("test-ext-1", null)))
+                .containsExactly(Map.entry("test-ext-1", propria));
+    }
+
+    @Test
     void deve_criar_uma_terceira_quando_ha_duas_candidatas() {
         // prova: candidata única · mata: «limit 1» na busca
         UUID dono = usuario();

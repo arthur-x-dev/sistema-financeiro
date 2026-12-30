@@ -214,6 +214,23 @@ class ContasExternasServiceTest {
     }
 
     @Test
+    void deve_adotar_a_candidata_quando_o_banco_repete_a_mesma_conta_na_entrega() {
+        // prova (confronto): quem disputa é a conta, e não a linha da lista · mata: contar a repetição como segunda
+        // conta, criar outra ao lado da manual e mostrar o mesmo dinheiro duas vezes
+        when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
+        when(contas.adopt(DONO, MENOR, CONEXAO, "test-ext-1", AGORA)).thenReturn(true);
+        // a segunda passagem pelo mesmo id externo acha o par já gravado
+        when(contas.insertLinked(any(), any(), anyString())).thenReturn(false);
+        when(contas.findByExternalId(DONO, CONEXAO, "test-ext-1")).thenReturn(Optional.empty(), Optional.empty(),
+                Optional.of(new AccountStore.Linked(MENOR, BRL, false)));
+
+        entregar(BANCO, corrente("test-ext-1", null), corrente("test-ext-1", null));
+
+        verify(contas).adopt(DONO, MENOR, CONEXAO, "test-ext-1", AGORA);
+        verify(contas, never()).insertLinked(any(), any(), any());
+    }
+
+    @Test
     void deve_criar_quando_outra_conexao_leva_a_candidata_antes() {
         // prova: adoção disputada · mata: ignorar o false de adopt e devolver a conta da outra
         when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
