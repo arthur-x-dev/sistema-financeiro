@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0047», com as regras da seção 1, as
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8a179be
-ultimo_commit:
+ultimo_commit: 2a9c290
 arquivos:
   - backend/src/main/java/com/fintrack/accounts/**
   - backend/src/main/resources/db/migration/V10__*.sql
