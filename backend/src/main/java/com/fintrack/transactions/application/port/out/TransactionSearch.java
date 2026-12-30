@@ -18,11 +18,12 @@ public interface TransactionSearch {
     long count(UUID userId, Filter filter);
 
     /**
-     * Filtro nulo não filtra. {@code from} é inclusivo e {@code before} é exclusivo. O texto e os valores ficam fora do
+     * Filtro nulo não filtra. {@code from} é inclusivo e {@code before} é exclusivo. O texto, a tag e os valores ficam fora do
      * {@code toString()}.
      */
     record Filter(Instant from, Instant before, UUID accountId, UUID categoryId, BigDecimal minAmount,
-            BigDecimal maxAmount, String text, Transaction.Status status, Direction direction) {
+            BigDecimal maxAmount, String text, Transaction.Status status, Direction direction,
+            String tag) {
 
         @Override
         public String toString() {

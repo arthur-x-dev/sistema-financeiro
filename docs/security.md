@@ -129,6 +129,7 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | PATCH | `/api/v1/transactions/{id}` | USER |
 | DELETE | `/api/v1/transactions/{id}` | USER |
 | PUT | `/api/v1/transactions/{id}/category` | USER |
+| GET | `/api/v1/tags` | USER |
 
 `PUBLICO` no refresh quer dizer sem access token: a credencial é o cookie.
 

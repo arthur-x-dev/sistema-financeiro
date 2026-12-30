@@ -80,7 +80,7 @@ class BuscaDeTransacoesWebTest {
         Transaction uma = new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, Instant.parse("2026-01-10T13:00:00Z"), "Teste Compra", null, null,
                 Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 7);
+                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of());
         when(buscar.search(any())).thenReturn(Pagina.de(List.of(uma), PedidoDePagina.de(0, 20, null,
                 java.util.Set.of()), 41));
     }
@@ -112,7 +112,7 @@ class BuscaDeTransacoesWebTest {
 
         assertThat(consulta).isEqualTo(new SearchTransactions.Query(DONO,
                 new PedidoDePagina(0, 20, "bookedAt", PedidoDePagina.Direcao.DESC), null, null, null, null, null, null,
-                null, null, null));
+                null, null, null, null));
     }
 
     @Test
@@ -131,7 +131,7 @@ class BuscaDeTransacoesWebTest {
                         new PedidoDePagina(2, 50, "amount", PedidoDePagina.Direcao.ASC), LocalDate.of(2026, 1, 2),
                         LocalDate.of(2026, 1, 31), CONTA, CATEGORIA, new BigDecimal("1.5"),
                         new BigDecimal("999999999999.9999"), " Test Padaria ", Transaction.Status.PENDING,
-                        Direction.CREDIT));
+                        Direction.CREDIT, null));
     }
 
     @Test
@@ -145,7 +145,7 @@ class BuscaDeTransacoesWebTest {
 
         assertThat(consulta).isEqualTo(new SearchTransactions.Query(DONO,
                 new PedidoDePagina(0, 20, "bookedAt", PedidoDePagina.Direcao.DESC), null, null, null, null, null, null,
-                null, null, null));
+                null, null, null, null));
     }
 
     @ParameterizedTest

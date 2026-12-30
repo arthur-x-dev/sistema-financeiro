@@ -134,7 +134,9 @@ public class TransactionController {
             @RequestParam(name = "status", required = false) String status,
             @Parameter(description = "openapi.transacoes.listar.filtro-direction", schema = @Schema(type = "string",
                     allowableValues = {"CREDIT", "DEBIT"}), example = "DEBIT")
-            @RequestParam(name = "direction", required = false) String direction) {
+            @RequestParam(name = "direction", required = false) String direction,
+            @Parameter(description = "openapi.transacoes.listar.tag", example = "viagem")
+            @RequestParam(name = "tag", required = false) String tag) {
         PedidoDePagina pedido = PedidoDePagina.de(page, size, sort == null || sort.isBlank() ? ORDEM_PADRAO : sort,
                 ORDENAVEIS);
         LocalDate primeiro = dia("from", from);
@@ -150,7 +152,7 @@ public class TransactionController {
         Pagina<Transaction> achadas = busca.search(new SearchTransactions.Query(dono(quem), pedido, primeiro, ultimo,
                 accountId, categoryId, minimo, maximo, texto(q),
                 opcao("status", status, Transaction.Status.values()),
-                opcao("direction", direction, Direction.values())));
+                opcao("direction", direction, Direction.values()), etiqueta(tag)));
         return new Pagina<>(achadas.content().stream().map(TransactionResponse::de).toList(), achadas.page());
     }
 
@@ -178,7 +180,7 @@ public class TransactionController {
             HttpServletRequest http) {
         return TransactionResponse.de(criacao.create(new CreateTransaction.Command(dono(quem), pedido.accountId(),
                 pedido.amount(), pedido.direction(), pedido.bookedAt(), pedido.description(), pedido.merchantName(),
-                pedido.categoryId(), pedido.notes(), Boolean.TRUE.equals(pedido.international()),
+                pedido.categoryId(), pedido.notes(), Boolean.TRUE.equals(pedido.international()), pedido.tags(),
                 http.getRemoteAddr())));
     }
 
@@ -240,7 +242,7 @@ public class TransactionController {
         return comEtag(edicao.update(new UpdateTransaction.Command(dono(quem), id, esperada, pedido.getAccountId(),
                 pedido.getAmount(), pedido.getDirection(), pedido.getBookedAt(), pedido.getDescription(),
                 pedido.getMerchantName(), pedido.getCategoryId(), pedido.getNotes(), pedido.getInternational(),
-                pedido.limpos(), http.getRemoteAddr())), resposta);
+                pedido.limpos(), pedido.getTags(), http.getRemoteAddr())), resposta);
     }
 
     @PutMapping(path = "/{id}/category", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -334,6 +336,21 @@ public class TransactionController {
         return q.isBlank() ? null : q;
     }
 
+    /** O filtro vira o que a gravação guarda; o parâmetro não passa pela regra do corpo JSON. */
+    private static String etiqueta(String tag) {
+        if (tag == null) {
+            return null;
+        }
+        String texto = TextoDeTag.normalizar(tag);
+        if (texto.isEmpty()) {
+            return null;
+        }
+        if (!TextoDeTag.valido(texto)) {
+            throw new CampoInvalidoException("tag", "validation.tag");
+        }
+        return texto;
+    }
+
     private static <E extends Enum<E>> E opcao(String campo, String texto, E[] aceitas) {
         if (texto == null || texto.isEmpty()) {
             return null;
@@ -365,7 +382,7 @@ public class TransactionController {
     private static final String EXEMPLO_CRIACAO = """
             {"accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "amount": {"amount": "54.90", "currency": "BRL"},
              "direction": "DEBIT", "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado",
-             "merchantName": "Mercado"}""";
+             "merchantName": "Mercado", "tags": ["viagem"]}""";
 
     private static final String EXEMPLO_EDICAO = """
             {"description": "Compra da quinzena"}""";
@@ -375,7 +392,7 @@ public class TransactionController {
              "amount": {"amount": "54.90", "currency": "BRL"}, "direction": "DEBIT", "status": "POSTED",
              "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado", "merchantName": "Mercado",
              "categorySource": "NONE", "origin": "MANUAL", "international": false, "version": 0,
-             "createdAt": "2026-01-15T12:00:00Z"}""";
+             "createdAt": "2026-01-15T12:00:00Z", "tags": ["viagem"]}""";
 
     /** «Mercado», do sistema: id fixo na V11. */
     private static final String EXEMPLO_CORRECAO = """
@@ -386,7 +403,7 @@ public class TransactionController {
              "amount": {"amount": "54.90", "currency": "BRL"}, "direction": "DEBIT", "status": "POSTED",
              "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado", "merchantName": "Mercado",
              "categoryId": "01940000-0000-7000-8000-000000000002", "categorySource": "USER", "origin": "MANUAL",
-             "international": false, "version": 1, "createdAt": "2026-01-15T12:00:00Z"}""";
+             "international": false, "version": 1, "createdAt": "2026-01-15T12:00:00Z", "tags": []}""";
 
     private static final String EXEMPLO_LISTA = "{\"content\": [" + EXEMPLO
             + "], \"page\": {\"number\": 0, \"size\": 20, \"totalElements\": 1, \"totalPages\": 1}}";

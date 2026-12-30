@@ -57,7 +57,8 @@ public final class TransactionSearchService implements SearchTransactions {
             fim = consulta.to() == null ? null : comecoDo(consulta.to().plusDays(1), fuso);
         }
         return new TransactionSearch.Filter(inicio, fim, consulta.accountId(), consulta.categoryId(),
-                consulta.minAmount(), consulta.maxAmount(), consulta.text(), consulta.status(), consulta.direction());
+                consulta.minAmount(), consulta.maxAmount(), consulta.text(), consulta.status(), consulta.direction(),
+                consulta.tag());
     }
 
     private ZoneId fusoDe(UUID dono) {

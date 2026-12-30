@@ -29,7 +29,11 @@ class TransactionSearchJdbc implements TransactionSearch {
             + "or strpos(lower(coalesce(merchant_name, '')), lower(cast(? as text))) > 0 "
             + "or strpos(lower(coalesce(notes, '')), lower(cast(? as text))) > 0) "
             + "and (cast(? as text) is null or status = cast(? as text)) "
-            + "and (cast(? as text) is null or direction = cast(? as text))";
+            + "and (cast(? as text) is null or direction = cast(? as text)) "
+            // a tag inteira; o vínculo e a tag têm de ser do dono da transação
+            + "and (cast(? as text) is null or exists (select 1 from transaction_tags tt join tags t "
+            + "on t.id = tt.tag_id where tt.transaction_id = transactions.id and tt.user_id = transactions.user_id "
+            + "and t.user_id = transactions.user_id and lower(t.name) = lower(cast(? as text))))";
 
     private static final String BUSCA = "select " + TransactionStoreJdbc.COLUNAS + FILTRO + " order by ";
 
@@ -70,6 +74,7 @@ class TransactionSearchJdbc implements TransactionSearch {
         repetir(parametros, filtro.text(), 4);
         repetir(parametros, filtro.status() == null ? null : filtro.status().name(), 2);
         repetir(parametros, filtro.direction() == null ? null : filtro.direction().name(), 2);
+        repetir(parametros, filtro.tag(), 2);
         return parametros;
     }
 

@@ -3,6 +3,7 @@ package com.fintrack.transactions.application.port.in;
 import com.fintrack.shared.money.Money;
 import com.fintrack.transactions.domain.Direction;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -16,13 +17,17 @@ public interface UpdateTransaction {
 
     Transaction update(Command command);
 
-    /** Um campo nulo fica como está; {@code cleared} traz os opcionais que a pessoa mandou limpar. */
+    /**
+     * Um campo nulo fica como está; {@code cleared} traz os opcionais que a pessoa mandou limpar. Em {@code tags}, a
+     * lista substitui a inteira, e a vazia limpa.
+     */
     record Command(UUID userId, UUID id, long expectedVersion, UUID accountId, Money amount, Direction direction,
             Instant bookedAt, String description, String merchantName, UUID categoryId, String notes,
-            Boolean international, Set<String> cleared, String ip) {
+            Boolean international, Set<String> cleared, List<String> tags, String ip) {
 
         public Command {
             cleared = Set.copyOf(cleared);
+            tags = tags == null ? null : List.copyOf(tags);
         }
 
         /** Sem o valor e sem os textos da pessoa. */

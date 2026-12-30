@@ -87,7 +87,7 @@ class TransacoesWebTest {
     private static Transaction transacao() {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED, QUANDO,
                 "Teste Compra", null, null, Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 7);
+                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of());
     }
 
     @BeforeEach
@@ -136,19 +136,19 @@ class TransacoesWebTest {
         ArgumentCaptor<CreateTransaction.Command> comando = ArgumentCaptor.forClass(CreateTransaction.Command.class);
         verify(criar).create(comando.capture());
         assertThat(comando.getValue()).isEqualTo(new CreateTransaction.Command(DONO, CONTA, Money.of("10.00", "BRL"),
-                Direction.DEBIT, QUANDO, "Teste Compra", "Teste Loja", null, null, false, "203.0.113.7"));
+                Direction.DEBIT, QUANDO, "Teste Compra", "Teste Loja", null, null, false, List.of(), "203.0.113.7"));
         assertThat((Map<String, Object>) JsonPath.read(resposta, "$")).isEqualTo(Map.ofEntries(
                 Map.entry("id", ID.toString()), Map.entry("accountId", CONTA.toString()),
                 Map.entry("amount", Map.of("amount", "10.00", "currency", "BRL")), Map.entry("direction", "DEBIT"),
                 Map.entry("status", "POSTED"), Map.entry("bookedAt", "2026-01-10T13:00:00Z"),
                 Map.entry("description", "Teste Compra"), Map.entry("categorySource", "NONE"),
                 Map.entry("origin", "MANUAL"), Map.entry("international", false), Map.entry("version", 7),
-                Map.entry("createdAt", "2026-01-15T12:00:00Z")));
+                Map.entry("createdAt", "2026-01-15T12:00:00Z"), Map.entry("tags", List.of())));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"id", "userId", "version", "status", "origin", "categorySource", "createdAt",
-        "transferGroupId", "installmentTotal", "installments", "tags"})
+        "transferGroupId", "installmentTotal", "installments"})
     void deve_recusar_o_campo_que_a_pessoa_nao_manda_sem_criar_nem_editar(String campo) throws Exception {
         // prova: M5 nos dois corpos; o que é de ficha futura também · mata: campo ignorado em silêncio
         mvc.perform(criacao(corpo(campo, "\"POSTED\""))).andExpect(problema(400, "validation", ROTA));
@@ -211,7 +211,7 @@ class TransacoesWebTest {
         ArgumentCaptor<UpdateTransaction.Command> comando = ArgumentCaptor.forClass(UpdateTransaction.Command.class);
         verify(editar).update(comando.capture());
         assertThat(comando.getValue()).isEqualTo(new UpdateTransaction.Command(DONO, ID, 7, null, null, null, null,
-                "Nova", null, null, null, null, Set.of("merchantName", "categoryId", "notes"), "203.0.113.7"));
+                "Nova", null, null, null, null, Set.of("merchantName", "categoryId", "notes"), null, "203.0.113.7"));
     }
 
     @ParameterizedTest

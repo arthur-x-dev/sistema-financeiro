@@ -7,14 +7,17 @@ import com.fintrack.categories.application.port.in.FindCategory;
 import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.transactions.application.TagListService;
 import com.fintrack.transactions.application.TransactionSearchService;
 import com.fintrack.transactions.application.TransactionService;
 import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.ListTags;
 import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.application.port.out.TagSearch;
 import com.fintrack.transactions.application.port.out.TransactionSearch;
 import com.fintrack.transactions.application.port.out.TransactionStore;
 import com.fintrack.users.application.port.in.FindProfile;
@@ -36,8 +39,8 @@ class TransactionsConfig {
     static class ComBanco {
 
         @Bean
-        TransactionStore transactionStore(JdbcTemplate jdbc) {
-            return new TransactionStoreJdbc(jdbc);
+        TransactionStore transactionStore(JdbcTemplate jdbc, Clock clock) {
+            return new TransactionStoreJdbc(jdbc, clock);
         }
 
         /** Uma instância para as cinco portas de transação. */
@@ -58,6 +61,16 @@ class TransactionsConfig {
         SearchTransactions searchTransactions(TransactionSearch transacoes, FindAccount contas,
                 FindCategory categorias, FindProfile perfis) {
             return new TransactionSearchService(transacoes, contas, categorias, perfis);
+        }
+
+        @Bean
+        TagSearch tagSearch(JdbcTemplate jdbc) {
+            return new TagSearchJdbc(jdbc);
+        }
+
+        @Bean
+        ListTags listTags(TagSearch tags) {
+            return new TagListService(tags);
         }
 
         @Bean
@@ -90,6 +103,13 @@ class TransactionsConfig {
         @Bean
         SearchTransactions searchTransactions() {
             return consulta -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        ListTags listTags() {
+            return (usuario, pagina) -> {
                 throw new UnsupportedOperationException(SEM_BANCO);
             };
         }

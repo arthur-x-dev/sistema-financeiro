@@ -15,8 +15,10 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,6 +57,8 @@ final class LivroDeTeste implements TransactionStore {
     final List<Category.Kind> tiposPedidos = new ArrayList<>();
     final List<LearnCategory.Command> ensinados = new ArrayList<>();
     String fuso = "America/Sao_Paulo";
+    /** M-0053: a grafia do primeiro uso de cada tag, pela forma sem caixa. */
+    private final Map<String, String> tags = new LinkedHashMap<>();
     private boolean emTransacao;
 
     private final TransactionOperations transacao = new TransactionOperations() {
@@ -131,7 +135,8 @@ final class LivroDeTeste implements TransactionStore {
     @Override
     public void insert(UUID userId, Transaction nova) {
         passo("linha");
-        linhas.put(nova.id(), nova);
+        // como no banco: as tags só entram por replaceTags
+        linhas.put(nova.id(), comTags(nova, nova.version(), nova.createdAt(), List.of()));
     }
 
     @Override
@@ -146,12 +151,25 @@ final class LivroDeTeste implements TransactionStore {
         if (atual == null || atual.version() != versaoEsperada) {
             return Optional.empty();
         }
-        Transaction gravada = new Transaction(mudada.id(), mudada.accountId(), mudada.amount(), mudada.direction(),
-                mudada.status(), mudada.bookedAt(), mudada.description(), mudada.merchantName(), mudada.categoryId(),
-                mudada.categorySource(), mudada.origin(), mudada.notes(), mudada.international(), atual.createdAt(),
-                versaoEsperada + 1);
+        Transaction gravada = comTags(mudada, versaoEsperada + 1, atual.createdAt(), atual.tags());
         linhas.put(gravada.id(), gravada);
         return Optional.of(gravada);
+    }
+
+    @Override
+    public List<String> replaceTags(UUID userId, UUID transactionId, List<String> novas) {
+        passo("tags");
+        Transaction atual = find(userId, transactionId).orElseThrow();
+        List<String> gravadas = novas.stream().map(n -> tags.computeIfAbsent(n.toLowerCase(Locale.ROOT), c -> n))
+                .distinct().sorted(Comparator.comparing(n -> n.toLowerCase(Locale.ROOT))).toList();
+        linhas.put(transactionId, comTags(atual, atual.version(), atual.createdAt(), gravadas));
+        return gravadas;
+    }
+
+    private static Transaction comTags(Transaction t, long versao, Instant criada, List<String> nomes) {
+        return new Transaction(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
+                t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
+                t.international(), criada, versao, nomes);
     }
 
     @Override

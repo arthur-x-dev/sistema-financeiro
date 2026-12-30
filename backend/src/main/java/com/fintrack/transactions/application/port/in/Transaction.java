@@ -3,18 +3,31 @@ package com.fintrack.transactions.application.port.in;
 import com.fintrack.shared.money.Money;
 import com.fintrack.transactions.domain.Direction;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
-/** A transação como quem a possui a vê. {@code merchantName}, {@code categoryId} e {@code notes} são nulos sem valor. */
+/**
+ * A transação como quem a possui a vê. {@code merchantName}, {@code categoryId} e {@code notes} são nulos sem valor;
+ * {@code tags} é vazia sem tag e vem na ordem do banco, sem olhar a caixa.
+ */
 public record Transaction(UUID id, UUID accountId, Money amount, Direction direction, Status status,
         Instant bookedAt, String description, String merchantName, UUID categoryId, CategorySource categorySource,
-        Origin origin, String notes, boolean international, Instant createdAt, long version) {
+        Origin origin, String notes, boolean international, Instant createdAt, long version, List<String> tags) {
 
     public enum Status { PENDING, POSTED }
 
     public enum CategorySource { RULE, LEARNED, USER, NONE }
 
     public enum Origin { MANUAL, OFX, CSV, AGGREGATOR }
+
+    public Transaction {
+        tags = List.copyOf(tags);
+    }
+
+    public Transaction withTags(List<String> novas) {
+        return new Transaction(id, accountId, amount, direction, status, bookedAt, description, merchantName,
+                categoryId, categorySource, origin, notes, international, createdAt, version, novas);
+    }
 
     /** Sem o valor e sem os textos da pessoa. */
     @Override

@@ -61,12 +61,12 @@ class SaldoPropriedadeTest {
                 servico.create(new CreateTransaction.Command(ANA, p.conta() == null ? MENOR : p.conta(),
                         reais(p.centavos() == null ? 1 : p.centavos()),
                         p.direcao() == null ? Direction.DEBIT : p.direcao(), AGORA.minusSeconds(3600), "Teste", null,
-                        null, null, false, "203.0.113.7"));
+                        null, null, false, List.of(), "203.0.113.7"));
             } else if (p.tipo() == 1) {
                 Transaction t = vivas.get(p.alvo() % vivas.size());
                 servico.update(new UpdateTransaction.Command(ANA, t.id(), t.version(), p.conta(),
                         p.centavos() == null ? null : reais(p.centavos()), p.direcao(), null, "Teste Editada", null,
-                        null, null, null, Set.of(), "203.0.113.7"));
+                        null, null, null, Set.of(), null, "203.0.113.7"));
             } else {
                 servico.delete(ANA, vivas.get(p.alvo() % vivas.size()).id(), "203.0.113.7");
             }

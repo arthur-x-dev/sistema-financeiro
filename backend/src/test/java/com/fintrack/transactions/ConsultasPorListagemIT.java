@@ -23,7 +23,10 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** M-0050, B18: a listagem faz o mesmo número de comandos com 1 ou com 50 itens, e no máximo 3. */
+/**
+ * M-0050 e M-0053, B18: a listagem faz o mesmo número de comandos com 1 ou com 50 itens, e no máximo 3, também com as
+ * tags.
+ */
 @IntegrationTest
 @Import(ContadorDeSql.class)
 @Tag("desempenho")
@@ -68,20 +71,33 @@ class ConsultasPorListagemIT {
         return ApiClient.semContrato(porta).requisicao().header("Authorization", "Bearer " + access);
     }
 
-    /** Cada transação com a sua categoria: um comando por categoria apareceria na conta. */
+    /** Cada transação com a sua categoria e duas tags: um comando por item apareceria na conta. */
     private void semear() {
         OffsetDateTime agora = OffsetDateTime.of(2026, 1, 15, 12, 0, 0, 0, ZoneOffset.UTC);
+        UUID comum = tag("comum", agora);
         for (int i = 0; i < SEMEADAS; i++) {
             UUID categoria = UUID.randomUUID();
+            UUID id = UUID.randomUUID();
             jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
                     + "values (?, ?, ?, 'EXPENSE', ?, ?, 0)", categoria, usuario, "test-b18-" + i, agora, agora);
             jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
                     + "booked_at, description, category_id, category_source, origin, international, created_at, "
                     + "updated_at, version) values (?, ?, cast(? as uuid), 10, 'BRL', 'DEBIT', 'POSTED', ?, "
-                    + "'test-b18', ?, 'USER', 'MANUAL', false, ?, ?, 0)", UUID.randomUUID(), usuario, conta,
+                    + "'test-b18', ?, 'USER', 'MANUAL', false, ?, ?, 0)", id, usuario, conta,
                     agora.minusMinutes(i), categoria, agora, agora);
+            for (UUID tag : List.of(comum, tag("propria-" + i, agora))) {
+                jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) values (?, ?, ?)", id, tag,
+                        usuario);
+            }
             umaCategoria = categoria.toString();
         }
+    }
+
+    private UUID tag(String nome, OffsetDateTime agora) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into tags (id, user_id, name, created_at, updated_at, version) values (?, ?, ?, ?, ?, 0)",
+                id, usuario, nome, agora, agora);
+        return id;
     }
 
     private record Medida(int comandos, Response resposta) {
@@ -115,13 +131,15 @@ class ConsultasPorListagemIT {
     @Test
     void deve_listar_50_com_categoria_em_ate_3_comandos_e_no_mesmo_numero_que_1() throws InterruptedException {
         // prova: B18, sem filtro, com os dias (que leem o fuso) e com todos os filtros que aceitam as 60 · mata: N+1
-        // de categoria ou de conta; fuso lido por item ou duas vezes com filtro; posse do id filtrado conferida antes
+        // de categoria, de conta ou de tag; join de tags que multiplica as linhas; fuso lido por item ou duas vezes com filtro; posse do id filtrado conferida antes
         semear();
         Map<String, String> dias = Map.of("from", "2026-01-01", "to", "2026-01-31");
         Map<String, String> tudo = Map.of("from", "2026-01-01", "to", "2026-01-31", "accountId", conta,
                 "minAmount", "1", "maxAmount", "100", "q", "b18", "status", "POSTED", "direction", "DEBIT");
+        Map<String, String> todos = new java.util.HashMap<>(tudo);
+        todos.put("tag", "COMUM");
 
-        for (Map<String, String> filtros : List.of(Map.<String, String>of(), dias, tudo)) {
+        for (Map<String, String> filtros : List.of(Map.<String, String>of(), dias, todos)) {
             List<Integer> comandos = new ArrayList<>();
             for (int tamanho : new int[] {1, 50}) {
                 Map<String, String> parametros = new java.util.HashMap<>(filtros);
@@ -130,6 +148,9 @@ class ConsultasPorListagemIT {
                 assertThat(medida.resposta().jsonPath().getList("content")).hasSize(tamanho);
                 assertThat(new HashSet<>(medida.resposta().jsonPath().getList("content.categoryId")))
                         .doesNotContainNull().hasSize(tamanho);
+                List<List<String>> tags = medida.resposta().jsonPath().getList("content.tags");
+                assertThat(tags).allSatisfy(t -> assertThat(t).hasSize(2).startsWith("comum"));
+                assertThat(new HashSet<>(tags)).hasSize(tamanho);
                 assertThat(medida.resposta().jsonPath().getInt("page.totalElements")).isEqualTo(SEMEADAS);
                 comandos.add(medida.comandos());
             }
@@ -139,5 +160,20 @@ class ConsultasPorListagemIT {
         Map<String, String> umaSo = Map.of("from", "2026-01-01", "to", "2026-01-31", "accountId", conta,
                 "categoryId", umaCategoria);
         assertThat(medir(ROTA, umaSo).comandos()).as("conta, categoria e dias, com resultado").isBetween(2, 3);
+    }
+
+    @Test
+    void deve_listar_as_tags_em_uso_no_mesmo_numero_de_comandos_com_1_ou_50() throws InterruptedException {
+        // prova: GET /tags sem N+1 · mata: uma consulta por tag, para saber se está em uso
+        semear();
+
+        List<Integer> comandos = new ArrayList<>();
+        for (int tamanho : new int[] {1, 50}) {
+            Medida medida = medir("/api/v1/tags", Map.of("size", String.valueOf(tamanho)));
+            assertThat(medida.resposta().jsonPath().getList("content")).hasSize(tamanho);
+            assertThat(medida.resposta().jsonPath().getInt("page.totalElements")).isEqualTo(SEMEADAS + 1);
+            comandos.add(medida.comandos());
+        }
+        assertThat(comandos.get(1)).as("comandos: %s", comandos).isEqualTo(comandos.get(0)).isBetween(1, 3);
     }
 }
