@@ -194,7 +194,7 @@ public class AccountController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(operationId = "excluirConta", summary = "openapi.contas.excluir.resumo",
+    @Operation(operationId = "excluirContaFinanceira", summary = "openapi.contas.excluir.resumo",
             security = @SecurityRequirement(name = "bearer"))
     @ApiResponses({
         @ApiResponse(responseCode = "204", description = "openapi.contas.excluir.204", content = @Content),

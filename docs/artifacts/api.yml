@@ -1696,7 +1696,7 @@ paths:
       tags:
       - account-controller
       summary: Exclui uma conta
-      operationId: excluirConta_1
+      operationId: excluirContaFinanceira
       parameters:
       - name: id
         in: path

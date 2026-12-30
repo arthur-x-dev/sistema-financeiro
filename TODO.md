@@ -110,6 +110,10 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
+- [x] **M-0047** (instituições e contas): fechada CONFORME em 2026-12-30. Causa proposta para o `excluirConta_1` no contrato, a confirmar pelo
+  Arthur: `I`.
+- [x] **M-0046** (dinheiro no kernel e preparo dos testes da Fase 2): fechada CONFORME em 2026-12-30.
 - [x] **M-0017** (documentação do backend da Fase 1): fechada CONFORME no 2º confronto em 2026-12-29. O `task test` confere o `README.md` e o
   `docs/security.md` contra o código, e o `task smoke` executa o roteiro. Causas do 1º, propostas e a confirmar pelo Arthur: `I` e `E`.
 - [ ] **Não há como promover uma conta a `ADMIN`** (M-0017): só a primeira conta, em `FIRST_USER_ONLY` com o banco vazio. Quem começou no modo
@@ -151,6 +155,10 @@
   - **Q3, e-mail:** pode ser o Gmail, por SMTP configurado em variável de ambiente.
   - **Q4, notificação:** delegada. Escolhida a recomendada do ADR: webhook de saída assinado na v1, Web Push depois.
   - **Q2, hospedagem:** back e front em plataformas open source, por enquanto. Falta dizer qual e em que servidor, antes da Fase 5.
+- **Campo repetido no JSON é aceito, e o último vale** (M-0046): `{"amount":"1","amount":"2",…}` grava 2. É do Jackson da aplicação
+  inteira, não só do dinheiro. Candidata a ficha: recusar com 400.
+- **Nome igual na tela ao de uma irmã** (M-0048): a comparação ignora a caixa, mas não a forma Unicode (NFD) nem espaço especial na ponta.
+  Vale para todo `@NomeDeExibicao`; lido no código, não executado.
 - **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
