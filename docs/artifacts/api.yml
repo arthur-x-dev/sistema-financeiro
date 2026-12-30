@@ -110,8 +110,9 @@ paths:
         ão, nascem com a escolhida, salvo quando uma regra que você escreveu també\
         m casa, o texto tem menos de 3 caracteres ou o sentido (entrada ou saída)\
         \ é o oposto. Se outra correção também casa, pelo outro campo, vale a de texto\
-        \ mais longo e, no empate, a mais antiga. As anteriores não mudam, e as regras\
-        \ que você escreveu também não."
+        \ mais longo e, no empate, a que foi aprendida primeiro, mesmo que refeita\
+        \ depois. As anteriores não mudam, e as regras que você escreveu também nã\
+        o."
       operationId: categorizarTransacao
       parameters:
       - name: id

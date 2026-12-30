@@ -173,3 +173,21 @@ Lacunas: o passo 11 descarta a saída e o erro do `docker compose up`, e o job n
 depurar no CI; um volume anônimo no lugar do nomeado passaria.
 
 **Não conferido:** `task test`, `task lint`, `task api:check` (a suíte roda fora deste confronto) e o `smoke` (só no CI).
+
+### 2026-12-30, segundo: DIVERGE
+Causa proposta: **E**, a confirmar pelo Arthur. As duas frases abaixo seguem correções sugeridas no primeiro confronto, que
+tinham estes furos.
+
+1. `openapi.transacoes.categorizar.descricao`: «…vale a de texto mais longo e, no empate, a mais antiga». O desempate é o
+   menor id da **regra**, e refazer a correção troca a categoria e mantém o id (`APRENDE`, `on conflict … do update`).
+   Corrige-se pelo estabelecimento «Netflix» (A), depois pela descrição «Netflix» (B), depois de novo pelo estabelecimento
+   (C): o seguinte nasce com C, a correção mais nova. Sugestão: «no empate, a que foi aprendida primeiro, mesmo que
+   refeita depois».
+2. `docs/security.md`: «Nos corpos, todo valor viaja como texto». O corpo da exportação pronta leva os valores como número
+   JSON (`ColetorDeDadosJdbc`, `json_agg` de colunas `numeric`, repassado por `@JsonRawValue`). Sugestão: «Nos corpos da
+   API, fora os dados da exportação, todo valor…».
+
+**Sem refutação:** a ordem do desempate (prioridade igual, texto mais longo, menor id, sem olhar o campo); a trilha destes
+lançamentos; o expurgo (a primeira falha deixa o arquivo e os seguintes, com um registro de erro no log e sem nova
+tentativa; a queda depois do commit não registra); a pendência do `TODO.md`. O `api.yml` traz o mesmo texto dos bundles.
+Tudo por leitura; nenhum `task` rodado.

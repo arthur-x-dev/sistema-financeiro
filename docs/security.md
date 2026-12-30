@@ -147,7 +147,7 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 
 ## Dinheiro e saldo
 
-- Nos corpos, todo valor viaja como texto, junto da moeda: `{"amount": "10.50", "currency": "BRL"}`. Número JSON, casas a mais do que a
+- Nos corpos da API, fora os dados da exportação, todo valor viaja como texto, junto da moeda: `{"amount": "10.50", "currency": "BRL"}`. Número JSON, casas a mais do que a
   moeda tem e mais de 12 dígitos inteiros são recusados com 400. Na entrada, nada é arredondado.
 - Cada conta tem uma moeda só, que não muda, e o lançamento tem de usar a mesma. Não há conversão.
 - O valor do lançamento é maior que zero. O sentido (`CREDIT` ou `DEBIT`) diz se ele soma ou subtrai.
