@@ -24,6 +24,8 @@ public abstract class ComAgregador {
     /** Aceita e responde na hora. */
     public static final String NUBANK = "019b76da-a800-7000-8000-000000000001";
     public static final String C6 = "019b76da-a800-7000-8000-000000000002";
+    /** 500 depois de {@link #ESPERA_DO_LENTO_MS}. */
+    public static final String LENTO_E_FORA = "019b76da-a800-7000-8000-000000000003";
     /** Aceita e responde na hora; só o caso do clique duplo usa. */
     public static final String ITAU = "019b76da-a800-7000-8000-000000000004";
     /** Aceita depois de {@link #ESPERA_DO_LENTO_MS}. */
@@ -48,6 +50,8 @@ public abstract class ComAgregador {
                 .withBody("{\"accessToken\":\"test-token-de-cliente\",\"tokenType\":\"Bearer\",\"expiresIn\":3600}")));
         PROVEDOR.stubFor(post(urlPathEqualTo(CONEXOES)).atPriority(10).willReturn(aceite()));
         PROVEDOR.stubFor(de(LENTO).willReturn(aceite().withFixedDelay(ESPERA_DO_LENTO_MS)));
+        PROVEDOR.stubFor(de(LENTO_E_FORA).willReturn(aResponse().withStatus(500)
+                .withFixedDelay(ESPERA_DO_LENTO_MS)));
         PROVEDOR.stubFor(de(LIMITADO).willReturn(aResponse().withStatus(429).withHeader("Retry-After", "1")
                 .withBody("{\"code\":\"too_many_requests\",\"message\":\"test-mensagem-do-provedor\"}")));
         PROVEDOR.stubFor(de(FORA).willReturn(aResponse().withStatus(500).withBody("test-mensagem-do-provedor")));

@@ -92,6 +92,7 @@ class ConexaoServiceTest {
         private String referencia;
         private String motivo;
         private boolean aindaPendente = true;
+        private boolean mudouPorOutro;
         private RuntimeException falhaAoGravarOComeco;
 
         @Override
@@ -115,6 +116,9 @@ class ConexaoServiceTest {
         @Override
         public boolean changeStatus(UUID id, ConnectionStatus de, ConnectionStatus para, String razao, Instant quando) {
             passo("changeStatus " + de + " " + para);
+            if (mudouPorOutro) {
+                return false;
+            }
             motivo = razao;
             ConnectionView v = linhas.get(id);
             linhas.put(id, new ConnectionView(v.id(), v.institutionId(), v.provider(), para, razao,
@@ -364,6 +368,20 @@ class ConexaoServiceTest {
 
         assertThat(passos).containsExactly("1:insert", "1:trilha BANK_CONNECTION_CREATED", "1:outbox", "0:provedor",
                 "2:saveStart");
+    }
+
+    @Test
+    void deve_calar_a_trilha_e_o_evento_quando_o_erro_ja_nao_muda_o_estado() {
+        // prova (confronto): sem transição, nada é anunciado · mata: trilha e evento gravados sem a linha ter mudado
+        lembranca.mudouPorOutro = true;
+        provedor = () -> {
+            throw new ProviderUnavailableException();
+        };
+
+        assertThatThrownBy(this::iniciar).isInstanceOf(ServicoIndisponivelException.class);
+
+        assertThat(passos).containsExactly("1:insert", "1:trilha BANK_CONNECTION_CREATED", "1:outbox", "0:provedor",
+                "2:changeStatus PENDING ERROR");
     }
 
     @Test

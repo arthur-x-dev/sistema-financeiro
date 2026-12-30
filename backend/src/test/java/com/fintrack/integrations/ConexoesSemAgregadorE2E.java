@@ -12,6 +12,8 @@ import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.ProblemaHttp;
 import io.restassured.response.Response;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -69,5 +71,29 @@ class ConexoesSemAgregadorE2E {
         assertThat(lista.jsonPath().getList("content")).hasSize(2);
         assertThat(a.asString() + b.asString() + lista.asString())
                 .doesNotContain("test-ref-", "test-cifrado", "test-kid", "credential", "providerConnectionRef");
+    }
+
+    @Test
+    void deve_esconder_a_excluida_e_desempatar_pelo_id(ApiClient api) {
+        // prova (confronto): excluída não é lida nem contada, e o empate em created_at segue o id nas duas ordens ·
+        // mata: lista ou leitura sem o deleted_at; desempate sem o id ou invertido
+        Sessao s = consentida(api);
+        List<String> vivas = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            vivas.add(gravada(s.usuario(), "simulado"));
+        }
+        String excluida = gravada(s.usuario(), "simulado");
+        jdbc.update("update bank_connections set deleted_at = now() where id = cast(? as uuid)", excluida);
+        jdbc.update("update bank_connections set created_at = timestamptz '2026-01-10T12:00:00Z' where user_id = ?",
+                s.usuario());
+        vivas.sort(null);
+
+        Response padrao = ler(api, s, ROTA);
+
+        assertThat(padrao.jsonPath().getList("content.id", String.class)).containsExactlyElementsOf(vivas);
+        assertThat(padrao.jsonPath().getInt("page.totalElements")).isEqualTo(4);
+        assertThat(ler(api, s, ROTA + "?sort=createdAt,asc").jsonPath().getList("content.id", String.class))
+                .containsExactlyElementsOf(vivas);
+        ProblemaHttp.exige(ler(api, s, ROTA + "/" + excluida), 404, "not-found", ROTA + "/" + excluida);
     }
 }

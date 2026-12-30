@@ -105,7 +105,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.transactions.api.TagController.class,
     com.fintrack.transactions.api.TransferController.class,
     com.fintrack.transactions.api.attachments.AttachmentController.class,
-    com.fintrack.transactions.api.RecurrenceController.class})
+    com.fintrack.transactions.api.RecurrenceController.class,
+    com.fintrack.integrations.api.BankConnectionController.class,
+    com.fintrack.integrations.api.IntegrationProviderController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -230,7 +232,12 @@ class AcceptNaoAtendidoWebTest {
                     "startDate": "2026-02-10"}""", true),
             rota("PATCH", "/api/v1/recurrences/{id}", """
                     {"description": "Teste"}""", true),
-            rota("DELETE", "/api/v1/recurrences/{id}", null, false));
+            rota("DELETE", "/api/v1/recurrences/{id}", null, false),
+            rota("GET", "/api/v1/integrations/providers", null, true),
+            rota("GET", "/api/v1/bank-connections", null, true),
+            rota("POST", "/api/v1/bank-connections", """
+                    {"institutionId": "019b76da-a800-7000-8000-000000000001"}""", true),
+            rota("GET", "/api/v1/bank-connections/{id}", null, true));
 
     @Autowired
     MockMvc mvc;
@@ -285,6 +292,11 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.transactions.application.port.in.UpdateRecurrence editarRecorrencia;
     @MockitoBean com.fintrack.transactions.application.port.in.DeleteRecurrence excluirRecorrencia;
 
+    @MockitoBean com.fintrack.integrations.application.port.in.StartConnection iniciarConexao;
+    @MockitoBean com.fintrack.integrations.application.port.in.ListConnections listarConexoes;
+    @MockitoBean com.fintrack.integrations.application.port.in.FindConnection lerConexao;
+    @MockitoBean com.fintrack.integrations.application.port.in.ListProviders listarProvedores;
+
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
                 List.of("USER", "ADMIN"), UUID.randomUUID(), Instant.parse("2026-01-15T12:15:00Z"))));
@@ -298,7 +310,8 @@ class AcceptNaoAtendidoWebTest {
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
                         listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao,
                         listarTags, transferir, listarRecorrencias, criarRecorrencia, editarRecorrencia,
-                        excluirRecorrencia, anexos)
+                        excluirRecorrencia, anexos, iniciarConexao, listarConexoes, lerConexao,
+                        listarProvedores)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

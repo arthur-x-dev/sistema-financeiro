@@ -26,11 +26,17 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** M-0064: o clique duplo, o provedor fora de transação e a pessoa que muda de ideia no meio. */
 @E2ETest
+@ExtendWith(OutputCaptureExtension.class)
 @Tag("concorrencia")
 class ConexaoConcorrenteIT extends ComAgregador {
 
@@ -79,10 +85,93 @@ class ConexaoConcorrenteIT extends ComAgregador {
 
     /** Dispara o POST no provedor lento e devolve o controle quando ele já foi chamado. */
     private Future<Response> noMeio(ExecutorService pool, ApiClient api, Sessao s) {
-        int antes = chamadasCom(LENTO);
-        Future<Response> resposta = pool.submit(() -> iniciar(api, s, LENTO));
-        Awaits.PADRAO.until(() -> chamadasCom(LENTO) > antes);
+        return noMeio(pool, api, s, LENTO);
+    }
+
+    private Future<Response> noMeio(ExecutorService pool, ApiClient api, Sessao s, String instituicao) {
+        int antes = chamadasCom(instituicao);
+        Future<Response> resposta = pool.submit(() -> iniciar(api, s, instituicao));
+        Awaits.PADRAO.until(() -> chamadasCom(instituicao) > antes);
         return resposta;
+    }
+
+    private int eventos(Object conexao) {
+        return jdbc.queryForObject("select count(*) from outbox_events where aggregate_id = ?", Integer.class,
+                conexao);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"status = 'REVOKED'", "deleted_at = now()"})
+    void deve_recusar_sem_tocar_na_linha_que_mudou_enquanto_o_provedor_respondia(String mudanca, ApiClient api)
+            throws Exception {
+        // prova (confronto): a segunda gravação é condicional no banco · mata: UPDATE do começo sem o estado ou sem o
+        // deleted_at, que grava na linha que outro mudou e devolve o handoff
+        Sessao s = consentida(api);
+        ExecutorService thread = Executors.newSingleThreadExecutor();
+        try {
+            Future<Response> resposta = noMeio(thread, api, s);
+            jdbc.update("update bank_connections set " + mudanca + " where user_id = ?", s.usuario());
+
+            Response r = resposta.get(30, TimeUnit.SECONDS);
+
+            ProblemaHttp.exige(r, 409, "conflict", ROTA);
+            assertThat(r.asString()).doesNotContain("handoff");
+        } finally {
+            thread.shutdownNow();
+        }
+        assertThat(linhas(s)).singleElement().satisfies(l -> {
+            assertThat(l).containsEntry("provider_connection_ref", null).containsEntry("com_credencial", false);
+            assertThat(eventos(l.get("id"))).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void deve_manter_o_estado_que_outro_gravou_quando_o_provedor_falha_depois(ApiClient api) throws Exception {
+        // prova (confronto): o ERROR só vale para a pendente · mata: UPDATE do estado sem a condição no estado antigo
+        Sessao s = consentida(api);
+        ExecutorService thread = Executors.newSingleThreadExecutor();
+        try {
+            Future<Response> resposta = noMeio(thread, api, s, LENTO_E_FORA);
+            jdbc.update("update bank_connections set status = 'ACTIVE' where user_id = ?", s.usuario());
+
+            ProblemaHttp.exige(resposta.get(30, TimeUnit.SECONDS), 503, "provider-unavailable", ROTA);
+        } finally {
+            thread.shutdownNow();
+        }
+        assertThat(linhas(s)).singleElement().satisfies(l -> {
+            assertThat(l).containsEntry("status", "ACTIVE").containsEntry("status_reason", null);
+            assertThat(eventos(l.get("id"))).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void deve_responder_500_sem_repetir_a_referencia_quando_o_provedor_a_da_a_duas_conexoes(ApiClient comContrato,
+            CapturedOutput log) throws Exception {
+        // prova (confronto): a violação da referência única não leva o texto do banco ao log · mata: relançar a
+        // DataIntegrityViolationException, cujo detalhe traz a referência; 409 como se fosse clique duplo
+        ApiClient api = ApiClient.semContrato(comContrato.porta());
+        Sessao s = consentida(api);
+        Sessao outra = consentida(api);
+        ExecutorService thread = Executors.newSingleThreadExecutor();
+        String referencia;
+        Response r;
+        try {
+            Future<Response> resposta = noMeio(thread, api, s);
+            referencia = "sim-" + linhas(s).get(0).get("id");
+            jdbc.update("insert into bank_connections (id, user_id, provider, provider_connection_ref, status, "
+                    + "created_at, updated_at, version) values (gen_random_uuid(), ?, 'simulado', ?, 'ACTIVE', now(), "
+                    + "now(), 0)", outra.usuario(), referencia);
+            r = resposta.get(30, TimeUnit.SECONDS);
+        } finally {
+            thread.shutdownNow();
+        }
+
+        ProblemaHttp.exige(r, 500, "internal", ROTA);
+        assertThat(r.asString()).doesNotContain(referencia, "handoff");
+        assertThat(log.getAll()).contains("violacao ao gravar o comeco da conexao")
+                .doesNotContain(referencia, "test-credencial-", "test-handoff-");
+        assertThat(linhas(s)).singleElement().satisfies(l -> assertThat(l).containsEntry("status", "PENDING")
+                .containsEntry("provider_connection_ref", null).containsEntry("com_credencial", false));
     }
 
     @Test

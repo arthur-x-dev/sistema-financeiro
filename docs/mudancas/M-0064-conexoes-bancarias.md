@@ -177,3 +177,46 @@ Escrito pela recomendada (**R**) de cada um.
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### Confronto, 2026-12-30 (`f684648`..`1fdc24e`): **CONFORME**
+
+O código cumpre o «Como» e o diff não altera teste. Há um erro da expectativa, causa proposta **`E`**, corrigido aqui: dois
+testes que listam tudo ficaram de fora. `AcceptNaoAtendidoWebTest` ganhou os dois controllers e as quatro rotas;
+`ContratoPublicadoTest` ganhou em `OMITIVEIS` os campos omitidos quando nulos (padrão do repositório, `NON_NULL`).
+
+**Conferido**
+- 584 casos verdes com os novos: `ArchitectureRulesTest`, contrato, serviço, fatia, concorrência, ponta a ponta e credencial no
+  banco. Depois, `IndicesERestricoesIT` e LGPD. `cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop principal.
+- Segredo: `handoff`, referência e credencial fora de log, trilha, outbox, erro, `toString()` das respostas e `api.yml`; os erros
+  da porta não têm causa.
+- Sem agregador nem cofre a aplicação sobe; o `GET` não depende deles.
+
+**Casos acrescentados**
+- A linha muda enquanto o provedor responde (estado ou exclusão): 409 sem gravar; com o provedor falhando, o estado do outro fica.
+- O provedor dá a referência de outra conexão: 500, sem a referência no log, e a linha fica `PENDING` sem credencial.
+- Excluída não é lida nem contada; desempate por `id` nas duas ordens (saiu de «Sem cobertura»).
+- Sem transição, não há trilha nem evento.
+
+**Mutantes**, um por vez, todos mortos: começo gravado sem conferir o estado; estado mudado sem conferir o de origem; violação
+relançada com o texto do banco; lista e leitura sem `deleted_at`; desempate invertido; trilha sem transição; recusa da segunda
+transação virando 201; expurgo sem o ouvinte. Os demais `mata:` declarados não foram aplicados.
+
+**Lacunas, sem defeito contra o que está escrito** (salvo onde dito, vistas na leitura, sem medir)
+- Consentimento retirado ou exclusão pedida **entre** a conferência e o commit da segunda transação (leitura sem trava): a linha
+  fica `PENDING` com credencial, e o `handoff` é entregue. Quem conserta é a varredura da M-0069.
+- O `POST` prende uma thread do servidor enquanto o provedor responde. Não há limite por pessoa (G4), e cada uma tem até 9
+  pendentes em voo; pela conta, cerca de 23 contas ocupariam as 200 threads. O circuito não corta resposta lenta com sucesso.
+- As violações do `insert` são reconhecidas pelo nome da restrição entre aspas. Um Postgres com mensagens em francês ou alemão
+  usa outras aspas, e o 409 e o 400 virariam 500. Não reproduzido: a imagem usada só responde em inglês. O nome vem pronto em
+  `ServerErrorMessage.getConstraint()`.
+- `{"institutionId":""}` responde 201 sem instituição (medido), e o contrato diz UUID ou nulo.
+- Com conector e sem cofre, `providers` lista o agregador e o `POST` é 503.
+
+**Para as próximas**
+- **M-0065:** com `accounts.bank_connection_id`, o expurgo das contas tem de vir antes; os ouvintes de `AccountPurging` não têm
+  ordem.
+- **M-0067:** conferir usuário e consentimento antes de chamar o provedor; a `PENDING` pode não ter referência nem credencial; não
+  logar `ConnectionStart`, cujo `toString()` leva a referência.
+- **M-0069:** a varredura inclui as `PENDING` com credencial. Se a segunda transação falha, o que o provedor emitiu se perde; o
+  `DELETE` de uma `PENDING` em voo faria o mesmo (`saveStart` falso descarta a credencial) e precisa revogar lá. A `PENDING`
+  presa, inclusive pela referência repetida, dá 409 na instituição até expirar.
