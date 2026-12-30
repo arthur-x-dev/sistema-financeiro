@@ -31,7 +31,8 @@ import org.yaml.snakeyaml.Yaml;
  * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
  * contrato, presente e futura: o par {@code field}/{@code message} de cada 400 sai da aplicação real quando aquele campo
  * do pedido de exemplo é estragado; e, nas rotas com parâmetro no caminho, pedir o {@code instance} do exemplo devolve o
- * status e o código dele. O cliente vai sem o filtro de contrato porque manda pedido inválido de propósito.
+ * status e o código dele. O 409 de versão é a exceção: precisa de um recurso, e o instance é o dele. O cliente vai sem o
+ * filtro de contrato porque manda pedido inválido de propósito.
  */
 @E2ETest
 @Tag("contrato")
@@ -40,6 +41,10 @@ class ExemplosDeErroReaisE2E {
     private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
     /** Marca «tirar do pedido», diferente de mandar {@code null}. */
     private static final Object AUSENTE = new Object();
+    /** O id que o {@code OpenApiConfig} põe no instance do exemplo quando a rota não declara um próprio. */
+    private static final String ID_DE_EXEMPLO = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    /** Versão bem formada que nenhum recurso recém-criado tem. */
+    private static final String VERSAO_VELHA = "\"999999\"";
 
     @Autowired
     JdbcTemplate jdbc;
@@ -98,10 +103,16 @@ class ExemplosDeErroReaisE2E {
                 }
                 for (Map<String, Object> exemplo : exemplos(o, status)) {
                     String instance = String.valueOf(exemplo.get("instance"));
-                    // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
-                    Pedido base = pedido(o, Recurso.NENHUM);
-                    Response r = enviar(api, o, status.equals("401") ? null : token,
-                            new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo()));
+                    Pedido tentativa;
+                    if (conflitoDeVersao(o, status, instance)) {
+                        tentativa = comVersaoVelha(api, o, token);
+                        instance = tentativa.caminho();
+                    } else {
+                        // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
+                        Pedido base = pedido(o, Recurso.NENHUM);
+                        tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo());
+                    }
+                    Response r = enviar(api, o, status.equals("401") ? null : token, tentativa);
                     String visto = r.statusCode() + " " + r.asString();
                     if (r.statusCode() != Integer.parseInt(status)
                             || !instance.equals(r.jsonPath().getString("instance"))
@@ -112,6 +123,30 @@ class ExemplosDeErroReaisE2E {
             }
             assertThat(errados).isEmpty();
         }));
+    }
+
+    /**
+     * O 409 de uma rota com {@code If-Match} cujo exemplo usa o id genérico: ninguém o provoca sem um recurso, porque o id
+     * que não existe é 404. Rota que declara um id próprio ({@code @ExemploDeCaminho}) é pedida no instance dela.
+     */
+    private static boolean conflitoDeVersao(Operacao o, String status, String instance) {
+        return status.equals("409")
+                && parametros(o).stream().anyMatch(p -> "If-Match".equals(p.get("name")))
+                && instance.equals(o.caminho().replaceAll("\\{[^}]+}", ID_DE_EXEMPLO));
+    }
+
+    /**
+     * O pedido de exemplo sobre o recurso prévio da matriz, com a versão velha.
+     * prova: o 409 publicado é uma resposta da rota · mata: versão não conferida (200); conflito respondido como 404
+     */
+    private Pedido comVersaoVelha(ApiClient api, Operacao o, String token) {
+        Recurso recurso = recursoPrevio(api, o, token);
+        Pedido base = pedido(o, recurso);
+        assertThat(base.caminho()).as("%s: sem o recurso prévio na matriz", o).doesNotContain(ID_DE_EXEMPLO)
+                .isEqualTo(PreparosDaMatriz.caminho(linhaDe(o), recurso));
+        Map<String, Object> cabecalhos = new LinkedHashMap<>(base.cabecalhos());
+        cabecalhos.put("If-Match", VERSAO_VELHA);
+        return new Pedido(base.caminho(), base.consulta(), cabecalhos, base.corpo());
     }
 
     // ---- estragar o pedido ------------------------------------------------------------------------------------
@@ -178,10 +213,15 @@ class ExemplosDeErroReaisE2E {
 
     /** M-0046: o mesmo recurso prévio da matriz, criado pelo dono do token; rota pública não tem. */
     private static Recurso recursoPrevio(ApiClient api, Operacao o, String token) {
+        MatrizDeAutorizacao.Linha linha = linhaDe(o);
+        return linha == null || linha.nivel() == Nivel.PUBLICO ? Recurso.NENHUM
+                : PreparosDaMatriz.de(linha).semente().criar(api, token);
+    }
+
+    private static MatrizDeAutorizacao.Linha linhaDe(Operacao o) {
         return MatrizDeAutorizacao.LINHAS.stream()
-                .filter(l -> l.nivel() != Nivel.PUBLICO && l.metodo().equalsIgnoreCase(o.metodo())
-                        && l.caminho().equals(o.caminho()))
-                .findFirst().map(l -> PreparosDaMatriz.de(l).semente().criar(api, token)).orElse(Recurso.NENHUM);
+                .filter(l -> l.metodo().equalsIgnoreCase(o.metodo()) && l.caminho().equals(o.caminho()))
+                .findFirst().orElse(null);
     }
 
     private Pedido pedido(Operacao o, Recurso recurso) {

@@ -39,7 +39,10 @@ class ContratoPublicadoTest {
     private static final Set<String> OMITIVEIS = Set.of(
             "ConsentResponse.policyVersion", "ConsentResponse.grantedAt", "ConsentResponse.revokedAt",
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
-            "Problema.errors");
+            "Problema.errors",
+            // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
+            "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
+            "AccountResponse.closingDay", "AccountResponse.dueDay");
 
     private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
             Map<String, Object> corpo) {
@@ -49,6 +52,23 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_dar_a_cada_operacao_um_nome_proprio_sem_o_sufixo_de_colisao() {
+        // prova: o operationId é o nome do método no cliente gerado · mata: dois métodos com o mesmo nome, que o
+        // springdoc publica como «nome_1», e que mudam de dono quando a ordem das rotas muda
+        List<String> nomes = new ArrayList<>();
+        for (Object caminho : mapa(doc.get("paths")).values()) {
+            for (Map.Entry<String, Object> op : mapa(caminho).entrySet()) {
+                if (METODOS.contains(op.getKey())) {
+                    nomes.add(String.valueOf(mapa(op.getValue()).get("operationId")));
+                }
+            }
+        }
+
+        assertThat(nomes).as("operationId no api.yml").isNotEmpty().doesNotHaveDuplicates()
+                .noneMatch(nome -> nome.matches(".*_\\d+"));
+    }
 
     @Test
     void deve_dizer_em_todo_429_da_senha_atual_que_a_contagem_e_das_tres_operacoes() throws IOException {

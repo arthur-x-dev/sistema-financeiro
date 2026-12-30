@@ -754,6 +754,197 @@ paths:
                       indicado e tente de novo.
                     instance: /api/v1/auth/login
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/accounts:
+    get:
+      tags:
+      - account-controller
+      summary: Lista as contas de quem está autenticado
+      operationId: listarContas
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name ou createdAt, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      - name: type
+        in: query
+        description: Só as contas deste tipo; vazio não filtra.
+        required: false
+        schema:
+          type: string
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+        example: CHECKING
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaAccountResponse"
+              examples:
+                contas:
+                  description: contas
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      type: CHECKING
+                      name: Conta corrente
+                      numberLast4: "1234"
+                      openingBalance:
+                        amount: "100.00"
+                        currency: BRL
+                      balance:
+                        amount: "100.00"
+                        currency: BRL
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - account-controller
+      summary: Cria uma conta ou um cartão
+      operationId: criarConta
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+            examples:
+              criacao:
+                description: criacao
+                value:
+                  type: CHECKING
+                  name: Conta corrente
+                  openingBalance:
+                    amount: "100.00"
+                    currency: BRL
+                  numberLast4: "1234"
+        required: true
+      responses:
+        "201":
+          description: "Conta criada, com o saldo igual à abertura."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: type
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me:
     get:
       tags:
@@ -1004,6 +1195,300 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/accounts/{id}:
+    get:
+      tags:
+      - account-controller
+      summary: Mostra uma conta
+      operationId: lerConta
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: "A conta. A ETag traz a versão dela, para o If-Match da pró\
+            xima edição."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    delete:
+      tags:
+      - account-controller
+      summary: Exclui uma conta
+      operationId: excluirContaFinanceira
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Conta excluída.
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - account-controller
+      summary: Edita uma conta
+      description: Campo ausente fica como está; null limpa só um campo opcional.
+        O tipo e a moeda não mudam. Mudar o saldo de abertura desloca o saldo pela
+        diferença.
+      operationId: editarConta
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura da conta, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountRequest"
+            examples:
+              edicao:
+                description: edicao
+                value:
+                  name: Conta principal
+        required: true
+      responses:
+        "200":
+          description: "A conta já alterada, com a ETag nova."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: "Corpo inválido, ou If-Match ausente ou malformado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: A conta mudou depois da versão do If-Match; nada foi gravado.
+            Leia de novo e repita.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/data-exports/{id}:
     get:
       tags:
@@ -1094,6 +1579,92 @@ paths:
                     status: 404
                     detail: O recurso pedido não foi encontrado.
                     instance: /api/v1/users/me/data-exports/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/institutions:
+    get:
+      tags:
+      - institution-controller
+      summary: Lista as instituições que uma conta pode apontar
+      operationId: listarInstituicoes
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaInstitutionResponse"
+              examples:
+                instituicoes:
+                  description: instituicoes
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      name: Nubank
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/institutions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/institutions
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -1607,6 +2178,130 @@ components:
       required:
       - email
       - password
+    CreateAccountRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          description: Tipo da conta; não muda depois da criação.
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+          example: CHECKING
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+          example: Conta corrente
+          maxLength: 100
+          minLength: 1
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        institutionId:
+          type: string
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type: string
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+          example: "1234"
+          pattern: "^[0-9]{4}$"
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+        closingDay:
+          type: integer
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+        dueDay:
+          type: integer
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+      required:
+      - name
+      - openingBalance
+      - type
+    Money:
+      type: object
+      properties:
+        amount:
+          type: string
+        currency:
+          type: string
+      required:
+      - amount
+      - currency
+    AccountResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          description: Tipo da conta; não muda depois da criação.
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+        institutionId:
+          type: string
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type: string
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        balance:
+          $ref: "#/components/schemas/Money"
+          description: Saldo atual. Cartão com fatura aberta tem saldo negativo.
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+        closingDay:
+          type: integer
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+        dueDay:
+          type: integer
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+        version:
+          type: integer
+          format: int64
+          description: "Versão dos dados da conta, a mesma da ETag."
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a conta foi criada.
+      required:
+      - balance
+      - createdAt
+      - id
+      - name
+      - openingBalance
+      - type
+      - version
     UpdateProfileRequest:
       type: object
       properties:
@@ -1663,6 +2358,54 @@ components:
       - locale
       - roles
       - timezone
+    UpdateAccountRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+          example: Conta principal
+          maxLength: 100
+          minLength: 1
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        institutionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type:
+          - string
+          - "null"
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+          example: "1234"
+          pattern: "^[0-9]{4}$"
+        creditLimit:
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+          oneOf:
+          - $ref: "#/components/schemas/Money"
+          - type: "null"
+        closingDay:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+        dueDay:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
     DataExportResponse:
       type: object
       properties:
@@ -1713,6 +2456,50 @@ components:
       required:
       - consents
       - currentPolicyVersion
+    InstitutionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Nome da instituição.
+      required:
+      - id
+      - name
+    Metadados:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+      required:
+      - number
+      - size
+      - totalElements
+      - totalPages
+    PaginaInstitutionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstitutionResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
     AdminUserResponse:
       type: object
       properties:
@@ -1750,26 +2537,6 @@ components:
       - id
       - roles
       - status
-    Metadados:
-      type: object
-      properties:
-        number:
-          type: integer
-          format: int32
-        size:
-          type: integer
-          format: int32
-        totalElements:
-          type: integer
-          format: int64
-        totalPages:
-          type: integer
-          format: int32
-      required:
-      - number
-      - size
-      - totalElements
-      - totalPages
     PaginaAdminUserResponse:
       type: object
       properties:
@@ -1777,6 +2544,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AdminUserResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaAccountResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountResponse"
         page:
           $ref: "#/components/schemas/Metadados"
       required:

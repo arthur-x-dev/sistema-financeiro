@@ -587,4 +587,103 @@ class IndicesERestricoesIT {
         }
         assertThat(plano.toString()).contains("Index Cond: (parent_id = $1)");
     }
+
+    // ---- M-0047: institutions e accounts (V10) -----------------------------------------------------------------
+
+    private static String conta(UUID dono, String colunas, String valores) {
+        return "insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
+                + "balance_updated_at, created_at, updated_at, version" + colunas + ") values ('" + UUID.randomUUID()
+                + "', '" + dono + "', 'CHECKING', 'Teste', 0, -1, 'BRL', now(), now(), now(), 0" + valores + ")";
+    }
+
+    @Test
+    void deve_ter_as_colunas_das_duas_tabelas_quando_a_v10_roda() throws SQLException {
+        // prova: o DER com as diferenças da D2 · mata: coluna a mais (as de conexão são da Fase 3), a menos ou anulável
+        // onde não pode; dinheiro fora de NUMERIC(19,4)
+        String instante = "timestamp with time zone NOT NULL";
+        assertThat(colunas("institutions", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("name", "text NOT NULL"), Map.entry("ispb", "character NULL"),
+                Map.entry("logo_url", "text NULL"), Map.entry("created_at", instante),
+                Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL")));
+        assertThat(colunas("accounts", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("institution_id", "uuid NULL"),
+                Map.entry("type", "text NOT NULL"), Map.entry("name", "text NOT NULL"),
+                Map.entry("number_masked", "text NULL"), Map.entry("opening_balance", "numeric NOT NULL"),
+                Map.entry("balance", "numeric NOT NULL"), Map.entry("balance_currency", "character NOT NULL"),
+                Map.entry("balance_updated_at", instante), Map.entry("credit_limit", "numeric NULL"),
+                Map.entry("closing_day", "smallint NULL"), Map.entry("due_day", "smallint NULL"),
+                Map.entry("created_at", instante), Map.entry("updated_at", instante),
+                Map.entry("created_by", "uuid NULL"), Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(consulta("select distinct numeric_precision || ',' || numeric_scale as forma from "
+                + "information_schema.columns where table_name = 'accounts' and data_type = 'numeric'"))
+                .extracting(l -> l.get("forma")).containsExactly("19,4");
+        assertThat(colunasDaChavePrimaria("institutions")).containsExactly("id");
+        assertThat(colunasDaChavePrimaria("accounts")).containsExactly("id");
+    }
+
+    @Test
+    void deve_carregar_as_instituicoes_da_d11_sem_ispb() throws SQLException {
+        // prova: a lista aprovada; o ispb só entra conferido na fonte oficial · mata: ispb inventado; nome a mais
+        assertThat(consulta("select name, ispb from institutions")).allSatisfy(l -> assertThat(l.get("ispb")).isNull())
+                .extracting(l -> l.get("name")).containsExactlyInAnyOrder("Nubank", "C6 Bank", "Banco do Brasil",
+                        "Itaú", "Bradesco", "Santander", "Caixa", "Inter");
+    }
+
+    @Test
+    void deve_recusar_no_banco_o_que_a_conta_nao_pode_ter() throws SQLException {
+        // prova: CHECKs e FKs seguram o que escapar do caso de uso · mata: sem um dos CHECKs; FK ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        String cartao = conta(dono, ", credit_limit, closing_day, due_day, number_masked", ", 1, 1, 31, '0042'")
+                .replace("'CHECKING'", "'CREDIT_CARD'");
+        executar(cartao);
+        executar(conta(dono, "", ""));
+
+        recusado(conta(dono, "", "").replace("'CHECKING'", "'BANK'"), "23514");
+        recusado(conta(dono, "", "").replace("'BRL'", "'brl'"), "23514");
+        recusado(conta(dono, ", number_masked", ", '12345'"), "23514");
+        recusado(conta(dono, ", credit_limit", ", 1"), "23514");
+        recusado(conta(dono, ", closing_day", ", 5"), "23514");
+        recusado(conta(dono, ", due_day", ", 5"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 0, 1, 31,"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 1, 0, 31,"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 1, 1, 32,"), "23514");
+        recusado(conta(UUID.randomUUID(), "", ""), "23503");
+        recusado(conta(dono, ", institution_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado("delete from users where id = '" + dono + "'", "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.accounts'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+    }
+
+    @Test
+    void deve_ter_o_indice_parcial_do_dono_e_indice_que_serve_as_duas_fks_de_accounts() throws SQLException {
+        // prova: o índice do ADR-0001 e um índice por FK, inclusive para a linha excluída que o expurgo apaga · mata:
+        // só o índice parcial em user_id; institution_id sem índice
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'accounts'"))
+                .extracting(l -> l.get("indexdef")).anySatisfy(def -> assertThat(def)
+                        .contains("(user_id)").containsPattern("(?i)WHERE \\(*deleted_at IS NULL\\)*"));
+        for (String coluna : List.of("user_id", "institution_id")) {
+            StringBuilder plano = new StringBuilder();
+            try (Connection c = banco.getConnection(); Statement st = c.createStatement()) {
+                st.execute("set enable_seqscan = off");
+                st.execute("set plan_cache_mode = force_generic_plan");
+                st.execute("prepare fk_de_accounts (uuid) as select 1 from only accounts x where x." + coluna
+                        + " = $1 for key share of x");
+                try (ResultSet rs = st.executeQuery("explain (costs off) execute fk_de_accounts ('"
+                        + UUID.randomUUID() + "')")) {
+                    while (rs.next()) {
+                        plano.append(rs.getString(1)).append('\n');
+                    }
+                } finally {
+                    st.execute("deallocate fk_de_accounts");
+                    st.execute("reset enable_seqscan");
+                    st.execute("reset plan_cache_mode");
+                }
+            }
+            assertThat(plano.toString()).as(coluna).contains("Index Cond: (" + coluna + " = $1)");
+        }
+    }
 }

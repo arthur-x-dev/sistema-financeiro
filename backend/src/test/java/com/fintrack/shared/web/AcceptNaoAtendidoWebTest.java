@@ -9,6 +9,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fintrack.accounts.application.port.in.CreateAccount;
+import com.fintrack.accounts.application.port.in.DeleteAccount;
+import com.fintrack.accounts.application.port.in.FindAccount;
+import com.fintrack.accounts.application.port.in.ListAccounts;
+import com.fintrack.accounts.application.port.in.ListInstitutions;
+import com.fintrack.accounts.application.port.in.UpdateAccount;
 import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.AuthenticatedUser;
 import com.fintrack.auth.application.port.in.ChangeOwnPassword;
@@ -82,7 +88,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.auth.api.PedidoDeExportacaoController.class, com.fintrack.auth.api.RefreshController.class,
     com.fintrack.users.api.ConsentController.class,
     com.fintrack.users.api.DataExportController.class, com.fintrack.users.api.MeController.class,
-    com.fintrack.users.api.admin.AdminUsersController.class})
+    com.fintrack.users.api.admin.AdminUsersController.class,
+    com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -151,7 +158,15 @@ class AcceptNaoAtendidoWebTest {
             rota("POST", "/api/v1/users/me/data-exports", """
                     {"currentPassword": "test-senha-longa-12345"}""", true),
             rota("GET", "/api/v1/users/me/data-exports/{id}", null, true),
-            rota("GET", "/api/v1/admin/users", null, true));
+            rota("GET", "/api/v1/admin/users", null, true),
+            rota("GET", "/api/v1/institutions", null, true),
+            rota("GET", "/api/v1/accounts", null, true),
+            rota("POST", "/api/v1/accounts", """
+                    {"type": "CASH", "name": "Teste", "openingBalance": {"amount": "1.00", "currency": "BRL"}}""", true),
+            rota("GET", "/api/v1/accounts/{id}", null, true),
+            rota("PATCH", "/api/v1/accounts/{id}", """
+                    {"name": "Teste"}""", true),
+            rota("DELETE", "/api/v1/accounts/{id}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -178,6 +193,12 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean RequestOwnDataExport pedirExportacao;
     @MockitoBean FindDataExport lerExportacao;
     @MockitoBean ListUsers listarUsuarios;
+    @MockitoBean ListInstitutions listarInstituicoes;
+    @MockitoBean CreateAccount criarConta;
+    @MockitoBean FindAccount lerConta;
+    @MockitoBean ListAccounts listarContas;
+    @MockitoBean UpdateAccount editarConta;
+    @MockitoBean DeleteAccount excluirDeConta;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -187,7 +208,8 @@ class AcceptNaoAtendidoWebTest {
     private long chamadasAosCasosDeUso() {
         return Stream.of(registrar, limite, login, refresh, logout, pedirRedefinicao, redefinir, trocarSenha,
                         excluirConta, lerPerfil, editarPerfil, listarConsentimentos, conceder, revogar, pedirExportacao,
-                        lerExportacao, listarUsuarios)
+                        lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
+                        excluirDeConta)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

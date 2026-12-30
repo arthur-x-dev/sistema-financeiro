@@ -110,6 +110,8 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0047** (instituições e contas): fechada CONFORME em 2026-12-30. Causa proposta para o `excluirConta_1` no contrato, a confirmar pelo
+  Arthur: `I`.
 - [x] **M-0046** (dinheiro no kernel e preparo dos testes da Fase 2): fechada CONFORME em 2026-12-30.
 - [x] **M-0017** (documentação do backend da Fase 1): fechada CONFORME no 2º confronto em 2026-12-29. O `task test` confere o `README.md` e o
   `docs/security.md` contra o código, e o `task smoke` executa o roteiro. Causas do 1º, propostas e a confirmar pelo Arthur: `I` e `E`.

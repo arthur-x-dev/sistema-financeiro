@@ -38,7 +38,10 @@ class LgpdColetaIT {
             "password_reset_tokens", Set.of("id", "user_id", "expires_at", "used_at"),
             "data_exports", Set.of("id", "user_id", "status", "requested_at", "completed_at", "expires_at"),
             "audit_log", Set.of("id", "actor_user_id", "action", "entity_type", "entity_id", "occurred_at",
-                    "correlation_id", "details"));
+                    "correlation_id", "details"),
+            "accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
+                    "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
+                    "created_at", "updated_at", "created_by", "version", "deleted_at"));
 
     @BeforeAll
     static void migrar() {
@@ -86,12 +89,17 @@ class LgpdColetaIT {
         jdbc.update("insert into data_exports (id, user_id, status, content, requested_at, completed_at, expires_at) "
                 + "values (?, ?, 'READY', ?::jsonb, now(), now(), now())", export, dono,
                 "{\"x\":\"" + conteudo + "\"}");
+        // excluída: continua sendo dado da pessoa e sai na exportação
+        UUID conta = UUID.randomUUID();
+        jdbc.update("insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
+                + "balance_updated_at, created_at, updated_at, version, deleted_at) values (?, ?, 'CASH', 'Teste', 1, "
+                + "1, 'BRL', now(), now(), now(), 1, now())", conta, dono);
         jdbc.update("insert into audit_log (actor_user_id, action, entity_type, entity_id, occurred_at, "
                 + "correlation_id, ip_hash, details) values (?, 'TESTE_ACAO', 'teste', ?, now(), 'test-correlacao', "
                 + "convert_to(?, 'UTF8'), '{\"purpose\":\"TERMS\"}')", dono, entidade, ip);
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
-                        export.toString(), entidade.toString()),
+                        export.toString(), entidade.toString(), conta.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }
