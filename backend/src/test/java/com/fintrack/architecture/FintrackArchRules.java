@@ -35,6 +35,13 @@ final class FintrackArchRules {
             "auth", "users", "accounts", "transactions", "categories", "budgets", "integrations", "notifications",
             "reports");
 
+    /**
+     * Módulos do ADR-0001 que ainda não têm nenhuma classe: só as regras deles podem não casar nada (M-0046). Quem faz
+     * um módulo nascer o tira daqui, na expectativa; o {@code ArchitectureRulesTest} cobra a lista nos dois sentidos.
+     */
+    static final Set<String> NAO_NASCIDOS = Set.of(
+            "budgets", "integrations", "reports");
+
     private static final Set<String> PONTO_FLUTUANTE = Set.of("double", "float", "java.lang.Double", "java.lang.Float");
 
     private FintrackArchRules() {
@@ -94,7 +101,8 @@ final class FintrackArchRules {
         for (String modulo : MODULOS) {
             ArchRule porModulo = noClasses().that().resideInAPackage(raiz + "." + modulo + "..")
                     .should().dependOnClassesThat(deOutroModuloForaDaApiPublica(raiz, modulo))
-                    .as("R4: " + modulo + " só usa application.port.in e domain.event dos outros módulos");
+                    .as("R4: " + modulo + " só usa application.port.in e domain.event dos outros módulos")
+                    .allowEmptyShould(podeFicarVazio(raiz, modulo));
             regra = regra == null ? CompositeArchRule.of(porModulo) : regra.and(porModulo);
         }
         ArchRule sharedIsolado = noClasses().that().resideInAPackage(raiz + ".shared..")
@@ -109,6 +117,11 @@ final class FintrackArchRules {
                 MODULOS.stream().anyMatch(outro -> !outro.equals(proprio) && pertence(c, raiz, outro))
                         && !c.getPackageName().contains(".application.port.in")
                         && !c.getPackageName().contains(".domain.event"));
+    }
+
+    /** As violações plantadas não têm todos os módulos: lá, o pacote de um módulo pode não existir. */
+    private static boolean podeFicarVazio(String raiz, String modulo) {
+        return !raiz.equals("com.fintrack") || NAO_NASCIDOS.contains(modulo);
     }
 
     private static boolean pertence(JavaClass c, String raiz, String modulo) {
@@ -131,7 +144,8 @@ final class FintrackArchRules {
                         MODULOS.stream().anyMatch(m -> !m.equals("reports") && pertence(c, raiz, m))
                                 && !(c.getPackageName().contains(".application.port.in")
                                         && c.getName().split("\\$")[0].endsWith("Query"))))
-                .as("R6a: reports só lê (*Query)");
+                .as("R6a: reports só lê (*Query)")
+                .allowEmptyShould(podeFicarVazio(raiz, "reports"));
         ArchRule ninguemDependeDeReports = noClasses()
                 .that().resideInAPackage(raiz + "..").and().resideOutsideOfPackage(raiz + ".reports..")
                 .should().dependOnClassesThat().resideInAPackage(raiz + ".reports..")

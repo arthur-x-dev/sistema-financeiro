@@ -39,7 +39,18 @@ class ContratoPublicadoTest {
     private static final Set<String> OMITIVEIS = Set.of(
             "ConsentResponse.policyVersion", "ConsentResponse.grantedAt", "ConsentResponse.revokedAt",
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
-            "Problema.errors");
+            "CategoryResponse.parentId",
+            "Problema.errors",
+            // M-0054: só a perna de uma transferência o traz
+            "TransactionResponse.transferGroupId",
+            // M-0055: só a parcela os traz
+            "TransactionResponse.installmentGroupId", "TransactionResponse.installmentNumber",
+            "TransactionResponse.installmentTotal",
+            // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
+            "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
+            "AccountResponse.closingDay", "AccountResponse.dueDay",
+            // M-0049: o lançamento sem estabelecimento, sem categoria ou sem nota
+            "TransactionResponse.merchantName", "TransactionResponse.categoryId", "TransactionResponse.notes");
 
     private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
             Map<String, Object> corpo) {
@@ -49,6 +60,23 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_dar_a_cada_operacao_um_nome_proprio_sem_o_sufixo_de_colisao() {
+        // prova: o operationId é o nome do método no cliente gerado · mata: dois métodos com o mesmo nome, que o
+        // springdoc publica como «nome_1», e que mudam de dono quando a ordem das rotas muda
+        List<String> nomes = new ArrayList<>();
+        for (Object caminho : mapa(doc.get("paths")).values()) {
+            for (Map.Entry<String, Object> op : mapa(caminho).entrySet()) {
+                if (METODOS.contains(op.getKey())) {
+                    nomes.add(String.valueOf(mapa(op.getValue()).get("operationId")));
+                }
+            }
+        }
+
+        assertThat(nomes).as("operationId no api.yml").isNotEmpty().doesNotHaveDuplicates()
+                .noneMatch(nome -> nome.matches(".*_\\d+"));
+    }
 
     @Test
     void deve_dizer_em_todo_429_da_senha_atual_que_a_contagem_e_das_tres_operacoes() throws IOException {
@@ -166,7 +194,8 @@ class ContratoPublicadoTest {
         Set<String> semRequired = new TreeSet<>();
         Set<String> omitiveisVistos = new HashSet<>();
         Set<String> esquemas = esquemasDeResposta();
-        assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse");
+        assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse",
+                "PaginaTransactionResponse", "PaginaTagResponse", "TagResponse", "TransferResponse");
         for (String nome : esquemas) {
             Map<String, Object> esquema = esquema(nome);
             List<?> required = (List<?>) esquema.getOrDefault("required", List.of());
@@ -187,6 +216,172 @@ class ContratoPublicadoTest {
         assertThat(semRequired).as("campos sempre presentes sem required").isEmpty();
         assertThat(omitiveisVistos).as("entrada de OMITIVEIS que não existe mais no contrato")
                 .containsExactlyInAnyOrderElementsOf(OMITIVEIS);
+    }
+
+    @Test
+    void deve_publicar_os_filtros_da_busca_de_transacoes() {
+        // prova (M-0050): o cliente gerado conhece cada filtro e o formato dele · mata: filtro fora do contrato ou
+        // obrigatório; valor publicado como número; dia como data e hora; enum solto; filtro tag (M-0053) fora do contrato
+        Map<String, Object> busca = operacoes().get("GET /api/v1/transactions");
+        assertThat(busca).as("GET /api/v1/transactions no contrato").isNotNull()
+                .containsEntry("operationId", "listarTransacoes");
+        Map<String, Map<String, Object>> parametros = new java.util.LinkedHashMap<>();
+        for (Object item : (List<?>) busca.get("parameters")) {
+            Map<String, Object> parametro = mapa(item);
+            assertThat(parametro).containsEntry("in", "query").doesNotContainEntry("required", true);
+            parametros.put((String) parametro.get("name"), mapa(parametro.get("schema")));
+        }
+        assertThat(parametros.keySet()).containsExactlyInAnyOrder("page", "size", "sort", "from", "to", "accountId",
+                "categoryId", "minAmount", "maxAmount", "q", "status", "direction", "tag");
+        for (String dia : List.of("from", "to")) {
+            assertThat(parametros.get(dia)).containsEntry("type", "string").containsEntry("format", "date");
+        }
+        for (String id : List.of("accountId", "categoryId")) {
+            assertThat(parametros.get(id)).containsEntry("type", "string").containsEntry("format", "uuid");
+        }
+        for (String valor : List.of("minAmount", "maxAmount", "q", "sort", "tag")) {
+            assertThat(parametros.get(valor)).containsEntry("type", "string");
+        }
+        assertThat((List<?>) parametros.get("status").get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("PENDING", "POSTED");
+        assertThat((List<?>) parametros.get("direction").get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("CREDIT", "DEBIT");
+        assertThat(mapa(busca.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401");
+    }
+
+    @Test
+    void deve_publicar_as_parcelas_com_os_limites_e_dizer_que_a_data_pode_ser_futura() {
+        // prova (M-0055): o cliente gerado conhece o campo, os limites e a regra da data · mata: installments sem
+        // limites ou obrigatório; campos de parcela sem tipo; descrição antiga da data ou do estado; a descrição nova
+        // herdada pela transferência, que segue recusando o futuro
+        Map<String, Object> criacao = esquema("CreateTransactionRequest");
+        Map<String, Object> parcelas = mapa(mapa(criacao.get("properties")).get("installments"));
+        assertThat(parcelas).as("CreateTransactionRequest.installments").isNotNull()
+                .containsEntry("type", "integer").containsEntry("minimum", 2).containsEntry("maximum", 48);
+        assertThat((List<?>) criacao.get("required")).map(String::valueOf).doesNotContain("installments");
+
+        Map<String, Object> resposta = mapa(esquema("TransactionResponse").get("properties"));
+        assertThat(mapa(resposta.get("installmentGroupId"))).containsEntry("format", "uuid");
+        for (String campo : List.of("installmentNumber", "installmentTotal")) {
+            assertThat(mapa(resposta.get(campo))).as(campo).containsEntry("type", "integer");
+        }
+
+        assertThat(String.valueOf(mapa(mapa(criacao.get("properties")).get("bookedAt")).get("description")))
+                .contains("5 anos");
+        assertThat(String.valueOf(mapa(resposta.get("status")).get("description"))).contains("PENDING")
+                .doesNotContain("nasce efetivado");
+        assertThat(String.valueOf(mapa(mapa(esquema("CreateTransferRequest").get("properties")).get("bookedAt"))
+                .get("description"))).contains("fim de hoje").doesNotContain("5 anos");
+    }
+
+    @Test
+    void deve_publicar_as_tags_com_os_limites_e_a_listagem_delas() {
+        // prova (M-0053): o cliente gerado sabe o que mandar e o que sempre vem · mata: sem maxItems ou maxLength;
+        // PATCH sem aceitar null; tags fora do required da resposta; operationId trocado; resposta a menos
+        for (String pedido : List.of("CreateTransactionRequest", "UpdateTransactionRequest")) {
+            Map<String, Object> tags = mapa(mapa(esquema(pedido).get("properties")).get("tags"));
+            assertThat(tags).as(pedido).containsEntry("maxItems", 10);
+            assertThat(String.valueOf(tags.get("type"))).contains("array");
+            assertThat(mapa(tags.get("items"))).containsEntry("type", "string").containsEntry("minLength", 1)
+                    .containsEntry("maxLength", 40);
+        }
+        assertThat(String.valueOf(mapa(mapa(esquema("UpdateTransactionRequest").get("properties")).get("tags"))
+                .get("type"))).contains("null");
+        assertThat((List<?>) esquema("TransactionResponse").get("required")).map(String::valueOf).contains("tags");
+        Map<String, Object> lista = operacoes().get("GET /api/v1/tags");
+        assertThat(lista).as("GET /api/v1/tags no contrato").isNotNull().containsEntry("operationId", "listarTags");
+        assertThat((List<?>) lista.get("parameters")).map(p -> String.valueOf(mapa(p).get("name")))
+                .containsExactlyInAnyOrder("page", "size", "sort");
+        assertThat(mapa(lista.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401");
+    }
+
+    @Test
+    void deve_publicar_a_transferencia_e_o_que_muda_para_a_perna_dela() {
+        // prova (M-0054): o cliente gerado sabe o que mandar, o que vem e o que a perna recusa · mata: operationId
+        // trocado; campo opcional ou a mais no pedido; perna opcional na resposta; 409 sem documentar; a descrição da
+        // edição, da correção e da exclusão calada sobre a transferência
+        Map<String, Object> operacao = operacoes().get("POST /api/v1/transfers");
+        assertThat(operacao).as("POST /api/v1/transfers no contrato").isNotNull()
+                .containsEntry("operationId", "criarTransferencia");
+        assertThat(mapa(operacao.get("responses")).keySet()).containsExactlyInAnyOrder("201", "400", "401", "409");
+        List<String> campos = List.of("fromAccountId", "toAccountId", "amount", "bookedAt", "description");
+        Map<String, Object> pedido = esquema("CreateTransferRequest");
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactlyInAnyOrderElementsOf(campos);
+        assertThat(mapa(pedido.get("properties")).keySet()).containsExactlyInAnyOrderElementsOf(campos);
+        assertThat(mapa(mapa(pedido.get("properties")).get("description"))).containsEntry("minLength", 1)
+                .containsEntry("maxLength", 100);
+        assertThat((List<?>) esquema("TransferResponse").get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("transferGroupId", "debit", "credit");
+        assertThat(mapa(mapa(esquema("TransactionResponse").get("properties")).get("transferGroupId")))
+                .containsEntry("format", "uuid");
+        for (List<String> onde : List.of(List.of("PATCH /api/v1/transactions/{id}", "409"),
+                List.of("PUT /api/v1/transactions/{id}/category", "409"),
+                List.of("DELETE /api/v1/transactions/{id}", "204"))) {
+            assertThat(String.valueOf(mapa(mapa(operacoes().get(onde.get(0)).get("responses")).get(onde.get(1)))
+                    .get("description"))).as(onde.toString()).containsIgnoringCase("transferência");
+        }
+    }
+
+    @Test
+    void deve_publicar_o_tipo_que_a_pessoa_cria_o_limite_do_nome_e_o_if_match_das_categorias() {
+        // prova (M-0048): o cliente gerado sabe o que pode mandar · mata: TRANSFER no pedido; nome sem limite; kind da
+        // resposta sem TRANSFER; If-Match fora do contrato
+        Map<String, Object> pedido = esquema("CreateCategoryRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactlyInAnyOrder("name", "kind");
+        assertThat(mapa(campos.get("name"))).containsEntry("minLength", 1).containsEntry("maxLength", 60);
+        assertThat((List<?>) mapa(campos.get("kind")).get("enum")).map(String::valueOf)
+                .containsExactly("EXPENSE", "INCOME");
+        assertThat((List<?>) mapa(mapa(esquema("CategoryResponse").get("properties")).get("kind")).get("enum"))
+                .map(String::valueOf).containsExactly("EXPENSE", "INCOME", "TRANSFER");
+        assertThat((List<?>) operacoes().get("PATCH /api/v1/categories/{id}").get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+    }
+
+    @Test
+    void deve_publicar_as_regras_de_categoria_com_operacao_propria_limites_e_if_match() {
+        // prova (M-0051): o cliente gerado sabe o que pode mandar · mata: operationId repetido, que o springdoc renomeia
+        // para «..._1»; campo do pedido sem required; source no pedido; limites fora do contrato
+        Map.of("GET /api/v1/category-rules", "listarRegrasDeCategoria",
+                "POST /api/v1/category-rules", "criarRegraDeCategoria",
+                "PATCH /api/v1/category-rules/{id}", "editarRegraDeCategoria",
+                "DELETE /api/v1/category-rules/{id}", "excluirRegraDeCategoria").forEach((rota, id) ->
+                        assertThat(operacoes().get(rota)).as(rota).isNotNull().containsEntry("operationId", id));
+
+        Map<String, Object> pedido = esquema("CreateCategoryRuleRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("matchField", "matchType", "pattern", "categoryId");
+        assertThat(campos).containsOnlyKeys("matchField", "matchType", "pattern", "categoryId", "priority");
+        assertThat(mapa(campos.get("pattern"))).containsEntry("minLength", 3).containsEntry("maxLength", 100);
+        assertThat(mapa(campos.get("priority"))).containsEntry("minimum", 0).containsEntry("maximum", 1000);
+        assertThat((List<?>) mapa(campos.get("matchField")).get("enum")).map(String::valueOf)
+                .containsExactly("MERCHANT", "DESCRIPTION");
+        assertThat((List<?>) mapa(campos.get("matchType")).get("enum")).map(String::valueOf)
+                .containsExactly("EQUALS", "CONTAINS", "STARTS_WITH");
+        assertThat((List<?>) mapa(mapa(esquema("CategoryRuleResponse").get("properties")).get("source")).get("enum"))
+                .map(String::valueOf).containsExactly("USER", "LEARNED");
+        assertThat((List<?>) operacoes().get("PATCH /api/v1/category-rules/{id}").get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+    }
+
+    @Test
+    void deve_publicar_a_correcao_da_categoria_com_operacao_propria_corpo_obrigatorio_e_if_match() {
+        // prova (M-0052): o cliente gerado sabe o que mandar · mata: operationId repetido; categoryId opcional ou
+        // anulável; campo a mais no pedido; If-Match fora do contrato; 409 ou 404 sem documentar
+        Map<String, Object> operacao = operacoes().get("PUT /api/v1/transactions/{id}/category");
+        assertThat(operacao).as("PUT /api/v1/transactions/{id}/category no contrato").isNotNull()
+                .containsEntry("operationId", "categorizarTransacao");
+        Map<String, Object> pedido = esquema("CategorizeTransactionRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactly("categoryId");
+        assertThat(campos).containsOnlyKeys("categoryId");
+        assertThat(mapa(campos.get("categoryId"))).containsEntry("type", "string").containsEntry("format", "uuid");
+        assertThat((List<?>) operacao.get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+        assertThat(mapa(operacao.get("responses")).keySet())
+                .containsExactlyInAnyOrder("200", "400", "401", "404", "409");
+        assertThat(mapa(mapa(mapa(operacao.get("responses")).get("200")).get("headers"))).containsKey("ETag");
     }
 
     // ---- leitura do contrato ----------------------------------------------------------------------------------

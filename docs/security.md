@@ -109,6 +109,28 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | POST | `/api/v1/users/me/data-exports` | USER |
 | GET | `/api/v1/users/me/data-exports/{id}` | USER |
 | GET | `/api/v1/admin/users` | ADMIN |
+| GET | `/api/v1/institutions` | USER |
+| GET | `/api/v1/accounts` | USER |
+| POST | `/api/v1/accounts` | USER |
+| GET | `/api/v1/accounts/{id}` | USER |
+| PATCH | `/api/v1/accounts/{id}` | USER |
+| DELETE | `/api/v1/accounts/{id}` | USER |
+| GET | `/api/v1/category-rules` | USER |
+| POST | `/api/v1/category-rules` | USER |
+| PATCH | `/api/v1/category-rules/{id}` | USER |
+| DELETE | `/api/v1/category-rules/{id}` | USER |
+| GET | `/api/v1/categories` | USER |
+| POST | `/api/v1/categories` | USER |
+| PATCH | `/api/v1/categories/{id}` | USER |
+| DELETE | `/api/v1/categories/{id}` | USER |
+| GET | `/api/v1/transactions` | USER |
+| POST | `/api/v1/transactions` | USER |
+| GET | `/api/v1/transactions/{id}` | USER |
+| PATCH | `/api/v1/transactions/{id}` | USER |
+| DELETE | `/api/v1/transactions/{id}` | USER |
+| PUT | `/api/v1/transactions/{id}/category` | USER |
+| POST | `/api/v1/transfers` | USER |
+| GET | `/api/v1/tags` | USER |
 
 `PUBLICO` no refresh quer dizer sem access token: a credencial é o cookie.
 

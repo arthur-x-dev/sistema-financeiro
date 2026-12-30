@@ -126,6 +126,9 @@ fintrack:
   # Exclusão da conta (M-0015): o job apaga, de hora em hora em UTC, as contas cujos 30 dias de carência acabaram.
   expurgo-de-contas:
     cron: "0 37 * * * *"
+  # Efetivação do que venceu (M-0055): as pendentes cujo dia chegou no fuso da pessoa entram no saldo, de hora em hora.
+  efetivacao:
+    cron: "0 22 * * * *"
   # Endereço público da aplicação, a base do link de redefinição (M-0011); em branco ou inválido derruba a partida.
   app:
     base-url: ${FINTRACK_APP_BASE_URL:http://localhost:8088}

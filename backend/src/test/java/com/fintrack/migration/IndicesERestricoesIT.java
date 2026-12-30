@@ -587,4 +587,418 @@ class IndicesERestricoesIT {
         }
         assertThat(plano.toString()).contains("Index Cond: (parent_id = $1)");
     }
+
+    // ---- M-0047: institutions e accounts (V10) -----------------------------------------------------------------
+
+    private static String conta(UUID dono, String colunas, String valores) {
+        return "insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
+                + "balance_updated_at, created_at, updated_at, version" + colunas + ") values ('" + UUID.randomUUID()
+                + "', '" + dono + "', 'CHECKING', 'Teste', 0, -1, 'BRL', now(), now(), now(), 0" + valores + ")";
+    }
+
+    @Test
+    void deve_ter_as_colunas_das_duas_tabelas_quando_a_v10_roda() throws SQLException {
+        // prova: o DER com as diferenças da D2 · mata: coluna a mais (as de conexão são da Fase 3), a menos ou anulável
+        // onde não pode; dinheiro fora de NUMERIC(19,4)
+        String instante = "timestamp with time zone NOT NULL";
+        assertThat(colunas("institutions", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("name", "text NOT NULL"), Map.entry("ispb", "character NULL"),
+                Map.entry("logo_url", "text NULL"), Map.entry("created_at", instante),
+                Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL")));
+        assertThat(colunas("accounts", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("institution_id", "uuid NULL"),
+                Map.entry("type", "text NOT NULL"), Map.entry("name", "text NOT NULL"),
+                Map.entry("number_masked", "text NULL"), Map.entry("opening_balance", "numeric NOT NULL"),
+                Map.entry("balance", "numeric NOT NULL"), Map.entry("balance_currency", "character NOT NULL"),
+                Map.entry("balance_updated_at", instante), Map.entry("credit_limit", "numeric NULL"),
+                Map.entry("closing_day", "smallint NULL"), Map.entry("due_day", "smallint NULL"),
+                Map.entry("created_at", instante), Map.entry("updated_at", instante),
+                Map.entry("created_by", "uuid NULL"), Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(consulta("select distinct numeric_precision || ',' || numeric_scale as forma from "
+                + "information_schema.columns where table_name = 'accounts' and data_type = 'numeric'"))
+                .extracting(l -> l.get("forma")).containsExactly("19,4");
+        assertThat(colunasDaChavePrimaria("institutions")).containsExactly("id");
+        assertThat(colunasDaChavePrimaria("accounts")).containsExactly("id");
+    }
+
+    @Test
+    void deve_carregar_as_instituicoes_da_d11_sem_ispb() throws SQLException {
+        // prova: a lista aprovada; o ispb só entra conferido na fonte oficial · mata: ispb inventado; nome a mais
+        assertThat(consulta("select name, ispb from institutions")).allSatisfy(l -> assertThat(l.get("ispb")).isNull())
+                .extracting(l -> l.get("name")).containsExactlyInAnyOrder("Nubank", "C6 Bank", "Banco do Brasil",
+                        "Itaú", "Bradesco", "Santander", "Caixa", "Inter");
+    }
+
+    @Test
+    void deve_recusar_no_banco_o_que_a_conta_nao_pode_ter() throws SQLException {
+        // prova: CHECKs e FKs seguram o que escapar do caso de uso · mata: sem um dos CHECKs; FK ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        String cartao = conta(dono, ", credit_limit, closing_day, due_day, number_masked", ", 1, 1, 31, '0042'")
+                .replace("'CHECKING'", "'CREDIT_CARD'");
+        executar(cartao);
+        executar(conta(dono, "", ""));
+
+        recusado(conta(dono, "", "").replace("'CHECKING'", "'BANK'"), "23514");
+        recusado(conta(dono, "", "").replace("'BRL'", "'brl'"), "23514");
+        recusado(conta(dono, ", number_masked", ", '12345'"), "23514");
+        recusado(conta(dono, ", credit_limit", ", 1"), "23514");
+        recusado(conta(dono, ", closing_day", ", 5"), "23514");
+        recusado(conta(dono, ", due_day", ", 5"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 0, 1, 31,"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 1, 0, 31,"), "23514");
+        recusado(cartao.replace(", 1, 1, 31,", ", 1, 1, 32,"), "23514");
+        recusado(conta(UUID.randomUUID(), "", ""), "23503");
+        recusado(conta(dono, ", institution_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado("delete from users where id = '" + dono + "'", "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.accounts'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+    }
+
+    @Test
+    void deve_ter_o_indice_parcial_do_dono_e_indice_que_serve_as_duas_fks_de_accounts() throws SQLException {
+        // prova: o índice do ADR-0001 e um índice por FK, inclusive para a linha excluída que o expurgo apaga · mata:
+        // só o índice parcial em user_id; institution_id sem índice
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'accounts'"))
+                .extracting(l -> l.get("indexdef")).anySatisfy(def -> assertThat(def)
+                        .contains("(user_id)").containsPattern("(?i)WHERE \\(*deleted_at IS NULL\\)*"));
+        for (String coluna : List.of("user_id", "institution_id")) {
+            StringBuilder plano = new StringBuilder();
+            try (Connection c = banco.getConnection(); Statement st = c.createStatement()) {
+                st.execute("set enable_seqscan = off");
+                st.execute("set plan_cache_mode = force_generic_plan");
+                st.execute("prepare fk_de_accounts (uuid) as select 1 from only accounts x where x." + coluna
+                        + " = $1 for key share of x");
+                try (ResultSet rs = st.executeQuery("explain (costs off) execute fk_de_accounts ('"
+                        + UUID.randomUUID() + "')")) {
+                    while (rs.next()) {
+                        plano.append(rs.getString(1)).append('\n');
+                    }
+                } finally {
+                    st.execute("deallocate fk_de_accounts");
+                    st.execute("reset enable_seqscan");
+                    st.execute("reset plan_cache_mode");
+                }
+            }
+            assertThat(plano.toString()).as(coluna).contains("Index Cond: (" + coluna + " = $1)");
+        }
+    }
+
+    // ---- M-0048: categories (V11) -------------------------------------------------------------------------------
+
+    private static String categoria(UUID id, UUID dono, UUID pai, String nome, String kind) {
+        return "insert into categories (id, user_id, parent_id, name, kind, created_at, updated_at, version) values ('"
+                + id + "', " + (dono == null ? "null" : "'" + dono + "'") + ", "
+                + (pai == null ? "null" : "'" + pai + "'") + ", '" + nome + "', '" + kind + "', now(), now(), 0)";
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_categories_e_criada() throws SQLException {
+        // prova: DER mais «aud» e «sd»; user_id nulo é a do sistema · mata: coluna a mais, a menos ou de outro tipo
+        assertThat(colunas("categories", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NULL"),
+                Map.entry("parent_id", "uuid NULL"),
+                Map.entry("name", "text NOT NULL"),
+                Map.entry("kind", "text NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("categories")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_indice_nao_parcial_em_cada_chave_estrangeira_de_categories() throws SQLException {
+        // prova: o expurgo apaga o dono e o pai, inclusive linhas já excluídas · mata: parent_id sem índice; contar com
+        // o índice parcial dos nomes para a FK de user_id
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.categories'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+        assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                + "and a.attnum = i.indkey[0] where i.indrelid = 'public.categories'::regclass and i.indpred is null"))
+                .extracting(l -> l.get("attname")).contains("user_id", "parent_id");
+    }
+
+    @Test
+    void deve_recusar_nome_repetido_entre_irmaos_vivos_sem_olhar_a_caixa() throws SQLException {
+        // prova: índice único parcial com NULLS NOT DISTINCT · mata: sem lower; raízes e linhas do sistema fora (nulos
+        // distintos); kind na chave; índice sem «where deleted_at is null»
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        UUID pai = UUID.randomUUID();
+        executar(categoria(pai, dono, null, "Teste Pai", "EXPENSE"));
+
+        recusado(categoria(UUID.randomUUID(), dono, null, "TESTE PAI", "INCOME"), "23505");
+        recusado(categoria(UUID.randomUUID(), null, null, "mercado", "EXPENSE"), "23505");
+        executar(categoria(UUID.randomUUID(), outro, null, "Teste Pai", "EXPENSE"));
+        executar(categoria(UUID.randomUUID(), dono, pai, "Teste Pai", "EXPENSE"));
+        recusado(categoria(UUID.randomUUID(), dono, pai, "teste pai", "EXPENSE"), "23505");
+        executar("update categories set deleted_at = now() where id = '" + pai + "'");
+        executar(categoria(UUID.randomUUID(), dono, null, "Teste Pai", "EXPENSE"));
+    }
+
+    @Test
+    void deve_recusar_tipo_dono_e_pai_inexistentes_em_categories() throws SQLException {
+        // prova: CHECK e as duas FKs · mata: restrição ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+
+        recusado(categoria(UUID.randomUUID(), dono, null, "A", "OUTRO"), "23514");
+        recusado(categoria(UUID.randomUUID(), UUID.randomUUID(), null, "B", "EXPENSE"), "23503");
+        recusado(categoria(UUID.randomUUID(), dono, UUID.randomUUID(), "C", "EXPENSE"), "23503");
+    }
+
+    @Test
+    void deve_nascer_com_as_dezessete_categorias_do_sistema_de_id_fixo() throws SQLException {
+        // prova: a lista da D11, igual em todo banco · mata: item a mais ou a menos; kind trocado; id sorteado na
+        // migration (o exemplo de 409 do contrato precisa apontar uma delas)
+        String sql = "select id::text as id, name || ':' || kind as item from categories where user_id is null "
+                + "and parent_id is null and deleted_at is null and version = 0";
+        banco = BancoDescartavel.migradoAte("latest");
+        List<Map<String, String>> primeiro = consulta(sql);
+        banco = BancoDescartavel.migradoAte("latest");
+
+        assertThat(primeiro).extracting(l -> l.get("item")).containsExactlyInAnyOrder("Alimentação:EXPENSE",
+                "Mercado:EXPENSE", "Moradia:EXPENSE", "Transporte:EXPENSE", "Saúde:EXPENSE", "Educação:EXPENSE",
+                "Lazer:EXPENSE", "Compras:EXPENSE", "Assinaturas:EXPENSE", "Impostos e taxas:EXPENSE",
+                "Viagem:EXPENSE", "Outros gastos:EXPENSE", "Salário:INCOME", "Rendimentos:INCOME",
+                "Reembolsos:INCOME", "Outras receitas:INCOME", "Transferência:TRANSFER");
+        assertThat(consulta(sql)).containsExactlyInAnyOrderElementsOf(primeiro);
+    }
+
+    // ---- M-0049: transactions (V12) -----------------------------------------------------------------------------
+
+    /** Uma linha válida do dono na conta, com as colunas e os valores trocados pelo caso. */
+    private static String transacao(UUID dono, UUID conta, String colunas, String valores) {
+        return "insert into transactions (id, user_id, account_id, amount, currency, direction, status, booked_at, "
+                + "description, category_source, origin, international, created_at, updated_at, version" + colunas
+                + ") values ('" + UUID.randomUUID() + "', '" + dono + "', '" + conta + "', 1, 'BRL', 'DEBIT', "
+                + "'POSTED', now(), 'Teste', 'NONE', 'MANUAL', false, now(), now(), 0" + valores + ")";
+    }
+
+    @Test
+    void deve_ter_as_colunas_da_transacao_quando_a_v12_roda() throws SQLException {
+        // prova: o DER menos o que a D2 adiou · mata: coluna da Fase 3 ou da V16 antes da hora; anulável onde não pode;
+        // dinheiro fora de NUMERIC(19,4)
+        String instante = "timestamp with time zone NOT NULL";
+        assertThat(colunas("transactions", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("account_id", "uuid NOT NULL"),
+                Map.entry("amount", "numeric NOT NULL"), Map.entry("currency", "character NOT NULL"),
+                Map.entry("direction", "text NOT NULL"), Map.entry("status", "text NOT NULL"),
+                Map.entry("booked_at", instante), Map.entry("description", "text NOT NULL"),
+                Map.entry("merchant_name", "text NULL"), Map.entry("category_id", "uuid NULL"),
+                Map.entry("category_source", "text NOT NULL"), Map.entry("origin", "text NOT NULL"),
+                Map.entry("transfer_group_id", "uuid NULL"), Map.entry("installment_group_id", "uuid NULL"),
+                Map.entry("installment_number", "smallint NULL"), Map.entry("installment_total", "smallint NULL"),
+                Map.entry("international", "boolean NOT NULL"), Map.entry("duplicate_of_id", "uuid NULL"),
+                Map.entry("notes", "text NULL"), Map.entry("created_at", instante),
+                Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(consulta("select numeric_precision || ',' || numeric_scale as forma from "
+                + "information_schema.columns where table_name = 'transactions' and column_name = 'amount'"))
+                .extracting(l -> l.get("forma")).containsExactly("19,4");
+        assertThat(colunasDaChavePrimaria("transactions")).containsExactly("id");
+    }
+
+    @Test
+    void deve_recusar_no_banco_o_que_a_transacao_nao_pode_ter() throws SQLException {
+        // prova: CHECKs do ADR-0001 e dos domínios, e as FKs com RESTRICT · mata: sem um dos CHECKs; FK ausente
+        UUID dono = UUID.randomUUID();
+        UUID conta = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(conta(dono, "", "").replaceFirst("values \\('[^']+'", "values ('" + conta + "'"));
+        String boa = transacao(dono, conta, "", "");
+        executar(boa);
+        executar(transacao(dono, conta, ", installment_number, installment_total", ", 1, 2"));
+
+        recusado(transacao(dono, conta, "", "").replace(", 1, 'BRL'", ", 0, 'BRL'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace(", 1, 'BRL'", ", -1, 'BRL'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'BRL'", "'brl'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'DEBIT'", "'OUT'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'POSTED'", "'DONE'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'NONE'", "'AUTO'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'MANUAL'", "'API'"), "23514");
+        recusado(transacao(dono, conta, ", installment_number", ", 1"), "23514");
+        recusado(transacao(dono, conta, ", installment_total", ", 2"), "23514");
+        recusado(transacao(UUID.randomUUID(), conta, "", ""), "23503");
+        recusado(transacao(dono, UUID.randomUUID(), "", ""), "23503");
+        recusado(transacao(dono, conta, ", category_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado(transacao(dono, conta, ", duplicate_of_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado("delete from accounts where id = '" + conta + "'", "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.transactions'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r");
+    }
+
+    @Test
+    void deve_ter_os_indices_do_adr_e_um_que_sirva_a_cada_fk_da_transacao() throws SQLException {
+        // prova: as três linhas do ADR-0001 e o expurgo sem varredura · mata: índice do ADR ausente; só o composto
+        // (user_id, category_id, …) para category_id; duplicate_of_id sem índice; índice parcial no lugar do de FK
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'transactions'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(d -> assertThat(d).contains("(user_id, booked_at DESC)"))
+                .anySatisfy(d -> assertThat(d).contains("(account_id, booked_at DESC)"))
+                .anySatisfy(d -> assertThat(d).contains("(user_id, category_id, booked_at)"));
+        // pelo catálogo, e não pelo plano: o Postgres varre o composto inteiro por uma coluna que não é a primeira e
+        // ainda mostra «Index Cond»
+        for (String coluna : List.of("user_id", "account_id", "category_id", "duplicate_of_id")) {
+            assertThat(consulta("select 1 as ok from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                    + "and a.attnum = i.indkey[0] where i.indrelid = 'public.transactions'::regclass "
+                    + "and i.indpred is null and a.attname = '" + coluna + "'"))
+                    .as("índice não parcial que comece por %s", coluna).isNotEmpty();
+        }
+    }
+
+    // ---- M-0051: category_rules (V13) ---------------------------------------------------------------------------
+
+    private static String regra(UUID dono, String categoria, String campo, String tipo, String padrao, String origem) {
+        return "insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, priority, "
+                + "source, hit_count, created_at, updated_at, version) values ('" + UUID.randomUUID() + "', '" + dono
+                + "', '" + categoria + "', '" + campo + "', '" + tipo + "', '" + padrao + "', 100, '" + origem
+                + "', 0, now(), now(), 0)";
+    }
+
+    private static final String CATEGORIA_DO_SISTEMA = "01940000-0000-7000-8000-000000000002";
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_category_rules_e_criada() throws SQLException {
+        // prova: DER mais «aud» e «sd»; a regra é sempre de alguém · mata: coluna a mais, a menos, de outro tipo ou nula
+        assertThat(colunas("category_rules", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("category_id", "uuid NOT NULL"),
+                Map.entry("match_field", "text NOT NULL"),
+                Map.entry("match_type", "text NOT NULL"),
+                Map.entry("pattern", "text NOT NULL"),
+                Map.entry("priority", "integer NOT NULL"),
+                Map.entry("source", "text NOT NULL"),
+                Map.entry("hit_count", "integer NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("category_rules")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_o_indice_do_adr_e_um_nao_parcial_em_cada_fk_de_category_rules() throws SQLException {
+        // prova: (user_id, priority) do ADR-0001; o expurgo apaga o dono e a categoria, inclusive linhas excluídas ·
+        // mata: category_id sem índice; índice parcial no lugar
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.category_rules'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+        assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                + "and a.attnum = i.indkey[0] where i.indrelid = 'public.category_rules'::regclass "
+                + "and i.indpred is null")).extracting(l -> l.get("attname")).contains("user_id", "category_id");
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'category_rules'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id, priority)"));
+    }
+
+    @Test
+    void deve_recusar_a_condicao_repetida_entre_as_regras_vivas_da_pessoa() throws SQLException {
+        // prova: G1 · mata: sem o índice; com a origem na chave; sem o campo ou o tipo na chave; único sem dono; sem
+        // «where deleted_at is null»
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        String c = CATEGORIA_DO_SISTEMA;
+        executar(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "USER"));
+
+        recusado(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "LEARNED"), "23505");
+        executar(regra(dono, c, "DESCRIPTION", "EQUALS", "padaria", "USER"));
+        executar(regra(dono, c, "MERCHANT", "CONTAINS", "padaria", "USER"));
+        executar(regra(outro, c, "MERCHANT", "EQUALS", "padaria", "USER"));
+        executar("update category_rules set deleted_at = now() where user_id = '" + dono + "'");
+        executar(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "LEARNED"));
+    }
+
+    @Test
+    void deve_recusar_enum_dono_e_categoria_inexistentes_em_category_rules() throws SQLException {
+        // prova: os CHECKs e as duas FKs; sem regex nem na coluna · mata: restrição ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        String c = CATEGORIA_DO_SISTEMA;
+
+        recusado(regra(dono, c, "NOTES", "EQUALS", "abc", "USER"), "23514");
+        recusado(regra(dono, c, "MERCHANT", "REGEX", "abc", "USER"), "23514");
+        recusado(regra(dono, c, "MERCHANT", "EQUALS", "abc", "OUTRA"), "23514");
+        recusado(regra(UUID.randomUUID(), c, "MERCHANT", "EQUALS", "abc", "USER"), "23503");
+        recusado(regra(dono, UUID.randomUUID().toString(), "MERCHANT", "EQUALS", "abc", "USER"), "23503");
+    }
+
+    // ---- M-0053: tags e transaction_tags (V14) ------------------------------------------------------------------
+
+    private static String tag(UUID id, UUID dono, String nome) {
+        return "insert into tags (id, user_id, name, created_at, updated_at, version) values ('" + id + "', '" + dono
+                + "', '" + nome + "', now(), now(), 0)";
+    }
+
+    private static String vinculo(UUID transacao, UUID tag, UUID dono) {
+        return "insert into transaction_tags (transaction_id, tag_id, user_id) values ('" + transacao + "', '" + tag
+                + "', '" + dono + "')";
+    }
+
+    @Test
+    void deve_ter_as_colunas_de_tags_e_de_transaction_tags_com_o_dono_nas_duas() throws SQLException {
+        // prova: DER, «aud»+«sd» em tags e a D2 · mata: transaction_tags sem user_id (some da LGPD); coluna nula
+        assertThat(colunas("tags", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("name", "text NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunas("transaction_tags", "")).isEqualTo(Map.of("transaction_id", "uuid NOT NULL",
+                "tag_id", "uuid NOT NULL", "user_id", "uuid NOT NULL"));
+        assertThat(colunasDaChavePrimaria("tags")).containsExactly("id");
+        assertThat(colunasDaChavePrimaria("transaction_tags")).containsExactly("transaction_id", "tag_id");
+    }
+
+    @Test
+    void deve_ter_restrict_e_indice_nao_parcial_em_cada_fk_das_tags() throws SQLException {
+        // prova: o expurgo apaga o pai · mata: cascade; tag_id ou user_id sem índice; índice só parcial
+        for (var tabela : Map.of("tags", List.of("user_id"),
+                "transaction_tags", List.of("transaction_id", "tag_id", "user_id")).entrySet()) {
+            assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                    + "and conrelid = 'public." + tabela.getKey() + "'::regclass"))
+                    .extracting(l -> l.get("confdeltype")).hasSize(tabela.getValue().size()).containsOnly("r");
+            assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                    + "and a.attnum = i.indkey[0] where i.indrelid = 'public." + tabela.getKey() + "'::regclass "
+                    + "and i.indpred is null")).as(tabela.getKey()).extracting(l -> l.get("attname"))
+                    .containsAll(tabela.getValue());
+        }
+    }
+
+    @Test
+    void deve_recusar_no_banco_a_tag_repetida_sem_olhar_a_caixa_e_o_vinculo_repetido() throws SQLException {
+        // prova: a unicidade é do banco · mata: único por nome com caixa; único sem dono; sem chave no vínculo
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        UUID uma = UUID.randomUUID();
+        executar(tag(uma, dono, "Viagem"));
+
+        recusado(tag(UUID.randomUUID(), dono, "VIAGEM"), "23505");
+        executar(tag(UUID.randomUUID(), outro, "viagem"));
+        executar(tag(UUID.randomUUID(), dono, "viagens"));
+        recusado(tag(UUID.randomUUID(), UUID.randomUUID(), "x"), "23503");
+        recusado(vinculo(UUID.randomUUID(), uma, dono), "23503");
+        // o único é parcial: o nome de uma tag excluída fica livre
+        executar("update tags set deleted_at = now() where id = '" + uma + "'");
+        executar(tag(UUID.randomUUID(), dono, "VIAGEM"));
+    }
 }

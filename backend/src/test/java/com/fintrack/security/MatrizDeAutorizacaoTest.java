@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.security.MatrizDeAutorizacao.Rota;
+import com.fintrack.security.PreparosDaMatriz.Posse;
+import com.fintrack.security.PreparosDaMatriz.Preparo;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -75,6 +78,35 @@ class MatrizDeAutorizacaoTest {
     }
 
     @Test
+    void deve_ter_um_preparo_para_toda_linha_protegida_da_matriz() {
+        // prova: M-0046, rota nova sem preparo falha no `task test` · mata: linha sem preparo, preparo órfão, rota com
+        // id sem a prova do item (d)
+        assertThat(PreparosDaMatriz.faltas(MatrizDeAutorizacao.LINHAS, PreparosDaMatriz.PREPAROS)).isEmpty();
+    }
+
+    @Test
+    void deve_acusar_o_preparo_que_falta_sobra_ou_nao_prova_o_dono() {
+        // prova: o verificador do registro morde · mata: `faltas` devolvendo vazio; id de rota tratado como enfeite
+        List<Linha> linhas = List.of(
+                new Linha("GET", "/api/v1/x", Nivel.USER),
+                new Linha("GET", "/api/v1/x/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/y/{contaId}", Nivel.USER),
+                new Linha("GET", "/api/v1/z", Nivel.PUBLICO));
+        Preparo proprio = new Preparo(Posse.PROPRIO, null, null);
+        Map<String, Preparo> preparos = Map.of(
+                "GET /api/v1/x/{id}", proprio,
+                "DELETE /api/v1/y/{contaId}", new Preparo(Posse.LISTAGEM_DE_DONO, null, null),
+                "GET /api/v1/z", proprio);
+
+        assertThat(PreparosDaMatriz.faltas(linhas, preparos)).containsExactlyInAnyOrder(
+                "preparo sem linha protegida: GET /api/v1/z",
+                "linha sem preparo: GET /api/v1/x",
+                "rota com id sem a prova do item (d): GET /api/v1/x/{id}",
+                "rota com id sem a prova do item (d): DELETE /api/v1/y/{contaId}",
+                "listagem que não é GET: DELETE /api/v1/y/{contaId}");
+    }
+
+    @Test
     void deve_ter_linhas_sem_duplicata_e_so_as_rotas_de_auth_como_publicas_de_produto_quando_e_a_m_0011() {
         // M-0006 (causa: o teste antigo, "só rotas de infraestrutura e nenhuma de /api/", era a regra da Fase 0 e passa a
         // ser falsa por decisão: a matriz ganha a primeira rota de produto). Continua provando que não há linha repetida
@@ -106,6 +138,16 @@ class MatrizDeAutorizacaoTest {
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("DELETE", "/api/v1/users/me", Nivel.USER));
         // prova (M-0016): tudo sob /api/v1/admin é ADMIN · mata: a rota de administração marcada como USER ou PUBLICO
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
+        // prova (M-0048): as categorias exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/categories", Nivel.USER),
+                new Linha("POST", "/api/v1/categories", Nivel.USER),
+                new Linha("PATCH", "/api/v1/categories/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/categories/{id}", Nivel.USER));
+        // prova (M-0051): as regras exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/category-rules", Nivel.USER),
+                new Linha("POST", "/api/v1/category-rules", Nivel.USER),
+                new Linha("PATCH", "/api/v1/category-rules/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/category-rules/{id}", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> l.caminho().startsWith("/api/v1/admin"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.ADMIN));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.security.PreparosDaMatriz;
+import com.fintrack.security.PreparosDaMatriz.Recurso;
 import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DynamicTest;
@@ -29,7 +32,9 @@ import org.yaml.snakeyaml.Yaml;
  * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
  * contrato, presente e futura: o par {@code field}/{@code message} de cada 400 sai da aplicação real quando aquele campo
  * do pedido de exemplo é estragado; e, nas rotas com parâmetro no caminho, pedir o {@code instance} do exemplo devolve o
- * status e o código dele. O cliente vai sem o filtro de contrato porque manda pedido inválido de propósito.
+ * status e o código dele. O 409 com o id genérico é a exceção, porque precisa de um recurso, e o instance é o dele: o de
+ * versão ({@code If-Match}) sai do recurso da matriz; o de estado (M-0049), do preparo explícito da operação. O cliente
+ * vai sem o filtro de contrato porque manda pedido inválido de propósito.
  */
 @E2ETest
 @Tag("contrato")
@@ -38,6 +43,18 @@ class ExemplosDeErroReaisE2E {
     private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
     /** Marca «tirar do pedido», diferente de mandar {@code null}. */
     private static final Object AUSENTE = new Object();
+    /** O id que o {@code OpenApiConfig} põe no instance do exemplo quando a rota não declara um próprio. */
+    private static final String ID_DE_EXEMPLO = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    /** Versão bem formada que nenhum recurso recém-criado tem. */
+    private static final String VERSAO_VELHA = "\"999999\"";
+
+    /**
+     * M-0049: o 409 que depende de estado, sem {@code If-Match}. Cada operação põe o seu recurso no estado que o provoca e
+     * devolve o caminho dele. Sem linha aqui e sem id próprio no exemplo, a operação continua reprovando (404).
+     */
+    private final Map<String, BiFunction<ApiClient, String, String>> conflitosDeEstado = Map.of(
+            "DELETE /api/v1/accounts/{id}", this::contaComTransacaoViva,
+            "DELETE /api/v1/transactions/{id}", this::transacaoQueEstouraAoDesfazer);
 
     @Autowired
     JdbcTemplate jdbc;
@@ -71,9 +88,10 @@ class ExemplosDeErroReaisE2E {
         assertThat(com400).as("operações com 400 no contrato").isNotEmpty();
         return com400.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
             String token = token(api, o);
+            Recurso recurso = recursoPrevio(api, o, token);
             for (Map<String, Object> exemplo : exemplos(o, "400")) {
                 for (Object item : (List<?>) exemplo.get("errors")) {
-                    assertAlcancavel(api, o, token, mapa(item));
+                    assertAlcancavel(api, o, token, recurso, mapa(item));
                 }
             }
         }));
@@ -86,6 +104,8 @@ class ExemplosDeErroReaisE2E {
         ApiClient api = ApiClient.semContrato(comContrato.porta());
         List<Operacao> comParametro = operacoes().stream().filter(o -> o.caminho().contains("{")).toList();
         assertThat(comParametro).as("operações com parâmetro no caminho").isNotEmpty();
+        assertThat(comParametro.stream().map(Operacao::toString)).as("preparo de 409 sem operação no contrato")
+                .containsAll(conflitosDeEstado.keySet());
         return comParametro.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
             String token = token(api, o);
             List<String> errados = new ArrayList<>();
@@ -95,9 +115,22 @@ class ExemplosDeErroReaisE2E {
                 }
                 for (Map<String, Object> exemplo : exemplos(o, status)) {
                     String instance = String.valueOf(exemplo.get("instance"));
-                    Pedido base = pedido(o);
-                    Response r = enviar(api, o, status.equals("401") ? null : token,
-                            new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo()));
+                    Pedido tentativa;
+                    if (conflitoDeVersao(o, status, instance)) {
+                        tentativa = comVersaoVelha(api, o, token);
+                        instance = tentativa.caminho();
+                    } else if (conflitoDeEstado(o, status, instance)) {
+                        // prova: o 409 publicado sai da rota · mata: exclusão que não recusa a conta em uso (204);
+                        // estouro ao desfazer como 500; type ou status do exemplo que a rota não dá
+                        instance = conflitosDeEstado.get(o.toString()).apply(api, token);
+                        Pedido base = pedido(o, Recurso.NENHUM);
+                        tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo());
+                    } else {
+                        // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
+                        Pedido base = pedido(o, Recurso.NENHUM);
+                        tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo());
+                    }
+                    Response r = enviar(api, o, status.equals("401") ? null : token, tentativa);
                     String visto = r.statusCode() + " " + r.asString();
                     if (r.statusCode() != Integer.parseInt(status)
                             || !instance.equals(r.jsonPath().getString("instance"))
@@ -110,11 +143,68 @@ class ExemplosDeErroReaisE2E {
         }));
     }
 
+    /**
+     * O 409 de uma rota com {@code If-Match} cujo exemplo usa o id genérico: ninguém o provoca sem um recurso, porque o id
+     * que não existe é 404. Rota que declara um id próprio ({@code @ExemploDeCaminho}) é pedida no instance dela.
+     */
+    private static boolean conflitoDeVersao(Operacao o, String status, String instance) {
+        return status.equals("409") && temIfMatch(o) && idGenerico(o, instance);
+    }
+
+    private boolean conflitoDeEstado(Operacao o, String status, String instance) {
+        return status.equals("409") && !temIfMatch(o) && idGenerico(o, instance)
+                && conflitosDeEstado.containsKey(o.toString());
+    }
+
+    private static boolean temIfMatch(Operacao o) {
+        return parametros(o).stream().anyMatch(p -> "If-Match".equals(p.get("name")));
+    }
+
+    private static boolean idGenerico(Operacao o, String instance) {
+        return instance.equals(o.caminho().replaceAll("\\{[^}]+}", ID_DE_EXEMPLO));
+    }
+
+    private String contaComTransacaoViva(ApiClient api, String token) {
+        return "/api/v1/accounts/" + contaDe(lancamento(api, token));
+    }
+
+    /** O lançamento da matriz é um débito de 1.00: desfazê-lo soma sobre o saldo já no topo do NUMERIC(19,4). */
+    private String transacaoQueEstouraAoDesfazer(ApiClient api, String token) {
+        Recurso lancamento = lancamento(api, token);
+        assertThat(jdbc.update("update accounts set balance = 999999999999999.00 where id = ?", contaDe(lancamento)))
+                .isEqualTo(1);
+        return lancamento.leitura();
+    }
+
+    private static Recurso lancamento(ApiClient api, String token) {
+        return PreparosDaMatriz.de(linhaDe("delete", "/api/v1/transactions/{id}")).semente().criar(api, token);
+    }
+
+    private UUID contaDe(Recurso lancamento) {
+        return jdbc.queryForObject("select account_id from transactions where id = cast(? as uuid)", UUID.class,
+                lancamento.parametros().get("id"));
+    }
+
+    /**
+     * O pedido de exemplo sobre o recurso prévio da matriz, com a versão velha.
+     * prova: o 409 publicado é uma resposta da rota · mata: versão não conferida (200); conflito respondido como 404
+     */
+    private Pedido comVersaoVelha(ApiClient api, Operacao o, String token) {
+        Recurso recurso = recursoPrevio(api, o, token);
+        Pedido base = pedido(o, recurso);
+        assertThat(base.caminho()).as("%s: sem o recurso prévio na matriz", o).doesNotContain(ID_DE_EXEMPLO)
+                .isEqualTo(PreparosDaMatriz.caminho(linhaDe(o), recurso));
+        Map<String, Object> cabecalhos = new LinkedHashMap<>(base.cabecalhos());
+        cabecalhos.put("If-Match", VERSAO_VELHA);
+        return new Pedido(base.caminho(), base.consulta(), cabecalhos, base.corpo());
+    }
+
     // ---- estragar o pedido ------------------------------------------------------------------------------------
 
-    private void assertAlcancavel(ApiClient api, Operacao o, String token, Map<String, Object> erro) {
+    private void assertAlcancavel(ApiClient api, Operacao o, String token, Recurso recurso,
+            Map<String, Object> erro) {
         String campo = String.valueOf(erro.get("field"));
-        List<Pedido> tentativas = tentativas(o, campo);
+        List<Pedido> tentativas = tentativas(o, campo, recurso);
         assertThat(tentativas).as("%s: o campo %s não é do corpo nem parâmetro da operação", o, campo).isNotEmpty();
         List<String> vistos = new ArrayList<>();
         for (Pedido tentativa : tentativas) {
@@ -128,8 +218,8 @@ class ExemplosDeErroReaisE2E {
         assertThat(vistos).as("%s: nenhuma forma de estragar «%s» devolve %s", o, campo, erro).contains("o exemplo");
     }
 
-    private List<Pedido> tentativas(Operacao o, String campo) {
-        Pedido base = pedido(o);
+    private List<Pedido> tentativas(Operacao o, String campo, Recurso recurso) {
+        Pedido base = pedido(o, recurso);
         List<Pedido> tentativas = new ArrayList<>();
         for (Map<String, Object> p : parametros(o)) {
             if (!campo.equals(p.get("name"))) {
@@ -171,7 +261,24 @@ class ExemplosDeErroReaisE2E {
         }
     }
 
-    private Pedido pedido(Operacao o) {
+    /** M-0046: o mesmo recurso prévio da matriz, criado pelo dono do token; rota pública não tem. */
+    private static Recurso recursoPrevio(ApiClient api, Operacao o, String token) {
+        MatrizDeAutorizacao.Linha linha = linhaDe(o);
+        return linha == null || linha.nivel() == Nivel.PUBLICO ? Recurso.NENHUM
+                : PreparosDaMatriz.de(linha).semente().criar(api, token);
+    }
+
+    private static MatrizDeAutorizacao.Linha linhaDe(Operacao o) {
+        return linhaDe(o.metodo(), o.caminho());
+    }
+
+    private static MatrizDeAutorizacao.Linha linhaDe(String metodo, String caminho) {
+        return MatrizDeAutorizacao.LINHAS.stream()
+                .filter(l -> l.metodo().equalsIgnoreCase(metodo) && l.caminho().equals(caminho))
+                .findFirst().orElse(null);
+    }
+
+    private Pedido pedido(Operacao o, Recurso recurso) {
         Map<String, Object> consulta = new LinkedHashMap<>();
         Map<String, Object> cabecalhos = new LinkedHashMap<>();
         String caminho = o.caminho();
@@ -179,12 +286,13 @@ class ExemplosDeErroReaisE2E {
             String nome = String.valueOf(p.get("name"));
             Map<String, Object> esquema = mapa(p.get("schema"));
             if ("path".equals(p.get("in"))) {
-                String valor = esquema.get("enum") instanceof List<?> l ? String.valueOf(l.getFirst())
+                String valor = recurso.parametros().containsKey(nome) ? recurso.parametros().get(nome)
+                        : esquema.get("enum") instanceof List<?> l ? String.valueOf(l.getFirst())
                         : UUID.randomUUID().toString();
                 caminho = concreto(caminho, nome, valor);
             } else if ("header".equals(p.get("in"))) {
-                // a única pré-condição de cabeçalho do contrato: a ETag de uma conta recém-criada
-                cabecalhos.put(nome, "\"0\"");
+                // sem recurso prévio, a ETag de uma conta recém-criada
+                cabecalhos.put(nome, recurso.cabecalhos().getOrDefault(nome, "\"0\""));
             }
         }
         Object corpo = null;

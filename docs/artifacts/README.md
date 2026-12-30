@@ -18,9 +18,33 @@ Desde a M-0006 o `api.yml` tem rota de produto (`POST /api/v1/auth/register`; de
 bearer; e, desde a M-0009, `POST /api/v1/auth/logout`; e, desde a M-0012,
 `PATCH /api/v1/users/me` e `PUT /api/v1/users/me/password`; e, desde a M-0013,
 `GET` e `POST /api/v1/users/me/consents` e `DELETE /api/v1/users/me/consents/{purpose}`; e, desde a M-0014,
-`POST /api/v1/users/me/data-exports` e `GET /api/v1/users/me/data-exports/{id}`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
-descreve até a V9 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
-`password_reset_tokens`, `revoked_access_tokens` e `data_exports`).
+`POST /api/v1/users/me/data-exports` e `GET /api/v1/users/me/data-exports/{id}`;
+e, desde a M-0047, `GET /api/v1/institutions`, `GET` e `POST /api/v1/accounts` e `GET`, `PATCH` e
+`DELETE /api/v1/accounts/{id}`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
+descreve até a V10 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
+`password_reset_tokens`, `revoked_access_tokens`, `data_exports`, `institutions` e `accounts`).
+
+Desde a M-0048, `GET` e `POST /api/v1/categories` e `PATCH` e `DELETE /api/v1/categories/{id}` estão no `api.yml`, e a
+V11 (`categories`) está no `schema.yml`.
+
+Desde a M-0049, `POST /api/v1/transactions` e `GET`, `PATCH` e `DELETE /api/v1/transactions/{id}` estão no `api.yml`, e a
+V12 (`transactions`) está no `schema.yml`.
+
+Desde a M-0051, `GET` e `POST /api/v1/category-rules` e `PATCH` e `DELETE /api/v1/category-rules/{id}` estão no
+`api.yml`, e a V13 (`category_rules`) está no `schema.yml`.
+
+Desde a M-0050, `GET /api/v1/transactions` (busca e listagem) está no `api.yml`; o `schema.yml` não muda.
+
+Desde a M-0052, `PUT /api/v1/transactions/{id}/category` está no `api.yml`; o `schema.yml` não muda.
+
+Desde a M-0053, `GET /api/v1/tags`, o campo `tags` das transações e o filtro `tag` da busca estão no `api.yml`, e a V14
+(`tags` e `transaction_tags`) está no `schema.yml`.
+
+Desde a M-0054, `POST /api/v1/transfers` e o campo `transferGroupId` das transações estão no `api.yml`; o `schema.yml` não
+muda.
+
+Desde a M-0055, `installments` em `POST /api/v1/transactions` e os campos `installmentGroupId`, `installmentNumber` e
+`installmentTotal` das transações estão no `api.yml`, e `bookedAt` aceita data futura; o `schema.yml` não muda.
 
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.

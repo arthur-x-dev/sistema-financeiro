@@ -61,7 +61,37 @@ public final class MatrizDeAutorizacao {
             // M-0015: a exclusão da própria conta (ADR-0001 seção 4)
             new Linha("DELETE", "/api/v1/users/me", Nivel.USER),
             // M-0016: a primeira rota de administração (ADR-0001 seção 4)
-            new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN));
+            new Linha("GET", "/api/v1/admin/users", Nivel.ADMIN),
+            // M-0047: instituições e contas (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/institutions", Nivel.USER),
+            new Linha("GET", "/api/v1/accounts", Nivel.USER),
+            new Linha("POST", "/api/v1/accounts", Nivel.USER),
+            new Linha("GET", "/api/v1/accounts/{id}", Nivel.USER),
+            new Linha("PATCH", "/api/v1/accounts/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/accounts/{id}", Nivel.USER),
+            // M-0048: as categorias (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/categories", Nivel.USER),
+            new Linha("POST", "/api/v1/categories", Nivel.USER),
+            new Linha("PATCH", "/api/v1/categories/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/categories/{id}", Nivel.USER),
+            // M-0049: o lançamento manual (ADR-0001 seção 4)
+            new Linha("POST", "/api/v1/transactions", Nivel.USER),
+            new Linha("GET", "/api/v1/transactions/{id}", Nivel.USER),
+            new Linha("PATCH", "/api/v1/transactions/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/transactions/{id}", Nivel.USER),
+            // M-0051: as regras de categoria
+            new Linha("GET", "/api/v1/category-rules", Nivel.USER),
+            new Linha("POST", "/api/v1/category-rules", Nivel.USER),
+            new Linha("PATCH", "/api/v1/category-rules/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/category-rules/{id}", Nivel.USER),
+            // M-0050: a busca (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/transactions", Nivel.USER),
+            // M-0052: a correção da categoria (ADR-0001 seção 4)
+            new Linha("PUT", "/api/v1/transactions/{id}/category", Nivel.USER),
+            // M-0053: as tags em uso (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/tags", Nivel.USER),
+            // M-0054: a transferência entre contas próprias (ADR-0001 seção 4)
+            new Linha("POST", "/api/v1/transfers", Nivel.USER));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

@@ -100,6 +100,144 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/transactions/{id}/category:
+    put:
+      tags:
+      - transaction-controller
+      summary: Corrige a categoria de uma transação sua e aprende com a escolha
+      description: "Exige no If-Match a versão lida e não move o saldo. As próximas\
+        \ sem categoria, com o mesmo estabelecimento ou, sem ele, com a mesma descriç\
+        ão, nascem com a escolhida; as anteriores não mudam, e as regras que você\
+        \ escreveu também não."
+      operationId: categorizarTransacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura da transação, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategorizeTransactionRequest"
+            examples:
+              correcao:
+                description: correcao
+                value:
+                  categoryId: 01940000-0000-7000-8000-000000000002
+        required: true
+      responses:
+        "200":
+          description: Categoria corrigida; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+              examples:
+                transacao:
+                  description: transacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    amount:
+                      amount: "54.90"
+                      currency: BRL
+                    direction: DEBIT
+                    status: POSTED
+                    bookedAt: 2026-01-10T12:00:00Z
+                    description: Compra no mercado
+                    merchantName: Mercado
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    categorySource: USER
+                    origin: MANUAL
+                    international: false
+                    version: 1
+                    createdAt: 2026-01-15T12:00:00Z
+                    tags: []
+        "400":
+          description: "Corpo, id, If-Match ou categoria inválidos."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Versão desatualizada, ou a transação é perna de uma transferê\
+            ncia, cuja categoria não se corrige; nada foi gravado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/data-exports:
     post:
       tags:
@@ -347,6 +485,808 @@ paths:
                     detail: O recurso foi alterado por outra operação ou está em um
                       estado que não permite esta ação. Atualize e tente de novo.
                     instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/transfers:
+    post:
+      tags:
+      - transfer-controller
+      summary: Transfere entre contas próprias
+      description: "Cria um débito na origem e um crédito no destino, na categoria\
+        \ de transferência, e move os dois saldos na mesma operação. Apagar uma perna\
+        \ apaga as duas."
+      operationId: criarTransferencia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransferRequest"
+            examples:
+              transferencia:
+                description: transferencia
+                value:
+                  fromAccountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  toAccountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                  amount:
+                    amount: "250.00"
+                    currency: BRL
+                  bookedAt: 2026-01-10T12:00:00Z
+                  description: Reserva mensal
+        required: true
+      responses:
+        "201":
+          description: "As duas pernas criadas, com os saldos já atualizados."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferResponse"
+              examples:
+                par:
+                  description: par
+                  value:
+                    transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+                    debit:
+                      id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5f
+                      accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      amount:
+                        amount: "250.00"
+                        currency: BRL
+                      direction: DEBIT
+                      status: POSTED
+                      bookedAt: 2026-01-10T12:00:00Z
+                      description: Reserva mensal
+                      categoryId: 01940000-0000-7000-8000-000000000017
+                      categorySource: USER
+                      origin: MANUAL
+                      international: false
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                      tags: []
+                      transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+                    credit:
+                      id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                      amount:
+                        amount: "250.00"
+                        currency: BRL
+                      direction: CREDIT
+                      status: POSTED
+                      bookedAt: 2026-01-10T12:00:00Z
+                      description: Reserva mensal
+                      categoryId: 01940000-0000-7000-8000-000000000017
+                      categorySource: USER
+                      origin: MANUAL
+                      international: false
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                      tags: []
+                      transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+        "400":
+          description: "Corpo inválido, conta desconhecida, repetida ou de outra moeda,\
+            \ ou data fora do intervalo."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transfers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: fromAccountId
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transfers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O saldo de uma das contas passaria do limite que o sistema
+            guarda; nada foi gravado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transfers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/transactions:
+    get:
+      tags:
+      - transaction-controller
+      summary: Busca e lista as transações
+      description: "Só as transações de quem pede, filtradas e contadas com os mesmos\
+        \ filtros, que somam. Parâmetro vazio é o mesmo que ausente."
+      operationId: listarTransacoes
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "bookedAt, amount ou description, com asc ou desc; o padrão é\
+          \ bookedAt,desc. O empate segue o id."
+        required: false
+        schema:
+          type: string
+        example: "bookedAt,desc"
+      - name: from
+        in: query
+        description: "Primeiro dia, inclusivo, no fuso do perfil."
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: "Último dia, inclusivo, no fuso do perfil."
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: accountId
+        in: query
+        description: Só as transações desta conta.
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: categoryId
+        in: query
+        description: Só as transações desta categoria.
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: minAmount
+        in: query
+        description: "Menor valor, inclusivo, sem olhar a moeda."
+        required: false
+        schema:
+          type: string
+        example: "10.00"
+      - name: maxAmount
+        in: query
+        description: "Maior valor, inclusivo, sem olhar a moeda."
+        required: false
+        schema:
+          type: string
+        example: "500.00"
+      - name: q
+        in: query
+        description: "Trecho da descrição, do estabelecimento ou da nota, sem diferenciar\
+          \ maiúsculas; até 254 caracteres. Em branco não filtra."
+        required: false
+        schema:
+          type: string
+        example: mercado
+      - name: status
+        in: query
+        description: Só as transações nesta situação.
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - POSTED
+        example: POSTED
+      - name: direction
+        in: query
+        description: Só as transações deste sentido.
+        required: false
+        schema:
+          type: string
+          enum:
+          - CREDIT
+          - DEBIT
+        example: DEBIT
+      - name: tag
+        in: query
+        description: "Só as transações com esta tag, inteira e sem diferenciar maiú\
+          sculas; até 40 caracteres. Em branco não filtra."
+        required: false
+        schema:
+          type: string
+        example: viagem
+      responses:
+        "200":
+          description: "A página pedida; além da última, ela vem vazia."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaTransactionResponse"
+              examples:
+                transacoes:
+                  description: transacoes
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                      accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      amount:
+                        amount: "54.90"
+                        currency: BRL
+                      direction: DEBIT
+                      status: POSTED
+                      bookedAt: 2026-01-10T12:00:00Z
+                      description: Compra no mercado
+                      merchantName: Mercado
+                      categorySource: NONE
+                      origin: MANUAL
+                      international: false
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                      tags:
+                      - viagem
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: "Parâmetro fora do formato, intervalo invertido, ou conta ou\
+            \ categoria desconhecida."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - transaction-controller
+      summary: Lança uma transação manual
+      description: "Cria a transação e, se a data é até hoje, move o saldo da conta\
+        \ na mesma operação; a de depois nasce pendente e entra no saldo no dia dela.\
+        \ Com installments, cria todas as parcelas de uma vez e responde com a primeira.\
+        \ Sem categoryId, a categoria vem das suas regras, quando alguma serve."
+      operationId: criarTransacao
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransactionRequest"
+            examples:
+              criacao:
+                description: criacao
+                value:
+                  accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  amount:
+                    amount: "54.90"
+                    currency: BRL
+                  direction: DEBIT
+                  bookedAt: 2026-01-10T12:00:00Z
+                  description: Compra no mercado
+                  merchantName: Mercado
+                  tags:
+                  - viagem
+        required: true
+      responses:
+        "201":
+          description: "Transação criada, ou a primeira das parcelas, com o saldo\
+            \ da conta já atualizado pelo que venceu."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+              examples:
+                transacao:
+                  description: transacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    amount:
+                      amount: "54.90"
+                      currency: BRL
+                    direction: DEBIT
+                    status: POSTED
+                    bookedAt: 2026-01-10T12:00:00Z
+                    description: Compra no mercado
+                    merchantName: Mercado
+                    categorySource: NONE
+                    origin: MANUAL
+                    international: false
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+                    tags:
+                    - viagem
+        "400":
+          description: "Corpo inválido, conta ou categoria desconhecida, data fora\
+            \ do intervalo, ou total menor que o número de parcelas na menor unidade."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: accountId
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O saldo da conta passaria do limite que o sistema guarda; nada
+            foi gravado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transactions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/category-rules:
+    get:
+      tags:
+      - category-rule-controller
+      summary: Lista as suas regras de categoria
+      description: Por prioridade ou por padrão; o empate segue a ordem do identificador.
+      operationId: listarRegrasDeCategoria
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "priority ou pattern, com asc ou desc; o padrão é priority,asc."
+        required: false
+        schema:
+          type: string
+        example: "priority,asc"
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaCategoryRuleResponse"
+              examples:
+                regras:
+                  description: regras
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      matchField: DESCRIPTION
+                      matchType: CONTAINS
+                      pattern: padaria
+                      categoryId: 01940000-0000-7000-8000-000000000002
+                      priority: 100
+                      source: USER
+                      version: 0
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - category-rule-controller
+      summary: Cria uma regra de categoria
+      description: "O padrão é comparado sem diferenciar maiúsculas, acentos nem espaç\
+        os repetidos; %, _ e \\ são texto comum."
+      operationId: criarRegraDeCategoria
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRuleRequest"
+            examples:
+              regra:
+                description: regra
+                value:
+                  matchField: DESCRIPTION
+                  matchType: CONTAINS
+                  pattern: padaria
+                  categoryId: 01940000-0000-7000-8000-000000000002
+        required: true
+      responses:
+        "201":
+          description: Regra criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryRuleResponse"
+              examples:
+                regra:
+                  description: regra
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    matchField: DESCRIPTION
+                    matchType: CONTAINS
+                    pattern: padaria
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    priority: 100
+                    source: USER
+                    version: 0
+        "400":
+          description: "Corpo inválido, padrão curto ou categoria que não serve."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Use MERCHANT ou DESCRIPTION.
+                      field: matchField
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Já há uma regra sua com o mesmo campo, tipo e padrão."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/categories:
+    get:
+      tags:
+      - category-controller
+      summary: Lista as categorias do sistema e as suas
+      description: As do sistema valem para todas as contas e não se editam nem se
+        excluem.
+      operationId: listarCategorias
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      - name: kind
+        in: query
+        description: Só as categorias deste tipo.
+        required: false
+        schema:
+          type: string
+          enum:
+          - EXPENSE
+          - INCOME
+          - TRANSFER
+        example: EXPENSE
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaCategoryResponse"
+              examples:
+                categorias:
+                  description: categorias
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      name: Pets
+                      kind: EXPENSE
+                      system: false
+                      version: 0
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - category-controller
+      summary: Cria uma categoria sua
+      description: "Com parentId, cria uma subcategoria do mesmo tipo do pai; o pai\
+        \ não pode ter pai."
+      operationId: criarCategoria
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRequest"
+            examples:
+              categoria:
+                description: categoria
+                value:
+                  name: Pets
+                  kind: EXPENSE
+        required: true
+      responses:
+        "201":
+          description: Categoria criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryResponse"
+              examples:
+                categoria:
+                  description: categoria
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    name: Pets
+                    kind: EXPENSE
+                    system: false
+                    version: 0
+        "400":
+          description: "Corpo inválido, ou pai que não serve."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: "Use de 1 a 60 caracteres visíveis, sem quebra de linha\
+                        \ nem caracteres de controle."
+                      field: name
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: Já há uma categoria com este nome no mesmo nível.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -754,6 +1694,197 @@ paths:
                       indicado e tente de novo.
                     instance: /api/v1/auth/login
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+  /api/v1/accounts:
+    get:
+      tags:
+      - account-controller
+      summary: Lista as contas de quem está autenticado
+      operationId: listarContas
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name ou createdAt, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      - name: type
+        in: query
+        description: Só as contas deste tipo; vazio não filtra.
+        required: false
+        schema:
+          type: string
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+        example: CHECKING
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaAccountResponse"
+              examples:
+                contas:
+                  description: contas
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      type: CHECKING
+                      name: Conta corrente
+                      numberLast4: "1234"
+                      openingBalance:
+                        amount: "100.00"
+                        currency: BRL
+                      balance:
+                        amount: "100.00"
+                        currency: BRL
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - account-controller
+      summary: Cria uma conta ou um cartão
+      operationId: criarConta
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+            examples:
+              criacao:
+                description: criacao
+                value:
+                  type: CHECKING
+                  name: Conta corrente
+                  openingBalance:
+                    amount: "100.00"
+                    currency: BRL
+                  numberLast4: "1234"
+        required: true
+      responses:
+        "201":
+          description: "Conta criada, com o saldo igual à abertura."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Corpo inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: type
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me:
     get:
       tags:
@@ -1004,6 +2135,1050 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/transactions/{id}:
+    get:
+      tags:
+      - transaction-controller
+      summary: Mostra uma transação
+      operationId: lerTransacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: "A transação. A ETag traz a versão dela, para o If-Match da\
+            \ próxima edição."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+              examples:
+                transacao:
+                  description: transacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    amount:
+                      amount: "54.90"
+                      currency: BRL
+                    direction: DEBIT
+                    status: POSTED
+                    bookedAt: 2026-01-10T12:00:00Z
+                    description: Compra no mercado
+                    merchantName: Mercado
+                    categorySource: NONE
+                    origin: MANUAL
+                    international: false
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+                    tags:
+                    - viagem
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    delete:
+      tags:
+      - transaction-controller
+      summary: Exclui uma transação
+      operationId: excluirTransacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: "Transação excluída e o efeito dela, se havia, desfeito no\
+            \ saldo; se era perna de uma transferência, as duas saem juntas."
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O saldo da conta passaria do limite que o sistema guarda; nada
+            foi gravado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - transaction-controller
+      summary: Edita uma transação
+      description: "Campo ausente fica como está; null limpa só merchantName, categoryId,\
+        \ notes e tags. Quando bookedAt vem, a situação é recalculada pela data. O\
+        \ saldo desfaz o efeito antigo e aplica o novo, contando só o que está efetivado.\
+        \ Cada parcela se edita sozinha. Na perna de uma transferência só notes e\
+        \ tags se editam, e valem só nela."
+      operationId: editarTransacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura da transação, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTransactionRequest"
+            examples:
+              edicao:
+                description: edicao
+                value:
+                  description: Compra da quinzena
+        required: true
+      responses:
+        "200":
+          description: "A transação já alterada, com a ETag nova."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+              examples:
+                transacao:
+                  description: transacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    amount:
+                      amount: "54.90"
+                      currency: BRL
+                    direction: DEBIT
+                    status: POSTED
+                    bookedAt: 2026-01-10T12:00:00Z
+                    description: Compra no mercado
+                    merchantName: Mercado
+                    categorySource: NONE
+                    origin: MANUAL
+                    international: false
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+                    tags:
+                    - viagem
+        "400":
+          description: "Corpo inválido, ou If-Match ausente ou malformado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "A transação mudou depois da versão do If-Match, é perna de\
+            \ uma transferência e o pedido traz algo além de notes e tags, ou o saldo\
+            \ passaria do limite; nada foi gravado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/category-rules/{id}:
+    delete:
+      tags:
+      - category-rule-controller
+      summary: Exclui uma regra sua
+      description: A regra deixa de valer e a mesma condição pode ser criada de novo.
+      operationId: excluirRegraDeCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da regra.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        "204":
+          description: Regra excluída.
+        "400":
+          description: Id inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A regra não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - category-rule-controller
+      summary: Edita uma regra sua
+      description: "Muda só o que vier, exige no If-Match a versão lida e torna a\
+        \ regra sua."
+      operationId: editarRegraDeCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da regra.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      - name: If-Match
+        in: header
+        description: "A versão lida, entre aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryRuleRequest"
+            examples:
+              prioridade:
+                description: prioridade
+                value:
+                  priority: 10
+        required: true
+      responses:
+        "200":
+          description: Regra editada; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryRuleResponse"
+              examples:
+                regra:
+                  description: regra
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    matchField: DESCRIPTION
+                    matchType: CONTAINS
+                    pattern: padaria
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    priority: 100
+                    source: USER
+                    version: 0
+        "400":
+          description: "Corpo, id, If-Match ou categoria inválidos."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A regra não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Versão desatualizada, ou já há outra regra com o mesmo campo,\
+            \ tipo e padrão."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/categories/{id}:
+    delete:
+      tags:
+      - category-controller
+      summary: Exclui uma categoria sua
+      description: A categoria deixa de aparecer e o nome fica livre. Subcategorias
+        precisam ser excluídas antes.
+      operationId: excluirCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da categoria.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        "204":
+          description: Categoria excluída.
+        "400":
+          description: Id inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A categoria não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Categoria do sistema, ou com subcategoria."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories/01940000-0000-7000-8000-000000000001
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - category-controller
+      summary: Renomeia uma categoria sua
+      description: "Muda só o nome e exige no If-Match a versão lida, entre aspas."
+      operationId: renomearCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da categoria.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      - name: If-Match
+        in: header
+        description: "A versão lida, entre aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameCategoryRequest"
+            examples:
+              nome:
+                description: nome
+                value:
+                  name: Bichos
+        required: true
+      responses:
+        "200":
+          description: Categoria renomeada; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryResponse"
+              examples:
+                categoria:
+                  description: categoria
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    name: Pets
+                    kind: EXPENSE
+                    system: false
+                    version: 0
+        "400":
+          description: "Corpo, id ou If-Match inválido."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/categories/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A categoria não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/categories/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Categoria do sistema, versão desatualizada ou nome já usado\
+            \ no mesmo nível."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/categories/01940000-0000-7000-8000-000000000001
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/accounts/{id}:
+    get:
+      tags:
+      - account-controller
+      summary: Mostra uma conta
+      operationId: lerConta
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: "A conta. A ETag traz a versão dela, para o If-Match da pró\
+            xima edição."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    delete:
+      tags:
+      - account-controller
+      summary: Exclui uma conta
+      operationId: excluirContaFinanceira
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Conta excluída.
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: A conta ainda tem transação; exclua ou mova as transações antes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - account-controller
+      summary: Edita uma conta
+      description: Campo ausente fica como está; null limpa só um campo opcional.
+        O tipo e a moeda não mudam. Mudar o saldo de abertura desloca o saldo pela
+        diferença.
+      operationId: editarConta
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conta.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura da conta, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountRequest"
+            examples:
+              edicao:
+                description: edicao
+                value:
+                  name: Conta principal
+        required: true
+      responses:
+        "200":
+          description: "A conta já alterada, com a ETag nova."
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+              examples:
+                conta:
+                  description: conta
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    type: CHECKING
+                    name: Conta corrente
+                    numberLast4: "1234"
+                    openingBalance:
+                      amount: "100.00"
+                      currency: BRL
+                    balance:
+                      amount: "100.00"
+                      currency: BRL
+                    version: 0
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: "Corpo inválido, ou If-Match ausente ou malformado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/accounts/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conta com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "A conta mudou depois da versão do If-Match, ou o saldo passaria\
+            \ do limite; nada foi gravado."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/data-exports/{id}:
     get:
       tags:
@@ -1094,6 +3269,178 @@ paths:
                     status: 404
                     detail: O recurso pedido não foi encontrado.
                     instance: /api/v1/users/me/data-exports/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/tags:
+    get:
+      tags:
+      - tag-controller
+      summary: Lista as tags em uso
+      description: "Só as tags que alguma transação sua, não excluída, carrega."
+      operationId: listarTags
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      responses:
+        "200":
+          description: "A página pedida; além da última, ela vem vazia."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaTagResponse"
+              examples:
+                tags:
+                  description: tags
+                  value:
+                    content:
+                    - name: viagem
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/tags
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/tags
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/institutions:
+    get:
+      tags:
+      - institution-controller
+      summary: Lista as instituições que uma conta pode apontar
+      operationId: listarInstituicoes
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "name, com asc ou desc; o padrão é name,asc."
+        required: false
+        schema:
+          type: string
+        example: "name,asc"
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaInstitutionResponse"
+              examples:
+                instituicoes:
+                  description: instituicoes
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      name: Nubank
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/institutions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/institutions
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -1404,6 +3751,138 @@ components:
       - status
       - title
       - type
+    CategorizeTransactionRequest:
+      type: object
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+      required:
+      - categoryId
+    Money:
+      type: object
+      properties:
+        amount:
+          type: string
+        currency:
+          type: string
+      required:
+      - amount
+      - currency
+    TransactionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+          description: Conta do lançamento.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda da conta."
+        direction:
+          type: string
+          description: CREDIT soma ao saldo da conta; DEBIT subtrai.
+          enum:
+          - CREDIT
+          - DEBIT
+        status:
+          type: string
+          description: "Situação: POSTED entra no saldo; PENDING é a de data depois\
+            \ de hoje no fuso do perfil, fora do saldo até o dia dela."
+          enum:
+          - PENDING
+          - POSTED
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+        merchantName:
+          type: string
+          description: "Estabelecimento, de 1 a 100 caracteres."
+        categoryId:
+          type: string
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+        categorySource:
+          type: string
+          description: Quem escolheu a categoria; NONE sem categoria.
+          enum:
+          - RULE
+          - LEARNED
+          - USER
+          - NONE
+        origin:
+          type: string
+          description: De onde veio a transação.
+          enum:
+          - MANUAL
+          - OFX
+          - CSV
+          - AGGREGATOR
+        notes:
+          type: string
+          description: "Nota livre, até 500 caracteres."
+        international:
+          type: boolean
+          description: Se é uma compra internacional; o padrão é false.
+        version:
+          type: integer
+          format: int64
+          description: "Versão da transação, a mesma da ETag."
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a transação foi criada.
+        tags:
+          type: array
+          description: "As tags da transação, em ordem alfabética sem olhar a caixa;\
+            \ vazia sem tag."
+          items:
+            type: string
+        transferGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as duas pernas de uma transferência; ausente
+            nos demais lançamentos.
+        installmentGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as parcelas de um lançamento; ausente fora de
+            parcela.
+        installmentNumber:
+          type: integer
+          format: int32
+          description: "Número desta parcela, a partir de 1; ausente fora de parcela."
+        installmentTotal:
+          type: integer
+          format: int32
+          description: Total de parcelas do grupo; ausente fora de parcela.
+      required:
+      - accountId
+      - amount
+      - bookedAt
+      - categorySource
+      - createdAt
+      - description
+      - direction
+      - id
+      - international
+      - origin
+      - status
+      - tags
+      - version
     DataExportPasswordRequest:
       type: object
       properties:
@@ -1498,6 +3977,284 @@ components:
       - mandatory
       - purpose
       - status
+    CreateTransferRequest:
+      type: object
+      properties:
+        fromAccountId:
+          type: string
+          format: uuid
+          description: Conta de onde o dinheiro sai.
+        toAccountId:
+          type: string
+          format: uuid
+          description: Conta que recebe; diferente da de origem e da mesma moeda.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda das contas."
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
+            \ de hoje no fuso do perfil."
+          example: 2026-01-10T12:00:00Z
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+          example: Reserva mensal
+          maxLength: 100
+          minLength: 1
+      required:
+      - amount
+      - bookedAt
+      - description
+      - fromAccountId
+      - toAccountId
+    TransferResponse:
+      type: object
+      properties:
+        transferGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as duas pernas de uma transferência; ausente
+            nos demais lançamentos.
+        debit:
+          $ref: "#/components/schemas/TransactionResponse"
+        credit:
+          $ref: "#/components/schemas/TransactionResponse"
+      required:
+      - credit
+      - debit
+      - transferGroupId
+    CreateTransactionRequest:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Conta do lançamento.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda da conta."
+        direction:
+          type: string
+          description: CREDIT soma ao saldo da conta; DEBIT subtrai.
+          enum:
+          - CREDIT
+          - DEBIT
+          example: DEBIT
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
+          example: 2026-01-10T12:00:00Z
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+          example: Compra no mercado
+          maxLength: 100
+          minLength: 1
+        merchantName:
+          type: string
+          description: "Estabelecimento, de 1 a 100 caracteres."
+          example: Mercado
+          maxLength: 100
+          minLength: 1
+        categoryId:
+          type: string
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+        notes:
+          type: string
+          description: "Nota livre, até 500 caracteres."
+          maxLength: 500
+          minLength: 0
+        international:
+          type: boolean
+          default: false
+          description: Se é uma compra internacional; o padrão é false.
+        tags:
+          type: array
+          description: "Até 10 tags, cada uma de 1 a 40 caracteres; os espaços das\
+            \ pontas são retirados, e as que só diferem na caixa são a mesma."
+          items:
+            type: string
+            example: viagem
+            maxLength: 40
+            minLength: 1
+          maxItems: 10
+        installments:
+          type: integer
+          format: int32
+          description: "Número de parcelas, uma por mês. O amount é o total, e a sobra\
+            \ dos centavos fica na primeira. Sem ele, o lançamento é único."
+          example: 3
+          maximum: 48
+          minimum: 2
+      required:
+      - accountId
+      - amount
+      - bookedAt
+      - description
+      - direction
+    CreateCategoryRuleRequest:
+      type: object
+      properties:
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+          example: DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+          example: CONTAINS
+        pattern:
+          type: string
+          description: "Texto procurado, de 3 a 100 caracteres; o mínimo vale depois\
+            \ de normalizar."
+          example: padaria
+          maxLength: 100
+          minLength: 3
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          default: 100
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+          maximum: 1000
+          minimum: 0
+      required:
+      - categoryId
+      - matchField
+      - matchType
+      - pattern
+    CategoryRuleResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador da regra.
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+        pattern:
+          type: string
+          description: "Texto procurado, já normalizado."
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+        source:
+          type: string
+          description: USER (escrita ou editada por você) ou LEARNED (aprendida).
+          enum:
+          - USER
+          - LEARNED
+        version:
+          type: integer
+          format: int64
+          description: "Versão, para o If-Match."
+      required:
+      - categoryId
+      - id
+      - matchField
+      - matchType
+      - pattern
+      - priority
+      - source
+      - version
+    CreateCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+          example: Pets
+          maxLength: 60
+          minLength: 1
+        kind:
+          type: string
+          description: EXPENSE (gasto) ou INCOME (receita).
+          enum:
+          - EXPENSE
+          - INCOME
+          example: EXPENSE
+          pattern: EXPENSE|INCOME
+        parentId:
+          type: string
+          format: uuid
+          description: Categoria pai; ausente na categoria raiz.
+      required:
+      - kind
+      - name
+    CategoryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador da categoria.
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+        kind:
+          type: string
+          description: "EXPENSE (gasto), INCOME (receita) ou TRANSFER (entre contas,\
+            \ só do sistema)."
+          enum:
+          - EXPENSE
+          - INCOME
+          - TRANSFER
+        parentId:
+          type: string
+          format: uuid
+          description: Categoria pai; ausente na categoria raiz.
+        system:
+          type: boolean
+          description: Se é uma categoria do sistema.
+        version:
+          type: integer
+          format: int64
+          description: "Versão, para o If-Match."
+      required:
+      - id
+      - kind
+      - name
+      - system
+      - version
     CadastroRequest:
       type: object
       properties:
@@ -1607,6 +4364,120 @@ components:
       required:
       - email
       - password
+    CreateAccountRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          description: Tipo da conta; não muda depois da criação.
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+          example: CHECKING
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+          example: Conta corrente
+          maxLength: 100
+          minLength: 1
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        institutionId:
+          type: string
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type: string
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+          example: "1234"
+          pattern: "^[0-9]{4}$"
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+        closingDay:
+          type: integer
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+        dueDay:
+          type: integer
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+      required:
+      - name
+      - openingBalance
+      - type
+    AccountResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          description: Tipo da conta; não muda depois da criação.
+          enum:
+          - CHECKING
+          - SAVINGS
+          - CREDIT_CARD
+          - INVESTMENT
+          - CASH
+          - OTHER
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+        institutionId:
+          type: string
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type: string
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        balance:
+          $ref: "#/components/schemas/Money"
+          description: Saldo atual. Cartão com fatura aberta tem saldo negativo.
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+        closingDay:
+          type: integer
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+        dueDay:
+          type: integer
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+        version:
+          type: integer
+          format: int64
+          description: "Versão dos dados da conta, a mesma da ETag."
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a conta foi criada.
+      required:
+      - balance
+      - createdAt
+      - id
+      - name
+      - openingBalance
+      - type
+      - version
     UpdateProfileRequest:
       type: object
       properties:
@@ -1663,6 +4534,166 @@ components:
       - locale
       - roles
       - timezone
+    UpdateTransactionRequest:
+      type: object
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Conta do lançamento.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda da conta."
+        direction:
+          type: string
+          description: CREDIT soma ao saldo da conta; DEBIT subtrai.
+          enum:
+          - CREDIT
+          - DEBIT
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso. No pedido, a partir de 1900\
+            \ e até 5 anos depois de hoje no fuso do perfil; depois de hoje, a transaç\
+            ão fica pendente. Ao parcelar, a data enviada é a da primeira parcela."
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+          example: Compra no mercado
+          maxLength: 100
+          minLength: 1
+        merchantName:
+          type:
+          - string
+          - "null"
+          description: "Estabelecimento, de 1 a 100 caracteres."
+          maxLength: 100
+          minLength: 1
+        categoryId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+        notes:
+          type:
+          - string
+          - "null"
+          description: "Nota livre, até 500 caracteres."
+          maxLength: 500
+          minLength: 0
+        international:
+          type: boolean
+          description: Se é uma compra internacional; o padrão é false.
+        tags:
+          type:
+          - array
+          - "null"
+          description: "Substitui a lista inteira; [] ou null limpam. Até 10 tags,\
+            \ cada uma de 1 a 40 caracteres."
+          items:
+            type: string
+            example: viagem
+            maxLength: 40
+            minLength: 1
+          maxItems: 10
+    UpdateCategoryRuleRequest:
+      type: object
+      properties:
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+        pattern:
+          type: string
+          description: "Texto procurado, de 3 a 100 caracteres; o mínimo vale depois\
+            \ de normalizar."
+          example: padaria
+          maxLength: 100
+          minLength: 3
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+          example: 10
+          maximum: 1000
+          minimum: 0
+    RenameCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome, de 1 a 60 caracteres; os espaços das pontas são retirados."
+          example: Bichos
+          maxLength: 60
+          minLength: 1
+      required:
+      - name
+    UpdateAccountRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "Nome da conta, de 1 a 100 caracteres; os espaços das pontas\
+            \ são retirados."
+          example: Conta principal
+          maxLength: 100
+          minLength: 1
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: "Saldo de abertura, que pode ser negativo. A moeda dele é a\
+            \ da conta."
+        institutionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: "Instituição da conta, da lista de instituições."
+        numberLast4:
+          type:
+          - string
+          - "null"
+          description: Os 4 últimos dígitos do número; o número inteiro nunca é aceito.
+          example: "1234"
+          pattern: "^[0-9]{4}$"
+        creditLimit:
+          description: "Limite, positivo e na moeda da conta; só em CREDIT_CARD."
+          oneOf:
+          - $ref: "#/components/schemas/Money"
+          - type: "null"
+        closingDay:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Dia do fechamento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
+        dueDay:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Dia do vencimento, de 1 a 31; só em CREDIT_CARD."
+          maximum: 31
+          minimum: 1
     DataExportResponse:
       type: object
       properties:
@@ -1713,6 +4744,106 @@ components:
       required:
       - consents
       - currentPolicyVersion
+    Metadados:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+      required:
+      - number
+      - size
+      - totalElements
+      - totalPages
+    PaginaTransactionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/TransactionResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaTagResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/TagResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    TagResponse:
+      type: object
+      properties:
+        name:
+          type: string
+          description: "A tag, com a grafia do primeiro uso."
+      required:
+      - name
+    InstitutionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Nome da instituição.
+      required:
+      - id
+      - name
+    PaginaInstitutionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstitutionResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaCategoryRuleResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryRuleResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaCategoryResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
     AdminUserResponse:
       type: object
       properties:
@@ -1750,26 +4881,6 @@ components:
       - id
       - roles
       - status
-    Metadados:
-      type: object
-      properties:
-        number:
-          type: integer
-          format: int32
-        size:
-          type: integer
-          format: int32
-        totalElements:
-          type: integer
-          format: int64
-        totalPages:
-          type: integer
-          format: int32
-      required:
-      - number
-      - size
-      - totalElements
-      - totalPages
     PaginaAdminUserResponse:
       type: object
       properties:
@@ -1777,6 +4888,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AdminUserResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaAccountResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountResponse"
         page:
           $ref: "#/components/schemas/Metadados"
       required:

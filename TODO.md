@@ -110,6 +110,22 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0050** (busca de transações): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
+- [x] **M-0051** (regras de categoria e motor): fechada CONFORME em 2026-12-30.
+- [x] **M-0052** (categoria automática e aprendizado): fechada CONFORME em 2026-12-30. A G4 (a última correção vence, mesmo entre débito e crédito) espera a revisão do Arthur.
+- [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
+- [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
+- [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
+- [ ] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: na V16, com a M-0056.
+- [ ] `transactions.transfer_group_id` sem índice: apagar uma transferência percorre as transações da pessoa. Criar na próxima migration de `transactions`.
+- [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
+- [ ] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
+- [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
+  confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
+- [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
+- [x] **M-0047** (instituições e contas): fechada CONFORME em 2026-12-30. Causa proposta para o `excluirConta_1` no contrato, a confirmar pelo
+  Arthur: `I`.
+- [x] **M-0046** (dinheiro no kernel e preparo dos testes da Fase 2): fechada CONFORME em 2026-12-30.
 - [x] **M-0017** (documentação do backend da Fase 1): fechada CONFORME no 2º confronto em 2026-12-29. O `task test` confere o `README.md` e o
   `docs/security.md` contra o código, e o `task smoke` executa o roteiro. Causas do 1º, propostas e a confirmar pelo Arthur: `I` e `E`.
 - [ ] **Não há como promover uma conta a `ADMIN`** (M-0017): só a primeira conta, em `FIRST_USER_ONLY` com o banco vazio. Quem começou no modo
@@ -151,6 +167,10 @@
   - **Q3, e-mail:** pode ser o Gmail, por SMTP configurado em variável de ambiente.
   - **Q4, notificação:** delegada. Escolhida a recomendada do ADR: webhook de saída assinado na v1, Web Push depois.
   - **Q2, hospedagem:** back e front em plataformas open source, por enquanto. Falta dizer qual e em que servidor, antes da Fase 5.
+- **Campo repetido no JSON é aceito, e o último vale** (M-0046): `{"amount":"1","amount":"2",…}` grava 2. É do Jackson da aplicação
+  inteira, não só do dinheiro. Candidata a ficha: recusar com 400.
+- **Nome igual na tela ao de uma irmã** (M-0048): a comparação ignora a caixa, mas não a forma Unicode (NFD) nem espaço especial na ponta.
+  Vale para todo `@NomeDeExibicao`; lido no código, não executado.
 - **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
