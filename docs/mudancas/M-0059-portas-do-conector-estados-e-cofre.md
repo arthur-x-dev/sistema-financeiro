@@ -2,9 +2,9 @@
 id: M-0059
 titulo: Fixar as portas do conector bancário, os estados da conexão e o cofre de credenciais
 origem: docs/fases/fase-3.md, seção «M-0059», com as decisões D2 e D3 (aprovadas pelo Arthur em 2026-12-30)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 060b1ab
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/domain/**
