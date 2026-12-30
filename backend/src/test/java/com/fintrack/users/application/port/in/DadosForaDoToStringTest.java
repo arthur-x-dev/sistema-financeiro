@@ -36,7 +36,18 @@ class DadosForaDoToStringTest {
                         com.fintrack.categories.application.port.in.Category.Kind.EXPENSE, null, false, 0),
                 new com.fintrack.categories.application.port.in.CreateCategory.Command(ID, DADO,
                         com.fintrack.categories.application.port.in.Category.Kind.EXPENSE, null, DADO),
-                new com.fintrack.categories.application.port.in.RenameCategory.Command(ID, ID, 0, DADO, DADO));
+                new com.fintrack.categories.application.port.in.RenameCategory.Command(ID, ID, 0, DADO, DADO),
+                // M-0051: o padrão da regra e o texto que se categoriza
+                new com.fintrack.categories.application.port.in.CategoryRule(ID,
+                        com.fintrack.categories.application.port.in.CategoryRule.MatchField.MERCHANT,
+                        com.fintrack.categories.application.port.in.CategoryRule.MatchType.EQUALS, DADO, ID, 0,
+                        com.fintrack.categories.application.port.in.CategoryRule.Source.USER, 0),
+                new com.fintrack.categories.application.port.in.CreateCategoryRule.Command(ID,
+                        com.fintrack.categories.application.port.in.CategoryRule.MatchField.MERCHANT,
+                        com.fintrack.categories.application.port.in.CategoryRule.MatchType.EQUALS, DADO, ID, 0, DADO),
+                new com.fintrack.categories.application.port.in.UpdateCategoryRule.Command(ID, ID, 0, null, null, DADO,
+                        null, null, DADO),
+                new com.fintrack.categories.application.port.in.Categorizer.Text(ID, DADO, DADO));
     }
 
     @ParameterizedTest

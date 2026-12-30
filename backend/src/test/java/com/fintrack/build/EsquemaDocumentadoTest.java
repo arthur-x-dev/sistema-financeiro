@@ -242,4 +242,17 @@ class EsquemaDocumentadoTest {
         assertThat(colunas.get("category_id")).containsEntry("referencia", "categories.id");
         assertThat(colunas.get("duplicate_of_id")).containsEntry("referencia", "transactions.id");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_category_rules_quando_a_v13_existe() {
+        // prova (M-0051): o artefato acompanha a migration · mata: schema.yml sem a tabela ou sem os índices
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("category_rules");
+        Map<String, Object> regras = (Map<String, Object>) tabelas.get("category_rules");
+        assertThat(((Map<String, Object>) regras.get("colunas")).keySet()).containsExactlyInAnyOrder("id", "user_id",
+                "category_id", "match_field", "match_type", "pattern", "priority", "source", "hit_count", "created_at",
+                "updated_at", "created_by", "version", "deleted_at");
+        assertThat(String.valueOf(regras.get("indices"))).contains("priority", "category_id", "deleted_at IS NULL");
+    }
 }

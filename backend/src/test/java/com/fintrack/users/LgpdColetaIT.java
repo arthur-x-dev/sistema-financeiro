@@ -39,6 +39,9 @@ class LgpdColetaIT {
             "data_exports", Set.of("id", "user_id", "status", "requested_at", "completed_at", "expires_at"),
             "categories", Set.of("id", "user_id", "parent_id", "name", "kind", "created_at", "updated_at",
                     "created_by", "version", "deleted_at"),
+            "category_rules", Set.of("id", "user_id", "category_id", "match_field", "match_type", "pattern",
+                    "priority", "source", "hit_count", "created_at", "updated_at", "created_by", "version",
+                    "deleted_at"),
             "audit_log", Set.of("id", "actor_user_id", "action", "entity_type", "entity_id", "occurred_at",
                     "correlation_id", "details"),
             "accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
@@ -86,6 +89,7 @@ class LgpdColetaIT {
         UUID semente2 = UUID.randomUUID();
         String conteudo = "test-export-anterior-" + UUID.randomUUID();
         UUID categoria = UUID.randomUUID();
+        UUID regra = UUID.randomUUID();
         String ip = "test-ip-" + UUID.randomUUID();
         jdbc.update("insert into consents (id, user_id, purpose, policy_version, granted_at, created_at, updated_at, "
                 + "version) values (?, ?, 'TERMS', 'v1', '2026-01-15T12:00:00.123456Z', now(), now(), 0)",
@@ -109,13 +113,16 @@ class LgpdColetaIT {
                 + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
                 + "values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', now(), 'Teste', 'NONE', 'MANUAL', false, now(), "
                 + "now(), 0)", transacao, dono, conta);
+        jdbc.update("insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, "
+                + "priority, source, hit_count, created_at, updated_at, version) values (?, ?, ?, 'MERCHANT', "
+                + "'EQUALS', 'teste padaria', 100, 'LEARNED', 0, now(), now(), 0)", regra, dono, categoria);
         jdbc.update("insert into audit_log (actor_user_id, action, entity_type, entity_id, occurred_at, "
                 + "correlation_id, ip_hash, details) values (?, 'TESTE_ACAO', 'teste', ?, now(), 'test-correlacao', "
                 + "convert_to(?, 'UTF8'), '{\"purpose\":\"TERMS\"}')", dono, entidade, ip);
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
-                        transacao.toString()),
+                        transacao.toString(), regra.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }

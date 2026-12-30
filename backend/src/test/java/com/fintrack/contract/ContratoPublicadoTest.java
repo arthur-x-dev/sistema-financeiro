@@ -228,6 +228,33 @@ class ContratoPublicadoTest {
                 .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
     }
 
+    @Test
+    void deve_publicar_as_regras_de_categoria_com_operacao_propria_limites_e_if_match() {
+        // prova (M-0051): o cliente gerado sabe o que pode mandar · mata: operationId repetido, que o springdoc renomeia
+        // para «..._1»; campo do pedido sem required; source no pedido; limites fora do contrato
+        Map.of("GET /api/v1/category-rules", "listarRegrasDeCategoria",
+                "POST /api/v1/category-rules", "criarRegraDeCategoria",
+                "PATCH /api/v1/category-rules/{id}", "editarRegraDeCategoria",
+                "DELETE /api/v1/category-rules/{id}", "excluirRegraDeCategoria").forEach((rota, id) ->
+                        assertThat(operacoes().get(rota)).as(rota).isNotNull().containsEntry("operationId", id));
+
+        Map<String, Object> pedido = esquema("CreateCategoryRuleRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("matchField", "matchType", "pattern", "categoryId");
+        assertThat(campos).containsOnlyKeys("matchField", "matchType", "pattern", "categoryId", "priority");
+        assertThat(mapa(campos.get("pattern"))).containsEntry("minLength", 3).containsEntry("maxLength", 100);
+        assertThat(mapa(campos.get("priority"))).containsEntry("minimum", 0).containsEntry("maximum", 1000);
+        assertThat((List<?>) mapa(campos.get("matchField")).get("enum")).map(String::valueOf)
+                .containsExactly("MERCHANT", "DESCRIPTION");
+        assertThat((List<?>) mapa(campos.get("matchType")).get("enum")).map(String::valueOf)
+                .containsExactly("EQUALS", "CONTAINS", "STARTS_WITH");
+        assertThat((List<?>) mapa(mapa(esquema("CategoryRuleResponse").get("properties")).get("source")).get("enum"))
+                .map(String::valueOf).containsExactly("USER", "LEARNED");
+        assertThat((List<?>) operacoes().get("PATCH /api/v1/category-rules/{id}").get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+    }
+
     // ---- leitura do contrato ----------------------------------------------------------------------------------
 
     private List<Exemplo> exemplosDeErro() {

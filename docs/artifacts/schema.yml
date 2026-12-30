@@ -1,10 +1,11 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V12 (M-0049, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V13 (M-0051, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
-# exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11) e as transações (V12).
-versao_do_esquema: 12
+# exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12)
+# e as regras de categoria (V13).
+versao_do_esquema: 13
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -30,6 +31,8 @@ migrations:
     arquivo: V11__categorias.sql
   - versao: 12
     arquivo: V12__transacoes.sql
+  - versao: 13
+    arquivo: V13__regras_de_categoria.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -263,6 +266,36 @@ tabelas:
         colunas: [user_id]
       - nome: ix_accounts_institution
         colunas: [institution_id]
+  category_rules:
+    descricao: >-
+      Regras de categoria de cada pessoa. O padrão é gravado normalizado pela aplicação (minúsculas, sem acento, espaço
+      único). hit_count nasce 0 e ninguém o incrementa ainda. A exclusão é lógica (deleted_at), também quando a categoria
+      da regra é excluída; o expurgo da conta apaga as linhas da pessoa. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      category_id: {tipo: uuid, nulo: false, referencia: categories.id}
+      match_field: {tipo: text, nulo: false}
+      match_type: {tipo: text, nulo: false}
+      pattern: {tipo: text, nulo: false}
+      priority: {tipo: integer, nulo: false}
+      source: {tipo: text, nulo: false}
+      hit_count: {tipo: integer, nulo: false}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_category_rules_condicao
+        colunas: [user_id, match_field, match_type, pattern]
+        unico: true
+        parcial: deleted_at IS NULL
+      - nome: ix_category_rules_user_priority
+        colunas: [user_id, priority]
+      - nome: ix_category_rules_category
+        colunas: [category_id]
   categories:
     descricao: >-
       Categorias de lançamento, com um nível de subcategoria (conferido pela aplicação). user_id nulo é a categoria do

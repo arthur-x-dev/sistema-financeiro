@@ -143,6 +143,11 @@ class MatrizDeAutorizacaoTest {
                 new Linha("POST", "/api/v1/categories", Nivel.USER),
                 new Linha("PATCH", "/api/v1/categories/{id}", Nivel.USER),
                 new Linha("DELETE", "/api/v1/categories/{id}", Nivel.USER));
+        // prova (M-0051): as regras exigem token · mata: as rotas no permitAll
+        assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/category-rules", Nivel.USER),
+                new Linha("POST", "/api/v1/category-rules", Nivel.USER),
+                new Linha("PATCH", "/api/v1/category-rules/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/category-rules/{id}", Nivel.USER));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> l.caminho().startsWith("/api/v1/admin"))
                 .allSatisfy(l -> assertThat(l.nivel()).isEqualTo(Nivel.ADMIN));
         assertThat(MatrizDeAutorizacao.LINHAS).filteredOn(l -> !l.caminho().startsWith("/api/"))

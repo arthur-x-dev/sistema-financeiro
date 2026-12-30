@@ -95,7 +95,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.users.api.admin.AdminUsersController.class,
     com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class,
     com.fintrack.categories.api.CategoryController.class,
-    com.fintrack.transactions.api.TransactionController.class})
+    com.fintrack.transactions.api.TransactionController.class,
+    com.fintrack.categories.api.CategoryRuleController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -186,7 +187,14 @@ class AcceptNaoAtendidoWebTest {
             rota("GET", "/api/v1/transactions/{id}", null, true),
             rota("PATCH", "/api/v1/transactions/{id}", """
                     {"notes": "Teste"}""", true),
-            rota("DELETE", "/api/v1/transactions/{id}", null, false));
+            rota("DELETE", "/api/v1/transactions/{id}", null, false),
+            rota("GET", "/api/v1/category-rules", null, true),
+            rota("POST", "/api/v1/category-rules", """
+                    {"matchField": "DESCRIPTION", "matchType": "CONTAINS", "pattern": "Teste",
+                     "categoryId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}""", true),
+            rota("PATCH", "/api/v1/category-rules/{id}", """
+                    {"priority": 1}""", true),
+            rota("DELETE", "/api/v1/category-rules/{id}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -227,6 +235,10 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean FindTransaction lerTransacao;
     @MockitoBean UpdateTransaction editarTransacao;
     @MockitoBean DeleteTransaction excluirTransacao;
+    @MockitoBean com.fintrack.categories.application.port.in.ListCategoryRules listarRegras;
+    @MockitoBean com.fintrack.categories.application.port.in.CreateCategoryRule criarRegra;
+    @MockitoBean com.fintrack.categories.application.port.in.UpdateCategoryRule editarRegra;
+    @MockitoBean com.fintrack.categories.application.port.in.DeleteCategoryRule excluirRegra;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -238,7 +250,8 @@ class AcceptNaoAtendidoWebTest {
                         excluirConta, lerPerfil, editarPerfil, listarConsentimentos, conceder, revogar, pedirExportacao,
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
-                        lancar, lerTransacao, editarTransacao, excluirTransacao)
+                        lancar, lerTransacao, editarTransacao, excluirTransacao,
+                        listarRegras, criarRegra, editarRegra, excluirRegra)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

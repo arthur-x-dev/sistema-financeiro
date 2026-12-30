@@ -67,6 +67,11 @@ public final class PreparosDaMatriz {
 
     private static final String CATEGORIAS = "/api/v1/categories";
 
+    private static final String REGRAS = "/api/v1/category-rules";
+    /** «Mercado», do sistema: a regra da matriz não precisa criar categoria. */
+    private static final Map<String, Object> REGRA = Map.of("matchField", "DESCRIPTION", "matchType", "CONTAINS",
+            "pattern", "teste matriz", "categoryId", "01940000-0000-7000-8000-000000000002");
+
     private static final Map<String, Object> CONCESSAO = Map.of("purpose", "BANK_SHARING", "policyVersion", "v1");
     private static final Map<String, Object> SENHA_ATUAL = Map.of("currentPassword", Cadastros.SENHA);
 
@@ -122,7 +127,14 @@ public final class PreparosDaMatriz {
             Map.entry("PATCH " + TRANSACOES + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
                     PreparosDaMatriz::transacaoComEtag, Map.of("description", "Teste Nova"))),
             Map.entry("DELETE " + TRANSACOES + "/{id}",
-                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::transacaoCriada, null)));
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::transacaoCriada, null)),
+            // M-0051
+            Map.entry("GET " + REGRAS, new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::regraCriada, null)),
+            Map.entry("POST " + REGRAS, proprio(REGRA)),
+            Map.entry("PATCH " + REGRAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada,
+                    Map.of("priority", 7))),
+            Map.entry("DELETE " + REGRAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -228,6 +240,18 @@ public final class PreparosDaMatriz {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         return new Recurso(Map.of("id", r.jsonPath().getString("id")),
                 Map.of("If-Match", "\"" + r.jsonPath().getLong("version") + "\""), CATEGORIAS + "?size=100", nome);
+    }
+
+    /** M-0051: não há GET por id; o dono a vê na lista, pelo padrão, que só ele tem. */
+    private static Recurso regraCriada(ApiClient api, String token) {
+        String padrao = "test-regra-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> corpo = new LinkedHashMap<>(REGRA);
+        corpo.put("pattern", padrao);
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body(Cadastros.json(corpo)).post(REGRAS);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        return new Recurso(Map.of("id", r.jsonPath().getString("id")),
+                Map.of("If-Match", "\"" + r.jsonPath().getLong("version") + "\""), REGRAS + "?size=100", padrao);
     }
 
     /** M-0014: o primeiro recurso com id. */
