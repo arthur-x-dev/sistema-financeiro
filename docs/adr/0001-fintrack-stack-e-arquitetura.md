@@ -168,7 +168,7 @@ Colunas comuns omitidas do diagrama, presentes em toda tabela marcada «aud»: `
 sem JPA, o filtro é escrito em cada SQL: ver nota de 2026-12-29, D1 da Fase 2, na seção 1).
 Todo valor monetário é `NUMERIC(19,4)` acompanhado de coluna `char(3)` com `CHECK (col ~ '^[A-Z]{3}$')`.
 Toda data-hora é `timestamptz`; datas civis (mês de orçamento, data-alvo de meta) são `date`.
-O diagrama e a tabela de índices abaixo têm diferenças na Fase 2: ver nota de 2026-12-29, D2 da Fase 2, no fim desta seção.
+O diagrama e a tabela de índices abaixo têm diferenças na Fase 2 e na Fase 3: ver as notas de 2026-12-29 (D2 da Fase 2) e de 2026-12-30 (D2 da Fase 3), no fim desta seção.
 
 ```mermaid
 erDiagram
@@ -457,9 +457,31 @@ O que não está aqui segue o diagrama. Onde a coluna não tem nome abaixo, a fi
 - **Alternativa recusada:** o diagrama ao pé da letra. A LGPD pediria consulta especial para duas tabelas, a recorrência não
   teria o que lançar, e as colunas de conexão nasceriam sem a tabela a que se referem.
 
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D2).** As tabelas da Fase 3 diferem do diagrama nestes pontos. O que não
+está aqui segue o diagrama e a nota anterior. Onde a coluna não tem nome abaixo, a ficha da migration o fixa.
+
+| Tabela | Diferença | Motivo |
+|---|---|---|
+| `bank_connections` | `provider` guarda o id do conector (hoje, só `simulado`), e não `AGGREGATOR`, `OFX_IMPORT` ou `MANUAL` | trocado o agregador, a conexão antiga não pode ser enviada ao novo; arquivo e lançamento manual não são conexão |
+| `bank_connections` | ganha as colunas da sincronização: `sync_token` e o prazo dele, `sync_again`, e as que limitam os pedidos e contam falhas seguidas e itens pulados | uma busca por vez em cada conexão, sem perder o aviso que chega no meio |
+| `accounts` | além de `bank_connection_id` e `external_id`, ganha o saldo informado pelo banco | a conta conectada mostra o saldo do banco, com a abertura ajustada para a soma continuar fechando |
+| `transactions` | **não** ganha `fingerprint` | a comparação entre origens é feita na hora, entre as da mesma conta e dia; nada a preencher nas da Fase 2, e editar a descrição não deixa hash velho |
+| `transactions` | ganha a marca de suspeita dispensada e a de retirada pelo provedor | dispensar é definitivo; a pendente que sumiu do banco não é a que a pessoa apagou, e volta se ele a reenviar |
+| `webhook_events` | ganha `user_id`, nulo até se achar a conexão, e o estado `IGNORED`; `payload` guarda só id, tipo, referência e instante | sem `user_id`, a exportação da LGPD a deixaria de fora sem aviso; evento de conexão desconhecida termina sem ir à DLQ |
+| `dead_letters` | tabela nova: fila, ids, `user_id` quando conhecido, classe do erro e tentativas, sem texto de exceção | o administrador vê e reprocessa o que falhou; a fila do RabbitMQ não se consulta por id |
+| `imports` | tabela nova: o pedido, os bytes até o fim do processamento e o relatório | a queda da aplicação não perde o arquivo enviado |
+
+- **Índices:** sai o `(user_id, fingerprint)`. Entram o único `(account_id, external_id)` das transações sem conexão, também com as
+  excluídas, e o único de uma conexão `PENDING` por pessoa, provedor e instituição, com a instituição nula contando como igual. Os
+  dois `UNIQUE (bank_connection_id, external_id)` chegam como a tabela acima manda.
+- **O que esta nota substitui:** na nota da D2 da Fase 2, tudo o que adia `fingerprint` para a Fase 3.
+- **Alternativa recusada:** o diagrama ao pé da letra. Arquivo e lançamento manual fingiriam ser conexão, e toda transação da
+  Fase 2 pediria preenchimento.
+
 ### 4. Endpoints `/api/v1`
 
 Todo endpoint exige JWT, salvo os marcados «público». Todo recurso é filtrado por `user_id` do token.
+A Fase 3 acrescenta uma rota e um filtro: ver nota de 2026-12-30, no fim desta seção.
 
 | Método | Rota | Módulo | Fase |
 |---|---|---|---|
@@ -529,7 +551,13 @@ limite de tentativas da troca de senha e da exclusão. O pedido e o dado continu
 entrada dele, e o `GET /api/v1/users/me/data-exports/{id}` fica em `users`, só com o bearer. Alternativa recusada: `POST` em
 `users` com porta implementada por `auth`, já recusada na nota da M-0012.
 
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D2).** Para a pessoa resolver a transação que parece repetida entre origens,
+entram o filtro `duplicate` em `GET /api/v1/transactions` e a rota `DELETE /api/v1/transactions/{id}/duplicate-suspicion` (204),
+que dispensa a suspeita; as duas em `transactions`, Fase 3. Apagar uma das duas usa o `DELETE` que já existe.
+
 ### 5. Integração bancária
+
+Adaptadores, portas, webhook e filas mudam na Fase 3: ver as duas notas de 2026-12-30, no fim desta seção.
 
 **Premissa (A2 e pedido, item 5 da «FORMA DE TRABALHO»):** não sabemos com certeza a API real do Pluggy
 nem de nenhum banco. O `PluggyConnector` é escrito contra um **contrato simulado** que nós definimos em
@@ -595,20 +623,68 @@ stateDiagram-v2
   [*] --> PENDING: POST /bank-connections
   PENDING --> ACTIVE: consentimento confirmado
   PENDING --> ERROR: falha na criação
+  PENDING --> REVOKED: usuário revoga ou provedor informa
   ACTIVE --> EXPIRED: ConsentExpired / consent_expires_at
   ACTIVE --> REVOKED: usuário revoga ou provedor informa
   ACTIVE --> ERROR: erro não transitório após retries
   EXPIRED --> ACTIVE: reconnect
+  EXPIRED --> REVOKED: usuário revoga ou provedor informa
   ERROR --> ACTIVE: reconnect ou sync bem-sucedido
+  ERROR --> EXPIRED: prazo do consentimento vencido
+  ERROR --> REVOKED: usuário revoga ou provedor informa
   REVOKED --> [*]
 ```
 
 Toda transição publica `BankConnectionStatusChanged`; `notifications` cria notificação (dedupe por
 `connection_id + status`). `EXPIRED`/`REVOKED` param o polling. Revogação apaga `credentials_enc`.
+(Quatro transições e o momento de apagar a credencial: ver as notas de 2026-12-30, no fim desta seção.)
 
 **Criptografia em repouso:** `credentials_enc` com AES-256-GCM, nonce aleatório de 96 bits por gravação,
 `credentials_key_id` aponta a chave em `FINTRACK_CRYPTO_KEYS` (fora do banco). Rotação: chave nova vira ativa,
 job regrava com a nova; leitura aceita qualquer `kid` conhecido.
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D1): o adaptador se chama `simulado`.** Onde esta seção diz
+`PluggyConnector`, leia-se o conector `simulado`, no pacote `integrations.infrastructure.aggregator.simulado`.
+
+- **O que é:** um conector HTTP de verdade contra o contrato de [`docs/integrations.md`](../integrations.md), servido por WireMock.
+  Os stubs dos testes e os do serviço do compose são os **mesmos** arquivos.
+- **Por quê:** a Q1 segue aberta, e um nome de provedor sugeriria um contrato que ninguém conferiu. Com HTTP, prazos, circuito,
+  autenticação e tradução de erro ficam provados antes do conector real.
+- **Escolha:** `FINTRACK_AGGREGATOR_PROVIDER`; vazia, não há agregador, em nenhum perfil. No perfil `prod`, o `simulado` só parte com
+  `FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true`. O `task up` segue sem agregador; quem o liga é o `task up:simulado`.
+- **Troca:** só o pacote do adaptador conhece rota, campo e código do provedor. Trocar mexe nele, na configuração e nos testes dele.
+- **Alternativa recusada:** simulado dentro da aplicação, sem HTTP. Um contêiner a menos, mas a parte difícil do conector real
+  ficaria por fazer.
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D2): portas, arquivo, webhook e filas.** A forma das portas é a da seção 3.1 da
+fase, que substitui a interface acima.
+
+- **`BankConnector`:** `startConnection` recebe o **nosso** id da conexão, a instituição e o endereço de volta, sem dado da pessoa;
+  `fetchStatus` devolve o estado e o prazo do consentimento; as consultas recebem a referência com a credencial já aberta. Os
+  quatro erros não mudam, e nenhum outro atravessa a porta.
+- **`WebhookVerifier`:** porta nova, também do adaptador. Confere a assinatura e devolve id do evento, tipo, referência e instante.
+- **Arquivo:** OFX e CSV entram pela porta `StatementParser`, e não por conexão. Não há `OfxImportConnector` nem `ManualConnector`.
+  O id externo do OFX segue o hash acima. O do CSV é o hash de conta, dia no fuso da pessoa, valor, direção, descrição normalizada e
+  posição entre as iguais.
+- **Entre origens:** sem `fingerprint`. A parecida entra, conta no saldo e fica marcada até a pessoa resolver.
+- **Webhook:** só avisa; nenhuma transação nasce do corpo dele. A ordem e as respostas são as da seção 5.3 da fase, que acrescenta
+  aos passos acima 404 (provedor desconhecido ou inativo), 429 (recusas de assinatura demais no IP), 400 (corpo assinado, mas
+  ilegível) e 503 (banco fora). O segredo anterior vale durante a rotação.
+- **Filas:** entra a `integrations.import-requested`, com a sua `.dlq`. Os eventos de domínio saem na exchange `fintrack.events`, que
+  pode não ter assinante. As 5 tentativas são ao todo: a primeira e 4 repetições.
+- **Revogação:** a conexão vira `REVOKED` e para na hora, mas a credencial só é apagada quando o provedor confirma a revogação ou, sem
+  resposta, em 24 h: sem ela não haveria como revogar do lado dele.
+- **Alternativa recusada:** a porta ao pé da letra. Arquivo e lançamento manual teriam métodos que não fazem nada, e o id da pessoa
+  iria ao provedor sem necessidade.
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), M-0059 e M-0069): estados da conexão.** O diagrama acima ganha
+quatro transições: `PENDING`, `EXPIRED` e `ERROR` → `REVOKED`, e `ERROR` → `EXPIRED` quando o prazo do consentimento vence. `REVOKED`
+segue final, e transição fora do diagrama segue sendo exceção.
+
+- **Por quê:** a pessoa pode desconectar, retirar o consentimento ou excluir a conta com a conexão em qualquer estado, e só `ACTIVE`
+  chegava a `REVOKED`. E o prazo corre também em `ERROR`: sem a transição, a tela mostraria falha onde é preciso novo consentimento.
+- **Alternativa recusada:** o diagrama como estava. Desconectar uma conexão com falha ou vencida seria recusado, e a credencial dela
+  ficaria guardada.
 
 ### 6. Mapeamento para o `Taskfile.yml`
 
@@ -651,9 +727,15 @@ testes vermelhos; `implementador` escreve o código dentro de `arquivos:`; `docs
 | 0 | Esqueleto `backend/`, compose completo, Flyway `V1` vazia de domínio + `shedlock`/`outbox_events`, ArchUnit R1–R8, JaCoCo gate, CI, `Dockerfile` não-root com healthcheck | `task up` sobe tudo e `/actuator/health` = UP; `task verify` verde; CI verde no PR | checklist 2, 6, 7; `ddl-auto=validate`; `flyway clean` desabilitado |
 | 1 | `auth` + `users`: cadastro, login, refresh com rotação e detecção de reuso, logout, reset, rate limit, LGPD (consentimento, exportação, exclusão); ao fim, esqueleto do `/frontend` com telas de login/cadastro/recuperação | `task test:e2e` com fluxos E2E 1, 2 e 6 verdes; `task cover` ≥ 95% em `auth`; `task mutation` ≥ 70% em `auth`; `task test:web` verde | checklist 5, 7; 404 para recurso alheio; nenhum token em storage do browser |
 | 2 | `accounts`, `transactions`, `categories`: CRUD, filtros, parcelas, transferências, recorrências, tags, anexos, categorização por regra e aprendizado; telas de transações e contas | E2E 6 estendido a contas/transações; testes de `Money` e parcelas; `task cover` ≥ 95% em `shared.money` e `transactions.domain`; `task test:web` verde | R7 (sem `double`); soma das parcelas = total; transferência fora de gasto |
-| 3 | `integrations`: `BankConnector`, 3 adapters, webhook, polling, pipeline RabbitMQ, DLQ, importação OFX/CSV; tela de conexões e importação | E2E 3, 4 e 7 verdes; WireMock cobre sucesso, timeout, 429, 500, payload inválido, consentimento revogado; `task test:web:e2e` cenários 5 e 7 | contrato simulado, nenhuma API real; segredo só por env; DLQ nunca descarta |
+| 3 | `integrations`: `BankConnector`, 3 adapters, webhook, polling, pipeline RabbitMQ, DLQ, importação OFX/CSV; tela de conexões e importação | E2E 3, 4 e 7 verdes; WireMock cobre sucesso, timeout, 429, 500, payload inválido, consentimento revogado; `task test:web:e2e` cenários 5 e 7 (ver nota de 2026-12-30, D3 da Fase 3, abaixo da tabela) | contrato simulado, nenhuma API real; segredo só por env; DLQ nunca descarta |
 | 4 | `budgets`, `notifications`, `reports`: orçamentos 80/100%, metas, regras de alerta, e-mail via MailHog, relatórios e exportação CSV/PDF; telas correspondentes | E2E 5 verde; alerta de 80% e 100% disparado uma única vez por mês (dedupe); `task test:web:e2e` cenários 4 e 6 | mês no fuso do usuário; `reports` só lê |
 | 5 | Observabilidade (dashboards Grafana versionados, métricas de fila/webhook), hardening (headers, CSP, CORS), Trivy, k6, Lighthouse | `task scan` sem HIGH/CRITICAL não justificado; `task load` dentro do SLO acordado na ficha; Playwright 8 cenários em 3 navegadores + axe sem violação AA; Lighthouse ≥ 90 | nada de segredo em dashboard/log; CSP sem `unsafe-inline` |
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D3): o que a Fase 3 prova.** O E2E 3 termina, nesta fase, na transação
+visível e no `TransactionCreated` publicado. O alerta, último passo do fluxo do pedido, entra na Fase 4 com `notifications`, e o E2E 3
+é completado lá. Os «3 adapters» da linha 3 são um conector, o `simulado`, e os leitores de OFX e CSV (nota da D2, seção 5). As telas
+e os cenários 5 e 7 do `task test:web:e2e` são do front da Fase 3, em decomposição própria. Alternativa recusada: antecipar um
+alerta mínimo, que traria `notifications` para esta fase.
 
 ## Consequências
 

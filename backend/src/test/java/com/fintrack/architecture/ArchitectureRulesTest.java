@@ -133,4 +133,10 @@ class ArchitectureRulesTest {
         // prova: M-0029 · mata: o filtro usando o verificador, o caso de uso, o FindActiveUser ou o JDBC direto
         FintrackArchRules.r13(RAIZ).check(PRODUCAO);
     }
+
+    @Test
+    void deve_manter_o_adaptador_do_agregador_isolado_e_o_dominio_sem_http_quando_aplica_r14() {
+        // prova: M-0059 · mata: classe de fora citando o adaptador; adaptador chamando outro módulo ou a aplicação
+        FintrackArchRules.r14(RAIZ).check(PRODUCAO);
+    }
 }

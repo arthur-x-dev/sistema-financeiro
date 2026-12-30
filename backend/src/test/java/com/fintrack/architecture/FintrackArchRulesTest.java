@@ -110,6 +110,13 @@ class FintrackArchRulesTest {
     }
 
     @Test
+    void deve_acusar_r14_quando_alguem_de_fora_usa_o_adaptador_ou_ele_passa_da_fronteira() {
+        confere(acusadas(FintrackArchRules.r14(RAIZ)),
+                List.of("UsaAdaptadorDeFora", "AdaptadorBetaUsaAlfa", "AdaptadorUsaOutroModulo", "PortaComHttp"),
+                List.of("AdaptadorLimpo", "ClienteHttpComum"));
+    }
+
+    @Test
     void deve_acusar_r12_quando_producao_depende_de_testsupport_ou_mockito() {
         confere(acusadas(FintrackArchRules.r12(RAIZ)),
                 List.of("UsaTestSupport", "UsaMockito"), List.of("AcessaPortaPublica"));

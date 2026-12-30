@@ -72,7 +72,7 @@ alvos no `README.md`. «PR» = estágio do CI da seção 9; «check» = `task ch
 | B3 | Arquitetura | R1–R8 (ADR-0001) + R9–R12 (seção 7) | ArchUnit | `com/fintrack/architecture/*Test` | hook, check, PR | `task test` | 0 violação | 0 |
 | B4 | Persistência | Repositórios, consultas com filtro/paginação/ordenação, `@SQLRestriction` do soft delete (sem JPA: ver nota de 2026-12-29, D1 da Fase 2, no ADR-0001), lock otimista | Testcontainers Postgres 16 | `*IT` em `<módulo>.infrastructure` | PR | `task test:it` | 100% verde | 1 |
 | B5 | Migrations | Aplicar do zero; aplicar sobre dados da versão anterior; `ddl-auto=validate` sobe; cada índice/restrição da tabela do ADR-0001 §3 existe; migration aplicada não muda | Flyway + Testcontainers; `git diff` | `com/fintrack/migration/*IT` + `src/test/resources/db/dados/V<n>__*.sql`; checagem em `task db:check` | PR | `task test:it`, `task db:check` | Arquivo `V*` existente alterado ou removido = falha | 0 |
-| B6 | Contrato externo | `PluggyConnector` contra o contrato simulado: sucesso, timeout, 429, 500, payload inválido, consentimento expirado/revogado, paginação por cursor | WireMock (contêiner do módulo Testcontainers ou `wiremock-standalone`, decidido na ficha da Fase 0) | `*IT` + `@Tag("contrato")`; stubs em `src/test/resources/wiremock/aggregator/` | PR | `task test:it` | Cada erro tipado da porta (ADR-0001 §5) tem caso | 3 |
+| B6 | Contrato externo | `PluggyConnector` (hoje `simulado`: ver nota de 2026-12-30, D1 da Fase 3, no ADR-0001, seção 5) contra o contrato simulado: sucesso, timeout, 429, 500, payload inválido, consentimento expirado/revogado, paginação por cursor | WireMock (contêiner do módulo Testcontainers ou `wiremock-standalone`, decidido na ficha da Fase 0) | `*IT` + `@Tag("contrato")`; stubs em `src/test/resources/wiremock/aggregator/` | PR | `task test:it` | Cada erro tipado da porta (ADR-0001 §5) tem caso | 3 |
 | B7 | Contrato da API | OpenAPI gerado = versionado; nenhuma quebra não autorizada; toda resposta de E2E obedece ao esquema; toda operação tem exemplo e respostas de erro documentadas | springdoc + snapshot em `docs/artifacts/api.yml` + `oasdiff` (contêiner) + `swagger-request-validator-restassured` como filtro global do E2E | `com/fintrack/contract/OpenApiSnapshotIT`, `OpenApiCompletudeIT` | PR | `task api:check` | Diff do snapshot = falha; quebra detectada pelo `oasdiff` contra a `main` = falha, salvo rótulo `api-breaking` posto pelo Arthur | 0 |
 | B8 | Mensageria | Topologia (exchange, filas, DLX/DLQ) declarada; retry conta 5 tentativas e manda à DLQ; replay republica e audita; consumidor idempotente; `correlationId` no header; payload compatível | Testcontainers RabbitMQ + Awaitility | `*IT` + `@Tag("mensageria")`; payloads de referência em `src/test/resources/contracts/mensagens/*.json` | PR | `task test:it` | Mensagem nunca some: entrada = processada + DLQ | 3 |
 | B9 | Concorrência e idempotência | Invariantes sob corrida (lista em 4.3) | `ExecutorService` + `CountDownLatch` de largada + Awaitility, contra Testcontainers | `*IT` + `@Tag("concorrencia")` | PR | `task test:it` | Invariante vale em 20 threads × 5 repetições | 1, 2, 3, 4 |
@@ -80,7 +80,7 @@ alvos no `README.md`. «PR» = estágio do CI da seção 9; «check» = `task ch
 | B11 | Jobs agendados e tempo | Polling (seleção por `next_sync_at`, lotes), recorrências, virada de mês no fuso do usuário, horário de verão histórico, 29/02, dia 31; ShedLock executa uma vez | `Clock` injetado + `TestClock`; ShedLock JDBC real | `*Test` (cálculo) e `*IT` (ShedLock) | PR | `task test`, `task test:it` | Job nunca chamado por `@Scheduled` em teste: chamada direta com `TestClock` | 2, 3, 4 |
 | B12 | Segurança da API | Matriz de autorização completa, IDOR, JWT adversarial, cookies, rate limit, headers, CORS, mass assignment, entrada hostil, injeção de fórmula no CSV, enumeração (lista em 4.2) | RestAssured + Testcontainers; geração de JWT adulterado no `testsupport` | `com/fintrack/security/*E2E` + `@Tag("seguranca")` | PR | `task test:e2e` | Endpoint fora da matriz = falha; qualquer caso = falha | 0 (matriz vazia), 1 em diante |
 | B13 | Criptografia em repouso | AES-256-GCM: ida e volta, bit trocado no cifrado/nonce/tag → exceção, nonce nunca repete em 10 000 cifragens, leitura com `kid` antigo, `kid` desconhecido → exceção, revogação apaga o cifrado | JUnit + jqwik | `*Test` em `integrations.infrastructure.crypto` | PR | `task test` | 100% verde; PIT ≥ 70% | 3 |
-| B14 | E2E backend | Os 7 fluxos do pedido + filtro global: toda resposta ≥ 400 é `ProblemDetail` com `type`, `status` e `correlationId` | RestAssured + Testcontainers | `com/fintrack/e2e/*E2E` | PR | `task test:e2e` | 7 fluxos verdes | 1 (1, 2, 6), 3 (3, 4, 7), 4 (5) |
+| B14 | E2E backend | Os 7 fluxos do pedido + filtro global: toda resposta ≥ 400 é `ProblemDetail` com `type`, `status` e `correlationId` | RestAssured + Testcontainers | `com/fintrack/e2e/*E2E` | PR | `task test:e2e` | 7 fluxos verdes | 1 (1, 2, 6), 3 (3, 4, 7), 4 (5); o alerta do 3 fica para a 4 (ver nota de 2026-12-30, D3 da Fase 3, na seção 5) |
 | B15 | Observabilidade | `X-Correlation-Id` atravessa HTTP → MDC → `ProblemDetail` → header AMQP → log do worker → `audit_log`; mascaramento de e-mail, CPF, conta/cartão, tokens, `Authorization`, inclusive em mensagem de exceção; actuator só na porta de gestão; métricas de negócio presentes | `OutputCaptureExtension` + log JSON parseado; Actuator | `*IT` + `@Tag("observabilidade")` | PR | `task test:it` | Valor sensível nunca aparece na saída capturada | 0 (correlation-id, mascaramento, actuator), 5 (métricas) |
 | B16 | LGPD | Exportação contém **toda** tabela com coluna `user_id` (enumerada de `information_schema`); exclusão, após a carência no `TestClock`, deixa 0 linhas do usuário nessas tabelas, apaga anexos do storage e chaves do Redis, preserva `audit_log` sem dado pessoal; consentimento `BANK_SHARING` revogado para o polling | Testcontainers | `com/fintrack/users/**/Lgpd*IT` + `@Tag("lgpd")` | PR | `task test:it` | Tabela nova com `user_id` sem tratamento = falha | 1 |
 | B17 | Mutação | Provar que os testes dos módulos críticos mordem | PIT + `pitest-junit5-plugin` | config no `pom.xml` | PR: só classes alteradas; noturno: completo | `task mutation:diff`; `task mutation` | ≥ 70% nos pacotes da seção 5 | 1 |
@@ -206,7 +206,7 @@ tentativas, não espera segundos.
 | JaCoCo, críticos | ≥ 95% linhas, ≥ 85% ramos (ramos: proposta deste ADR) | `com.fintrack.auth..`, `com.fintrack.shared.money..`, `com.fintrack.transactions.domain..`, `com.fintrack.budgets.domain..` |
 | JaCoCo, exclusões | Só `FintrackApplication`, implementações geradas pelo MapStruct e `record`s de configuração; nunca classe de `domain` | lista explícita no `pom.xml` |
 | Vitest v8 | ≥ 80% linhas, ≥ 70% ramos; ≥ 90% em `features/auth` e `shared/lib` (dinheiro e data) | front |
-| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9); ampliado nas duas notas de 2026-12-29, abaixo da tabela |
+| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9); ampliado nas notas de 2026-12-29 e na de 2026-12-30, abaixo da tabela |
 | ArchUnit, Checkstyle, SpotBugs, ESLint, `tsc` | 0 | — |
 | Trivy | 0 HIGH/CRITICAL com correção disponível; exceção em `.trivyignore` com justificativa e validade ≤ 90 dias | — |
 | axe | 0 violação WCAG 2.1 A/AA | toda rota |
@@ -258,6 +258,23 @@ da listagem, sem os da autenticação.
   3 e no mínimo 1: zero quer dizer contador desligado.
 - **Alternativa recusada:** contar o pedido inteiro, com teto maior. O número passaria a depender da autenticação, e uma mudança nela
   esconderia uma consulta a mais na listagem ou reprovaria uma listagem que não mudou.
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), D3).** O que a Fase 3 prova. Os limiares não mudam.
+
+- **PIT:** passa a alcançar `com.fintrack.integrations..` inteiro, no lugar de só `integrations.domain` e o verificador de assinatura
+  (M9), com os mesmos 70%, no PR (só classes alteradas) e no noturno (completo). Ficam fora só os adaptadores `*Jdbc*` e a fiação
+  `*Config`, provados pelos `*IT`, que o PIT não roda. É o critério das notas anteriores. A lista do JaCoCo crítico não muda.
+- **PIT em `shared` (emenda de 2026-12-30, Arthur):** entram também `com.fintrack.shared.outbox..`, `com.fintrack.shared.messaging..` e
+  `com.fintrack.shared.text..`, com os mesmos 70% e a mesma exclusão de `*Jdbc*` e `*Config*`. Os dois primeiros garantem que nenhuma
+  mensagem se perca; o `TextNormalizer`, hoje medido em `categories`, deixaria de ser ao mudar para `shared.text`. Alternativa
+  recusada: deixá-los fora, só com os testes de integração, que o PIT não roda.
+- **E2E 3 (B14):** na Fase 3 vai de conectar ao webhook, à transação visível e ao `TransactionCreated` publicado, que o teste confere
+  por uma fila própria ligada à exchange `fintrack.events`. O alerta, último passo do fluxo, entra na Fase 4, que completa o mesmo E2E.
+- **`fingerprint` (4.1):** a coluna não existe (nota da D2 da Fase 3, no [ADR-0001](0001-fintrack-stack-e-arquitetura.md), seção 3). A
+  propriedade passa a valer para o id externo derivado do CSV: a mesma linha, na mesma posição entre as iguais, dá o mesmo id, e
+  valores diferentes dão ids diferentes.
+- **Alternativas recusadas:** antecipar um alerta mínimo, que traria `notifications` para esta fase; manter o alcance da
+  M9, que deixaria sem mutação a sincronização, a cifra e a tradução do provedor.
 
 ### 6. Pirâmide
 
