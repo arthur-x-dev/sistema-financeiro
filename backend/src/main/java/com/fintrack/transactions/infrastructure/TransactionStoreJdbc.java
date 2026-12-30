@@ -5,12 +5,16 @@ import com.fintrack.shared.money.Money;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.out.TransactionStore;
 import com.fintrack.transactions.domain.Direction;
+import com.github.f4b6a3.uuid.UuidCreator;
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +24,11 @@ class TransactionStoreJdbc implements TransactionStore {
 
     static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
             + "description, merchant_name, category_id, category_source, origin, notes, international, created_at, "
-            + "version";
+            + "version, "
+            // subconsulta, e não join: nenhuma linha da transação se repete
+            + "array(select t.name from transaction_tags tt join tags t on t.id = tt.tag_id and t.user_id = tt.user_id "
+            + "where tt.transaction_id = transactions.id and tt.user_id = transactions.user_id "
+            + "order by lower(t.name)) as tags";
 
     private static final String INSERE = "insert into transactions (id, user_id, account_id, amount, currency, "
             + "direction, status, booked_at, description, merchant_name, category_id, category_source, origin, notes, "
@@ -45,12 +53,34 @@ class TransactionStoreJdbc implements TransactionStore {
             + "category_source = 'NONE', updated_at = ?, version = version + 1 "
             + "where user_id = ? and category_id = ? and deleted_at is null";
 
+    private static final String DESMARCA = "delete from transaction_tags where transaction_id = ? and user_id = ?";
+
+    // na ordem de lower(name), igual em todo pedido, para dois pedidos não se esperarem em cruz; entre iguais, a
+    // primeira da lista dá a grafia. Quem perde a corrida de um nome espera o vencedor e não insere
+    private static final String CRIA_TAGS = "insert into tags (id, user_id, name, created_at, updated_at, "
+            + "created_by, version) select cast(n.id as uuid), ?, n.name, ?, ?, ?, 0 "
+            + "from unnest(cast(? as text[]), cast(? as text[])) with ordinality as n(id, name, posicao) "
+            + "order by lower(n.name), n.posicao "
+            + "on conflict (user_id, lower(name)) where deleted_at is null do nothing";
+
+    // outro comando: em READ COMMITTED, o que inseriu não veria a linha do vencedor
+    private static final String MARCA = "with marcadas as (insert into transaction_tags (transaction_id, tag_id, "
+            + "user_id) select ?, id, user_id from tags where user_id = ? and deleted_at is null "
+            + "and lower(name) in (select lower(n.name) from unnest(cast(? as text[])) as n(name)) returning tag_id) "
+            + "select t.name from tags t join marcadas m on m.tag_id = t.id order by lower(t.name)";
+
+    private static final String EXPURGA_VINCULOS = "delete from transaction_tags where user_id = ?";
+
+    private static final String EXPURGA_TAGS = "delete from tags where user_id = ?";
+
     private static final String EXPURGA = "delete from transactions where user_id = ?";
 
     private final JdbcTemplate jdbc;
+    private final Clock clock;
 
-    TransactionStoreJdbc(JdbcTemplate jdbc) {
+    TransactionStoreJdbc(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     @Override
@@ -76,6 +106,20 @@ class TransactionStoreJdbc implements TransactionStore {
     }
 
     @Override
+    public List<String> replaceTags(UUID userId, UUID transactionId, List<String> tags) {
+        jdbc.update(DESMARCA, transactionId, userId);
+        if (tags.isEmpty()) {
+            return List.of();
+        }
+        Instant agora = clock.instant();
+        String[] nomes = tags.toArray(String[]::new);
+        String[] ids = tags.stream().map(tag -> UuidCreator.getTimeOrderedEpoch(agora).toString())
+                .toArray(String[]::new);
+        jdbc.update(CRIA_TAGS, userId, emUtc(agora), emUtc(agora), userId, ids, nomes);
+        return jdbc.queryForList(MARCA, String.class, transactionId, userId, nomes);
+    }
+
+    @Override
     public Optional<Transaction> softDelete(UUID userId, UUID id, Instant now) {
         Timestamp agora = Timestamp.from(now);
         return jdbc.query(EXCLUI, TransactionStoreJdbc::transacao, agora, agora, id, userId).stream().findFirst();
@@ -93,6 +137,8 @@ class TransactionStoreJdbc implements TransactionStore {
 
     @Override
     public void purge(UUID userId) {
+        jdbc.update(EXPURGA_VINCULOS, userId);
+        jdbc.update(EXPURGA_TAGS, userId);
         jdbc.update(EXPURGA, userId);
     }
 
@@ -109,6 +155,15 @@ class TransactionStoreJdbc implements TransactionStore {
                 rs.getString("merchant_name"), rs.getObject("category_id", UUID.class),
                 Transaction.CategorySource.valueOf(rs.getString("category_source")),
                 Transaction.Origin.valueOf(rs.getString("origin")), rs.getString("notes"),
-                rs.getBoolean("international"), rs.getTimestamp("created_at").toInstant(), rs.getLong("version"));
+                rs.getBoolean("international"), rs.getTimestamp("created_at").toInstant(), rs.getLong("version"),
+                textos(rs.getArray("tags")));
+    }
+
+    private static List<String> textos(Array array) throws SQLException {
+        try {
+            return List.of((String[]) array.getArray());
+        } finally {
+            array.free();
+        }
     }
 }

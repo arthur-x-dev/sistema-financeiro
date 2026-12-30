@@ -4,8 +4,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fintrack.shared.money.Money;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.domain.Direction;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(name = "TransactionResponse")
@@ -39,12 +41,19 @@ record TransactionResponse(
         @Schema(description = "openapi.transacoes.version", requiredMode = Schema.RequiredMode.REQUIRED)
         long version,
         @Schema(description = "openapi.transacoes.createdAt", requiredMode = Schema.RequiredMode.REQUIRED)
-        Instant createdAt) {
+        Instant createdAt,
+        @ArraySchema(arraySchema = @Schema(description = "openapi.transacoes.tags-resposta",
+                requiredMode = Schema.RequiredMode.REQUIRED))
+        List<String> tags) {
+
+    TransactionResponse {
+        tags = List.copyOf(tags);
+    }
 
     static TransactionResponse de(Transaction t) {
         return new TransactionResponse(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
-                t.international(), t.version(), t.createdAt());
+                t.international(), t.version(), t.createdAt(), t.tags());
     }
 
     @Override

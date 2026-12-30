@@ -43,7 +43,7 @@ import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * As transações da pessoa e o efeito delas no saldo. A trava segue uma ordem só: a categoria, a linha da transação,
- * as contas, pelo id, e a regra aprendida. A trilha guarda a ação, o id e nomes de campos, nunca valores nem textos.
+ * as contas, pelo id, e por último as tags, na criação e na edição, ou a regra aprendida, na correção. A trilha guarda a ação, o id e nomes de campos, nunca valores nem textos.
  */
 public final class TransactionService
         implements CreateTransaction, FindTransaction, UpdateTransaction, DeleteTransaction, CategorizeTransaction {
@@ -138,11 +138,14 @@ public final class TransactionService
         Transaction nova = new Transaction(UuidCreator.getTimeOrderedEpoch(agora), comando.accountId(),
                 comando.amount(), comando.direction(), Transaction.Status.POSTED, instante(comando.bookedAt()),
                 comando.description(), comando.merchantName(), categoria, origemDaCategoria,
-                Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0);
+                Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0, List.of());
         transacoes.insert(comando.userId(), nova);
         mover(comando.userId(), nova.accountId(), efeito(nova));
+        // as tags depois do saldo: vêm depois das contas na ordem de trava
+        Transaction criada = comando.tags().isEmpty() ? nova
+                : nova.withTags(transacoes.replaceTags(comando.userId(), nova.id(), comando.tags()));
         registrar(comando.userId(), "TRANSACTION_CREATED", nova.id(), comando.ip(), null);
-        return nova;
+        return criada;
     }
 
     /** A categoria que as regras dão ao lançamento sem categoria; o motor a segura até o fim da transação. */
@@ -172,7 +175,7 @@ public final class TransactionService
         Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
                 atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
                 Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
-                atual.createdAt(), atual.version());
+                atual.createdAt(), atual.version(), atual.tags());
         Transaction gravada = transacoes.update(dono, corrigida, comando.expectedVersion(), agora())
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
@@ -199,6 +202,10 @@ public final class TransactionService
         Transaction gravada = transacoes.update(dono, mudada, comando.expectedVersion(), agora())
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         moverDiferenca(dono, atual, gravada);
+        if (comando.tags() != null) {
+            // depois da escrita com versão, que segura a linha, e do saldo
+            gravada = gravada.withTags(transacoes.replaceTags(dono, comando.id(), comando.tags()));
+        }
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", camposDe(comando)));
         return gravada;
     }
@@ -323,7 +330,7 @@ public final class TransactionService
                 c.cleared().contains("merchantName") ? null : ou(c.merchantName(), atual.merchantName()),
                 categoria, origemDaCategoria, atual.origin(),
                 c.cleared().contains("notes") ? null : ou(c.notes(), atual.notes()),
-                ou(c.international(), atual.international()), atual.createdAt(), atual.version());
+                ou(c.international(), atual.international()), atual.createdAt(), atual.version(), atual.tags());
     }
 
     private static <T> T ou(T novo, T atual) {
@@ -354,6 +361,7 @@ public final class TransactionService
         anotar(campos, "categoryId", c.categoryId());
         anotar(campos, "notes", c.notes());
         anotar(campos, "international", c.international());
+        anotar(campos, "tags", c.tags());
         c.cleared().stream().sorted().forEach(campos::add);
         return campos;
     }

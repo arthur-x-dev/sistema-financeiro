@@ -4,7 +4,9 @@ import com.fintrack.transactions.domain.Direction;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -54,6 +56,30 @@ final class EntradaEstrita {
             } catch (DateTimeParseException e) {
                 return (Instant) contexto.handleWeirdStringValue(Instant.class, texto, "data sem a forma esperada");
             }
+        }
+    }
+
+    /** Só lista de textos, já normalizados; o teto e a regra de cada um são do {@link ListaDeTags}. */
+    static final class Tags extends StdDeserializer<List<String>> {
+
+        Tags() {
+            super(List.class);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public List<String> deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.START_ARRAY)) {
+                return (List<String>) contexto.handleUnexpectedToken(List.class, p);
+            }
+            List<String> tags = new ArrayList<>();
+            while (p.nextToken() != JsonToken.END_ARRAY) {
+                if (!p.hasToken(JsonToken.VALUE_STRING)) {
+                    return (List<String>) contexto.handleUnexpectedToken(List.class, p);
+                }
+                tags.add(TextoDeTag.normalizar(p.getString()));
+            }
+            return tags;
         }
     }
 

@@ -6,16 +6,19 @@ import com.fintrack.shared.money.Money;
 import com.fintrack.shared.web.NomeDeExibicao;
 import com.fintrack.shared.web.TextoEstrito;
 import com.fintrack.transactions.domain.Direction;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
- * Campo ausente fica como está; {@code null} limpa um opcional e é recusado nos demais. Não é um record porque só o
+ * Campo ausente fica como está; {@code null} limpa um opcional e é recusado nos demais. Em {@code tags}, {@code null} e a
+ * lista vazia limpam. Não é um record porque só o
  * setter, chamado apenas quando o campo vem, distingue o ausente do nulo.
  */
 @Schema(name = "UpdateTransactionRequest")
@@ -52,6 +55,14 @@ class UpdateTransactionRequest {
 
     @Schema(description = "openapi.transacoes.international")
     private Boolean international;
+
+    @ListaDeTags
+    // o types do arraySchema o springdoc ignora: o null entra por esta anotação
+    @Schema(types = {"array", "null"})
+    @ArraySchema(maxItems = ListaDeTags.MAXIMO,
+            arraySchema = @Schema(description = "openapi.transacoes.tags-edicao"),
+            schema = @Schema(type = "string", minLength = 1, maxLength = TextoDeTag.MAXIMO, example = "viagem"))
+    private List<String> tags;
 
     private final Set<String> limpos = new HashSet<>();
 
@@ -142,6 +153,16 @@ class UpdateTransactionRequest {
         this.international = international;
     }
 
+    /** Nulo se o campo não veio; vazia se veio para limpar. */
+    public List<String> getTags() {
+        return tags == null ? null : List.copyOf(tags);
+    }
+
+    @JsonDeserialize(using = EntradaEstrita.Tags.class)
+    public void setTags(List<String> tags) {
+        this.tags = tags == null ? List.of() : List.copyOf(tags);
+    }
+
     /** Os opcionais que vieram como {@code null}. */
     Set<String> limpos() {
         return Set.copyOf(limpos);
@@ -150,7 +171,7 @@ class UpdateTransactionRequest {
     boolean semCampos() {
         return accountId == null && amount == null && direction == null && bookedAt == null && description == null
                 && merchantName == null && categoryId == null && notes == null && international == null
-                && limpos.isEmpty();
+                && tags == null && limpos.isEmpty();
     }
 
     private void anotar(String campo, Object valor) {

@@ -4,10 +4,12 @@ import com.fintrack.shared.money.Money;
 import com.fintrack.shared.web.NomeDeExibicao;
 import com.fintrack.shared.web.TextoEstrito;
 import com.fintrack.transactions.domain.Direction;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
@@ -41,11 +43,17 @@ record CreateTransactionRequest(
         String notes,
         @JsonDeserialize(using = EntradaEstrita.Booleano.class)
         @Schema(description = "openapi.transacoes.international", defaultValue = "false")
-        Boolean international) {
+        Boolean international,
+        @ListaDeTags @JsonDeserialize(using = EntradaEstrita.Tags.class)
+        @ArraySchema(maxItems = ListaDeTags.MAXIMO,
+                arraySchema = @Schema(description = "openapi.transacoes.tags"),
+                schema = @Schema(type = "string", minLength = 1, maxLength = TextoDeTag.MAXIMO, example = "viagem"))
+        List<String> tags) {
 
     CreateTransactionRequest {
         description = description == null ? null : description.strip();
         merchantName = merchantName == null ? null : merchantName.strip();
+        tags = tags == null ? List.of() : List.copyOf(tags);
     }
 
     @Override

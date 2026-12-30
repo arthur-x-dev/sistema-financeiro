@@ -1,11 +1,11 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V13 (M-0051, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V14 (M-0053, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
-# exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12)
-# e as regras de categoria (V13).
-versao_do_esquema: 13
+# exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
+# as regras de categoria (V13) e as tags (V14).
+versao_do_esquema: 14
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -33,6 +33,8 @@ migrations:
     arquivo: V12__transacoes.sql
   - versao: 13
     arquivo: V13__regras_de_categoria.sql
+  - versao: 14
+    arquivo: V14__tags.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -366,3 +368,38 @@ tabelas:
         colunas: [category_id]
       - nome: ix_transactions_duplicate
         colunas: [duplicate_of_id]
+  tags:
+    descricao: >-
+      Tags de cada pessoa, com a grafia do primeiro uso. A que nenhuma transação usa continua gravada; só o expurgo da
+      conta a apaga. A chave estrangeira é ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      name: {tipo: text, nulo: false}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_tags_nome
+        colunas: [user_id, lower(name)]
+        unico: true
+        parcial: deleted_at IS NULL
+      - nome: ix_tags_user
+        colunas: [user_id]
+  transaction_tags:
+    descricao: >-
+      As tags de cada transação. O user_id é o dono dos dois lados (D2 da Fase 2). A edição troca as linhas da transação;
+      o expurgo da conta apaga as da pessoa antes das tags e das transações. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      transaction_id: {tipo: uuid, nulo: false, referencia: transactions.id}
+      tag_id: {tipo: uuid, nulo: false, referencia: tags.id}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+    chave_primaria: [transaction_id, tag_id]
+    indices:
+      - nome: ix_transaction_tags_tag
+        colunas: [tag_id]
+      - nome: ix_transaction_tags_user
+        colunas: [user_id]
