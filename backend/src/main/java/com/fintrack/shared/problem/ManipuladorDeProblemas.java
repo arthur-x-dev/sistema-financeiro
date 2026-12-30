@@ -17,6 +17,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -103,7 +104,7 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> limite(LimiteExcedidoException ex, HttpServletRequest req) {
         ProblemDetail problema = fabrica.criar(HttpStatus.TOO_MANY_REQUESTS, "rate-limited", req.getRequestURI(),
                 locale());
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        return erro(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterEmSegundos()))
                 .body(problema);
     }
@@ -245,7 +246,8 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
             LOG.error("Erro do servidor em {}", caminho(request), ex);
         }
         ProblemDetail problema = fabrica.criar(status, codigoDe(ex, status), caminho(request), locale());
-        return ResponseEntity.status(status).headers(headers).body(problema);
+        return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problema);
     }
 
     // ---- apoio ------------------------------------------------------------------------------------------------
@@ -284,17 +286,22 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         return null;
     }
 
+    /** O tipo já definido: sem ele, o Spring o negocia pelo {@code Accept} e descarta o corpo se não consegue lê-lo. */
+    private static ResponseEntity.BodyBuilder erro(HttpStatusCode status) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
     private ResponseEntity<Object> resposta(HttpStatus status, String codigo, HttpServletRequest req) {
-        return ResponseEntity.status(status).body(fabrica.criar(status, codigo, req.getRequestURI(), locale()));
+        return erro(status).body(fabrica.criar(status, codigo, req.getRequestURI(), locale()));
     }
 
     private ResponseEntity<Object> validacao(HttpServletRequest req, List<ErroDeCampo> erros) {
-        return ResponseEntity.badRequest().body(fabrica.comErros(HttpStatus.BAD_REQUEST, "validation",
+        return erro(HttpStatus.BAD_REQUEST).body(fabrica.comErros(HttpStatus.BAD_REQUEST, "validation",
                 req.getRequestURI(), locale(), erros));
     }
 
     private ResponseEntity<Object> validacao(WebRequest request, List<ErroDeCampo> erros) {
-        return ResponseEntity.badRequest().body(fabrica.comErros(HttpStatus.BAD_REQUEST, "validation",
+        return erro(HttpStatus.BAD_REQUEST).body(fabrica.comErros(HttpStatus.BAD_REQUEST, "validation",
                 caminho(request), locale(), erros));
     }
 
