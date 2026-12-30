@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -122,6 +123,19 @@ class DiskAttachmentStorageTest {
         assertThatThrownBy(() -> disco.deleteAll(ana)).isInstanceOf(ServicoIndisponivelException.class);
 
         assertThat(arquivos()).containsExactlyInAnyOrderElementsOf(presos);
+    }
+
+    // M-0075. prova: link no lugar da pasta sai como link, e o que está do outro lado fica · mata: listar e apagar
+    // através do link (a pasta de outra pessoa, ou de fora do volume); deixar o link no lugar
+    @Test
+    void deve_apagar_o_link_no_lugar_da_pasta_sem_tocar_no_alvo() throws IOException {
+        disco().save(bia, anexo, bytes());
+        Path link = Files.createSymbolicLink(raiz.resolve(ana.toString()), raiz.resolve(bia.toString()));
+
+        disco().deleteAll(ana);
+
+        assertThat(Files.exists(link, LinkOption.NOFOLLOW_LINKS)).isFalse();
+        assertThat(disco().read(bia, anexo)).isPresent();
     }
 
     // M-0075. prova: só pasta de verdade com nome de UUID tem dono · mata: listar arquivo solto ou link; aceitar o que

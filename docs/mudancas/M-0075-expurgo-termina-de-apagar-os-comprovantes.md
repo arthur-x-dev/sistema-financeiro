@@ -101,4 +101,28 @@ Cada caso leva no código a linha `prova: … · mata: …`. Os casos da varredu
 - [ ] `docs/security.md` não declara mais que não há nova tentativa
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+**2026-12-30, `qa-tester`, sobre `467cb72..1c67c38`: CONFORME.**
+
+- **Diff:** dentro de `arquivos:`; nenhum teste alterado pela implementação.
+- **Rodada final:** 95 testes verdes em `task test:filtro` (`DiskAttachmentStorageTest`, `VarreduraDeAnexosTest`,
+  `VarreduraDeAnexosIT`, `AttachmentServiceTest`, `ScriptsDeInfraTest`, `PitAlcanceTest`, `ArchitectureRulesTest`);
+  `AnexosFalhasIT` e `LgpdExpurgoIT` verdes na rodada de base. `cover`, `mutation:diff`, `lint` e `api:check` não
+  rodaram neste confronto.
+- **Caso acrescentado** em `DiskAttachmentStorageTest`: link no lugar da pasta sai como link e o alvo fica.
+- **Mutantes (todos mortos):** sem a guarda do link no `deleteAll` (só o caso novo matou); `owners()` seguindo link;
+  parar na primeira falha; engolir a falha; teto por tentativa; `purged` invertido; SQL sem `not exists`, sem
+  `entity_type` e sem `action`.
+- **Não apaga quem existe:** a trilha é gravada na transação do expurgo, a consulta exige a linha nela e nenhuma em
+  `users`, e a falha da consulta sobe antes de qualquer remoção.
+- **Corrida (por leitura do código, sem caso):** o envio grava o arquivo com a transação dele travada, e o expurgo não
+  apaga essa linha antes do commit do envio; não há gravação depois do commit do expurgo. Varredura e `afterCommit` na
+  mesma pasta repetem remoções que toleram o arquivo já ausente.
+- **Muitos donos:** 70 000 ids num só parâmetro responderam em menos de 0,5 s, com 200 000 linhas na trilha; o plano usa
+  `ix_audit_log_entidade` por `entity_type` e `entity_id`.
+- **`docs/security.md`:** as frases novas conferem com o código.
+- **Observações, sem divergência:**
+  - o javadoc de `apagarArquivos` diz que sobe a primeira falha; sobe a última;
+  - a pasta que falha para sempre gera um `ERROR` com a causa a cada hora; não gasta o teto, e as outras têm vez. A causa
+    traz o caminho, que na forma que a aplicação grava só tem ids;
+  - pasta trocada por link à mão: o expurgo remove o link e os arquivos do alvo ficam, sem nova tentativa.
+- **Sem cobertura:** erro no meio da listagem (`DirectoryIteratorException`).
