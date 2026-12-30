@@ -16,6 +16,7 @@ import com.fintrack.shared.money.Money;
 import com.fintrack.shared.paging.Pagina;
 import com.fintrack.shared.paging.PedidoDePagina;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
@@ -70,6 +71,7 @@ class BuscaDeTransacoesWebTest {
     @MockitoBean UpdateTransaction editar;
     @MockitoBean DeleteTransaction excluir;
     @MockitoBean SearchTransactions buscar;
+    @MockitoBean CategorizeTransaction categorizar;
 
     @BeforeEach
     void entrar() {

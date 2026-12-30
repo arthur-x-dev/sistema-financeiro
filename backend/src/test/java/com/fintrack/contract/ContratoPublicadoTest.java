@@ -287,6 +287,25 @@ class ContratoPublicadoTest {
                 .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
     }
 
+    @Test
+    void deve_publicar_a_correcao_da_categoria_com_operacao_propria_corpo_obrigatorio_e_if_match() {
+        // prova (M-0052): o cliente gerado sabe o que mandar · mata: operationId repetido; categoryId opcional ou
+        // anulável; campo a mais no pedido; If-Match fora do contrato; 409 ou 404 sem documentar
+        Map<String, Object> operacao = operacoes().get("PUT /api/v1/transactions/{id}/category");
+        assertThat(operacao).as("PUT /api/v1/transactions/{id}/category no contrato").isNotNull()
+                .containsEntry("operationId", "categorizarTransacao");
+        Map<String, Object> pedido = esquema("CategorizeTransactionRequest");
+        Map<String, Object> campos = mapa(pedido.get("properties"));
+        assertThat((List<?>) pedido.get("required")).map(String::valueOf).containsExactly("categoryId");
+        assertThat(campos).containsOnlyKeys("categoryId");
+        assertThat(mapa(campos.get("categoryId"))).containsEntry("type", "string").containsEntry("format", "uuid");
+        assertThat((List<?>) operacao.get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+        assertThat(mapa(operacao.get("responses")).keySet())
+                .containsExactlyInAnyOrder("200", "400", "401", "404", "409");
+        assertThat(mapa(mapa(mapa(operacao.get("responses")).get("200")).get("headers"))).containsKey("ETag");
+    }
+
     // ---- leitura do contrato ----------------------------------------------------------------------------------
 
     private List<Exemplo> exemplosDeErro() {

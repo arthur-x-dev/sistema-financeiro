@@ -137,7 +137,11 @@ public final class PreparosDaMatriz {
                     new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada, null)),
             // M-0050
             Map.entry("GET " + TRANSACOES,
-                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::transacaoListada, null)));
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::transacaoListada, null)),
+            // M-0052: «Mercado», do sistema
+            Map.entry("PUT " + TRANSACOES + "/{id}/category", new Preparo(Posse.RECURSO_DE_DONO,
+                    PreparosDaMatriz::transacaoComEtag,
+                    Map.of("categoryId", "01940000-0000-7000-8000-000000000002"))));
 
     private PreparosDaMatriz() {
     }
