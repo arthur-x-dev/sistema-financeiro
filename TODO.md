@@ -110,6 +110,7 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0046** (dinheiro no kernel e preparo dos testes da Fase 2): fechada CONFORME em 2026-12-30.
 - [x] **M-0017** (documentação do backend da Fase 1): fechada CONFORME no 2º confronto em 2026-12-29. O `task test` confere o `README.md` e o
   `docs/security.md` contra o código, e o `task smoke` executa o roteiro. Causas do 1º, propostas e a confirmar pelo Arthur: `I` e `E`.
 - [ ] **Não há como promover uma conta a `ADMIN`** (M-0017): só a primeira conta, em `FIRST_USER_ONLY` com o banco vazio. Quem começou no modo
@@ -144,6 +145,16 @@
 
 ## Dívidas conhecidas
 
+- **`spring-boot-starter-data-jpa` sem uso de JPA** (nota D1 da Fase 2, ADR-0001): retirá-lo pede ficha própria. O
+  `ManipuladorDeProblemas` importa exceções de JPA, e o `JdbcTemplate` e as transações podem vir por ele (não medido).
+- **Respostas do Arthur para as fases 3 a 5, em 2026-12-29** (Q1 a Q4 do ADR-0001; o `tech-lead` as leva a cada decomposição):
+  - **Q1, agregador:** simulado, atrás da porta, pronto para trocar pelo de produção, com um guia de como implementar o conector real.
+  - **Q3, e-mail:** pode ser o Gmail, por SMTP configurado em variável de ambiente.
+  - **Q4, notificação:** delegada. Escolhida a recomendada do ADR: webhook de saída assinado na v1, Web Push depois.
+  - **Q2, hospedagem:** back e front em plataformas open source, por enquanto. Falta dizer qual e em que servidor, antes da Fase 5.
+- **Campo repetido no JSON é aceito, e o último vale** (M-0046): `{"amount":"1","amount":"2",…}` grava 2. É do Jackson da aplicação
+  inteira, não só do dinheiro. Candidata a ficha: recusar com 400.
+- **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
 - **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que

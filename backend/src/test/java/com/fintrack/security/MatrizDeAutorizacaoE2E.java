@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.security.PreparosDaMatriz.Posse;
+import com.fintrack.security.PreparosDaMatriz.Preparo;
+import com.fintrack.security.PreparosDaMatriz.Recurso;
 import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
@@ -82,38 +85,31 @@ class MatrizDeAutorizacaoE2E {
         assertThat(protegidas).as("item (c): sem rota ADMIN o 403 não é provado").anyMatch(l -> l.nivel() == Nivel.ADMIN);
 
         for (Linha linha : protegidas) {
-            // os parâmetros de caminho: a finalidade do consentimento (M-0013) e o id da exportação (M-0014)
-            String caminho = linha.caminho().replace("{purpose}", "BANK_SHARING")
-                    .replace("{id}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
-            Response sem = semContrato.requisicao().request(linha.metodo(), caminho);
-            ProblemaHttp.exige(sem, 401, "unauthenticated", caminho);
+            String qualquer = PreparosDaMatriz.caminhoQualquer(linha);
+            Response sem = semContrato.requisicao().request(linha.metodo(), qualquer);
+            ProblemaHttp.exige(sem, 401, "unauthenticated", qualquer);
+            Preparo preparo = PreparosDaMatriz.de(linha);
+            // um usuário e um token por linha: há rota que revoga o token (logout) e rota que troca a senha
+            String token = tokenDeUsuarioNovo(semContrato);
             if (linha.nivel() == Nivel.USER) {
-                // um usuário e um token por linha: há rota que revoga o token (logout) e rota que troca a senha
-                String token = tokenDeUsuarioNovo(semContrato);
-                if (linha.caminho().equals("/api/v1/users/me/data-exports/{id}")) {
-                    // M-0014: o id é de um pedido do próprio usuário do token
-                    Response pedido = semContrato.requisicao().header("Authorization", "Bearer " + token)
-                            .contentType("application/json")
-                            .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)))
-                            .post("/api/v1/users/me/data-exports");
-                    assertThat(pedido.statusCode()).as(pedido.asString()).isEqualTo(202);
-                    caminho = linha.caminho().replace("{id}", pedido.jsonPath().getString("id"));
-                }
-                Response com = fixture(semContrato, linha, token).request(linha.metodo(), caminho);
+                Recurso recurso = preparo.semente().criar(semContrato, token);
+                String caminho = PreparosDaMatriz.caminho(linha, recurso);
+                Response com = PreparosDaMatriz.pedido(semContrato, preparo, recurso, token)
+                        .request(linha.metodo(), caminho);
                 assertThat(com.statusCode()).as("%s %s com token de USER: %s", linha.metodo(), linha.caminho(),
                         com.asString()).isIn(200, 201, 202, 204);
             }
             if (linha.nivel() == Nivel.ADMIN) {
                 // M-0016, item (c): o mesmo token é 403 como USER e passa depois que o banco diz ADMIN
-                String token = tokenDeUsuarioNovo(semContrato);
                 RequestSpecification comoUsuario = semContrato.requisicao().header("Authorization", "Bearer " + token);
-                ProblemaHttp.exige(comoUsuario.request(linha.metodo(), caminho), 403, "forbidden", caminho);
+                ProblemaHttp.exige(comoUsuario.request(linha.metodo(), qualquer), 403, "forbidden", qualquer);
                 String id = semContrato.requisicao().header("Authorization", "Bearer " + token)
                         .get("/api/v1/users/me").jsonPath().getString("id");
                 jdbc.update("update users set roles = array['USER','ADMIN']::text[] where id = cast(? as uuid)", id);
                 try {
-                    Response com = semContrato.requisicao().header("Authorization", "Bearer " + token)
-                            .request(linha.metodo(), caminho);
+                    Recurso recurso = preparo.semente().criar(semContrato, token);
+                    Response com = PreparosDaMatriz.pedido(semContrato, preparo, recurso, token)
+                            .request(linha.metodo(), PreparosDaMatriz.caminho(linha, recurso));
                     assertThat(com.statusCode()).as("%s %s com token de ADMIN: %s", linha.metodo(), linha.caminho(),
                             com.asString()).isIn(200, 201, 202, 204);
                 } finally {
@@ -123,6 +119,61 @@ class MatrizDeAutorizacaoE2E {
         }
     }
 
+    @Test
+    void deve_responder_404_ao_usuario_b_e_manter_o_recurso_de_a_em_toda_rota_de_recurso(ApiClient api) {
+        // prova: item (d) da 4.2, para toda linha de recurso de dono · mata: consulta, alteração ou exclusão sem
+        // filtrar pelo dono; 403 no lugar de 404
+        ApiClient semContrato = ApiClient.semContrato(api.porta());
+        List<Linha> linhas = linhasCom(Posse.RECURSO_DE_DONO);
+        assertThat(linhas).as("sem rota de recurso o item (d) passaria vazio").isNotEmpty();
+
+        for (Linha linha : linhas) {
+            Preparo preparo = PreparosDaMatriz.de(linha);
+            String a = tokenDeUsuarioNovo(semContrato);
+            String b = tokenDeUsuarioNovo(semContrato);
+            Recurso deA = preparo.semente().criar(semContrato, a);
+            String caminho = PreparosDaMatriz.caminho(linha, deA);
+            String antes = lido(semContrato, a, deA.leitura());
+
+            Response deB = PreparosDaMatriz.pedido(semContrato, preparo, deA, b).request(linha.metodo(), caminho);
+
+            ProblemaHttp.exige(deB, 404, "not-found", caminho);
+            assertThat(lido(semContrato, a, deA.leitura())).as("o recurso de A depois de %s por B", linha.metodo())
+                    .isEqualTo(antes);
+        }
+    }
+
+    @Test
+    void deve_listar_ao_usuario_b_nada_do_que_a_criou_em_toda_listagem_de_dono(ApiClient api) {
+        // prova: item (e) da 4.2 · mata: listagem sem filtro pelo dono do token
+        ApiClient semContrato = ApiClient.semContrato(api.porta());
+        List<Linha> linhas = linhasCom(Posse.LISTAGEM_DE_DONO);
+        assertThat(linhas).as("sem listagem de dono o item (e) passaria vazio").isNotEmpty();
+
+        for (Linha linha : linhas) {
+            Preparo preparo = PreparosDaMatriz.de(linha);
+            String a = tokenDeUsuarioNovo(semContrato);
+            String b = tokenDeUsuarioNovo(semContrato);
+            Recurso deA = preparo.semente().criar(semContrato, a);
+            String caminho = PreparosDaMatriz.caminho(linha, deA);
+            assertThat(deA.marca()).as("marca de %s", linha.caminho()).isNotBlank();
+            assertThat(lido(semContrato, a, caminho)).as("A vê o que criou").contains(deA.marca());
+
+            assertThat(lido(semContrato, b, caminho)).as("B em %s", linha.caminho()).doesNotContain(deA.marca());
+        }
+    }
+
+    private static List<Linha> linhasCom(Posse posse) {
+        return MatrizDeAutorizacao.LINHAS.stream()
+                .filter(l -> l.nivel() == Nivel.USER && PreparosDaMatriz.de(l).posse() == posse).toList();
+    }
+
+    private static String lido(ApiClient api, String token, String caminho) {
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).get(caminho);
+        assertThat(r.statusCode()).as("GET %s: %s", caminho, r.asString()).isEqualTo(200);
+        return r.asString();
+    }
+
     private static String tokenDeUsuarioNovo(ApiClient api) {
         String email = Cadastros.emailUnico();
         assertThat(api.requisicao().contentType("application/json")
@@ -130,38 +181,6 @@ class MatrizDeAutorizacaoE2E {
         return api.requisicao().contentType("application/json")
                 .body(Cadastros.json(Map.of("email", email, "password", Cadastros.SENHA)))
                 .post("/api/v1/auth/login").jsonPath().getString("accessToken");
-    }
-
-    /** O pedido válido mínimo de cada rota que precisa de corpo ou cabeçalho (M-0012). */
-    private static RequestSpecification fixture(ApiClient api, Linha linha, String token) {
-        RequestSpecification pedido = api.requisicao().header("Authorization", "Bearer " + token);
-        String rota = linha.metodo() + " " + linha.caminho();
-        if (rota.equals("PATCH /api/v1/users/me")) {
-            String etag = api.requisicao().header("Authorization", "Bearer " + token).get(linha.caminho())
-                    .header("ETag");
-            assertThat(etag).as("ETag do GET").isNotBlank();
-            return pedido.header("If-Match", etag).contentType("application/json")
-                    .body(Cadastros.json(Map.of("displayName", "Teste Matriz")));
-        }
-        if (rota.equals("PUT /api/v1/users/me/password")) {
-            return pedido.contentType("application/json").body(Cadastros.json(Map.of("currentPassword",
-                    Cadastros.SENHA, "newPassword", "test-senha-nova-da-matriz-123")));
-        }
-        if (rota.equals("DELETE /api/v1/users/me") || rota.equals("POST /api/v1/users/me/data-exports")) {
-            // M-0015 e M-0034: a exclusão e o pedido de exportação pedem a senha atual
-            return pedido.contentType("application/json")
-                    .body(Cadastros.json(Map.of("currentPassword", Cadastros.SENHA)));
-        }
-        // M-0013: conceder precisa de corpo, e revogar precisa de um consentimento opcional vigente
-        String concessao = Cadastros.json(Map.of("purpose", "BANK_SHARING", "policyVersion", "v1"));
-        if (rota.equals("POST /api/v1/users/me/consents")) {
-            return pedido.contentType("application/json").body(concessao);
-        }
-        if (rota.equals("DELETE /api/v1/users/me/consents/{purpose}")) {
-            assertThat(api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
-                    .body(concessao).post("/api/v1/users/me/consents").statusCode()).isEqualTo(201);
-        }
-        return pedido;
     }
 
     @Test

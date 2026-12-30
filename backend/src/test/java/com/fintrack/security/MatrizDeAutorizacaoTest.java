@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.security.MatrizDeAutorizacao.Rota;
+import com.fintrack.security.PreparosDaMatriz.Posse;
+import com.fintrack.security.PreparosDaMatriz.Preparo;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -72,6 +75,35 @@ class MatrizDeAutorizacaoTest {
 
         // então
         assertThat(MatrizDeAutorizacao.divergencias(LINHAS, reais)).isEmpty();
+    }
+
+    @Test
+    void deve_ter_um_preparo_para_toda_linha_protegida_da_matriz() {
+        // prova: M-0046, rota nova sem preparo falha no `task test` · mata: linha sem preparo, preparo órfão, rota com
+        // id sem a prova do item (d)
+        assertThat(PreparosDaMatriz.faltas(MatrizDeAutorizacao.LINHAS, PreparosDaMatriz.PREPAROS)).isEmpty();
+    }
+
+    @Test
+    void deve_acusar_o_preparo_que_falta_sobra_ou_nao_prova_o_dono() {
+        // prova: o verificador do registro morde · mata: `faltas` devolvendo vazio; id de rota tratado como enfeite
+        List<Linha> linhas = List.of(
+                new Linha("GET", "/api/v1/x", Nivel.USER),
+                new Linha("GET", "/api/v1/x/{id}", Nivel.USER),
+                new Linha("DELETE", "/api/v1/y/{contaId}", Nivel.USER),
+                new Linha("GET", "/api/v1/z", Nivel.PUBLICO));
+        Preparo proprio = new Preparo(Posse.PROPRIO, null, null);
+        Map<String, Preparo> preparos = Map.of(
+                "GET /api/v1/x/{id}", proprio,
+                "DELETE /api/v1/y/{contaId}", new Preparo(Posse.LISTAGEM_DE_DONO, null, null),
+                "GET /api/v1/z", proprio);
+
+        assertThat(PreparosDaMatriz.faltas(linhas, preparos)).containsExactlyInAnyOrder(
+                "preparo sem linha protegida: GET /api/v1/z",
+                "linha sem preparo: GET /api/v1/x",
+                "rota com id sem a prova do item (d): GET /api/v1/x/{id}",
+                "rota com id sem a prova do item (d): DELETE /api/v1/y/{contaId}",
+                "listagem que não é GET: DELETE /api/v1/y/{contaId}");
     }
 
     @Test

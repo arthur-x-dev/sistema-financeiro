@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
+import com.fintrack.security.PreparosDaMatriz;
+import com.fintrack.security.PreparosDaMatriz.Recurso;
 import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
@@ -71,9 +73,10 @@ class ExemplosDeErroReaisE2E {
         assertThat(com400).as("operações com 400 no contrato").isNotEmpty();
         return com400.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
             String token = token(api, o);
+            Recurso recurso = recursoPrevio(api, o, token);
             for (Map<String, Object> exemplo : exemplos(o, "400")) {
                 for (Object item : (List<?>) exemplo.get("errors")) {
-                    assertAlcancavel(api, o, token, mapa(item));
+                    assertAlcancavel(api, o, token, recurso, mapa(item));
                 }
             }
         }));
@@ -95,7 +98,8 @@ class ExemplosDeErroReaisE2E {
                 }
                 for (Map<String, Object> exemplo : exemplos(o, status)) {
                     String instance = String.valueOf(exemplo.get("instance"));
-                    Pedido base = pedido(o);
+                    // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
+                    Pedido base = pedido(o, Recurso.NENHUM);
                     Response r = enviar(api, o, status.equals("401") ? null : token,
                             new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo()));
                     String visto = r.statusCode() + " " + r.asString();
@@ -112,9 +116,10 @@ class ExemplosDeErroReaisE2E {
 
     // ---- estragar o pedido ------------------------------------------------------------------------------------
 
-    private void assertAlcancavel(ApiClient api, Operacao o, String token, Map<String, Object> erro) {
+    private void assertAlcancavel(ApiClient api, Operacao o, String token, Recurso recurso,
+            Map<String, Object> erro) {
         String campo = String.valueOf(erro.get("field"));
-        List<Pedido> tentativas = tentativas(o, campo);
+        List<Pedido> tentativas = tentativas(o, campo, recurso);
         assertThat(tentativas).as("%s: o campo %s não é do corpo nem parâmetro da operação", o, campo).isNotEmpty();
         List<String> vistos = new ArrayList<>();
         for (Pedido tentativa : tentativas) {
@@ -128,8 +133,8 @@ class ExemplosDeErroReaisE2E {
         assertThat(vistos).as("%s: nenhuma forma de estragar «%s» devolve %s", o, campo, erro).contains("o exemplo");
     }
 
-    private List<Pedido> tentativas(Operacao o, String campo) {
-        Pedido base = pedido(o);
+    private List<Pedido> tentativas(Operacao o, String campo, Recurso recurso) {
+        Pedido base = pedido(o, recurso);
         List<Pedido> tentativas = new ArrayList<>();
         for (Map<String, Object> p : parametros(o)) {
             if (!campo.equals(p.get("name"))) {
@@ -171,7 +176,15 @@ class ExemplosDeErroReaisE2E {
         }
     }
 
-    private Pedido pedido(Operacao o) {
+    /** M-0046: o mesmo recurso prévio da matriz, criado pelo dono do token; rota pública não tem. */
+    private static Recurso recursoPrevio(ApiClient api, Operacao o, String token) {
+        return MatrizDeAutorizacao.LINHAS.stream()
+                .filter(l -> l.nivel() != Nivel.PUBLICO && l.metodo().equalsIgnoreCase(o.metodo())
+                        && l.caminho().equals(o.caminho()))
+                .findFirst().map(l -> PreparosDaMatriz.de(l).semente().criar(api, token)).orElse(Recurso.NENHUM);
+    }
+
+    private Pedido pedido(Operacao o, Recurso recurso) {
         Map<String, Object> consulta = new LinkedHashMap<>();
         Map<String, Object> cabecalhos = new LinkedHashMap<>();
         String caminho = o.caminho();
@@ -179,12 +192,13 @@ class ExemplosDeErroReaisE2E {
             String nome = String.valueOf(p.get("name"));
             Map<String, Object> esquema = mapa(p.get("schema"));
             if ("path".equals(p.get("in"))) {
-                String valor = esquema.get("enum") instanceof List<?> l ? String.valueOf(l.getFirst())
+                String valor = recurso.parametros().containsKey(nome) ? recurso.parametros().get(nome)
+                        : esquema.get("enum") instanceof List<?> l ? String.valueOf(l.getFirst())
                         : UUID.randomUUID().toString();
                 caminho = concreto(caminho, nome, valor);
             } else if ("header".equals(p.get("in"))) {
-                // a única pré-condição de cabeçalho do contrato: a ETag de uma conta recém-criada
-                cabecalhos.put(nome, "\"0\"");
+                // sem recurso prévio, a ETag de uma conta recém-criada
+                cabecalhos.put(nome, recurso.cabecalhos().getOrDefault(nome, "\"0\""));
             }
         }
         Object corpo = null;

@@ -36,6 +36,7 @@ Redis 7, RabbitMQ 3.13+, MapStruct, Lombok (moderado), springdoc-openapi, Actuat
 Prometheus + Grafana, logs JSON (encoder Logback) com `correlationId`, Resilience4j, ShedLock.
 Testes: JUnit 5, Mockito, AssertJ, Testcontainers, RestAssured, WireMock, JaCoCo, ArchUnit, PIT.
 CI: GitHub Actions (`origin` já é GitHub).
+(Data JPA e MapStruct: ver nota de 2026-12-29, D1 da Fase 2, no fim desta seção.)
 
 **Frontend (obrigatória pelo pedido):** React 19 + TypeScript `strict` (+ `noUncheckedIndexedAccess`),
 Vite, pnpm, React Router, TanStack Query/Virtual, Zustand (só UI), React Hook Form + Zod, Tailwind +
@@ -61,6 +62,26 @@ Vitest + RTL + MSW, Playwright + `axe-core`.
 | Eventos entre módulos | Spring `ApplicationEvent` + **outbox próprio** (`outbox_events`) para o que precisa sobreviver a queda | Garantia de entrega sem framework novo além da stack obrigatória |
 | Multi-moeda | Moeda gravada em todo valor; **sem conversão** na v1; relatórios agrupados por moeda | Cumpre «moeda explícita» sem depender de fonte de câmbio (confirmar em Q11) |
 
+**Nota de 2026-12-29 (Arthur; origem: [Fase 2](../fases/fase-2.md), D1).** A persistência é `JdbcTemplate`, com SQL e mapeamento
+escritos à mão, no lugar de Spring Data JPA e MapStruct. O pedido e este ADR dizem JPA e MapStruct, mas nenhum módulo os usou:
+não há `@Entity`, repositório do Spring Data nem mapper gerado no código da Fase 1. Vale para todos os módulos.
+
+- **Camadas:** R1 a R8 não mudam. O domínio segue sem Spring e sem `jakarta.persistence`, e os adaptadores `*Jdbc` ficam em
+  `infrastructure`, atrás de porta de saída. A conversão entre linha, domínio e DTO é código comum. A parte de R3 sobre
+  `@Entity` continua como barreira, embora hoje não haja o que ela pegue.
+- **Lock otimista:** nada confere `version` sozinho. A escrita que depende dela traz `version = ?` no `WHERE` e
+  `version = version + 1` no `SET`. Nenhuma linha alterada, com o registro ainda visível para quem pede, é 409 `conflict`.
+- **Exclusão lógica:** não há `@SQLRestriction`. Todo SQL do produto sobre tabela «sd» filtra `deleted_at IS NULL` por extenso.
+  As exceções alcançam de propósito o que foi excluído: a exclusão, a exportação e o expurgo da LGPD; a listagem
+  administrativa de contas (M-0016); e a conferência de banco vazio do cadastro. Quem prova o filtro são os `*IT` e `*E2E`.
+- **Colunas «aud»:** `created_at`, `updated_at` e `created_by` são gravadas pelo SQL do adaptador, com a hora do `Clock`.
+- **`ddl-auto=validate`:** continua configurado e segue proibido `update`, mas sem `@Entity` ele não compara tabela nenhuma.
+  Coluna errada aparece nos `*IT` do adaptador; índice e restrição, no `IndicesERestricoesIT`.
+- **`spring-boot-starter-data-jpa`:** ainda está no `backend/pom.xml`, e esta nota não o retira.
+- **Custo aceito:** esquecer o filtro ou a versão num SQL novo não dá erro de compilação.
+- **Alternativa recusada:** JPA e MapStruct só nos módulos novos. Daria filtro e versão automáticos, ao preço de dois estilos de
+  persistência no mesmo projeto.
+
 ### 2. Arquitetura
 
 Monólito modular hexagonal, um processo Spring Boot, um banco. Pacotes `com.fintrack.<módulo>.<camada>`.
@@ -80,7 +101,7 @@ Monólito modular hexagonal, um processo Spring Boot, um banco. Pacotes `com.fin
 
 Camadas de cada módulo: `api` (controllers, DTOs `record`, mappers MapStruct) → `application` (casos de
 uso, portas de saída) → `domain` (entidades e regras em Java puro) ← `infrastructure` (JPA, Redis,
-RabbitMQ, clientes HTTP, implementa as portas).
+RabbitMQ, clientes HTTP, implementa as portas). (JPA e MapStruct: ver nota de 2026-12-29, D1 da Fase 2, na seção 1.)
 
 **Regras ArchUnit (cada uma vira um teste em `backend/src/test/java/com/fintrack/architecture/`):**
 
@@ -133,7 +154,7 @@ flowchart LR
   sempre igual ao total; somar moedas diferentes lança exceção.
 - Mês de orçamento e relatório: calculado no fuso do usuário (`users.timezone`, padrão
   `America/Sao_Paulo`), armazenado em UTC.
-- Perfis Spring: `dev`, `test`, `prod`; `spring.jpa.hibernate.ddl-auto=validate`; `spring.flyway.clean-disabled=true` em todos.
+- Perfis Spring: `dev`, `test`, `prod`; `spring.jpa.hibernate.ddl-auto=validate` (o que ele confere hoje: nota de 2026-12-29, D1 da Fase 2, na seção 1); `spring.flyway.clean-disabled=true` em todos.
 - Segredos só por variável de ambiente/Docker secret: `FINTRACK_JWT_PRIVATE_KEY`, `FINTRACK_JWT_KEY_ID`,
   `FINTRACK_CRYPTO_KEYS` (mapa `kid→chave AES-256`), `FINTRACK_CRYPTO_ACTIVE_KEY_ID`,
   `FINTRACK_WEBHOOK_SECRET_<PROVEDOR>`, `FINTRACK_AGGREGATOR_CLIENT_ID`/`_SECRET`, `SPRING_DATASOURCE_PASSWORD`,
@@ -143,9 +164,11 @@ flowchart LR
 
 Colunas comuns omitidas do diagrama, presentes em toda tabela marcada «aud»: `created_at timestamptz NOT NULL`,
 `updated_at timestamptz NOT NULL`, `created_by uuid NULL` (nulo = sistema/integração), `version bigint NOT NULL`
-(lock otimista). Marcadas «sd» têm também `deleted_at timestamptz NULL` (soft delete; `@SQLRestriction("deleted_at IS NULL")`).
+(lock otimista). Marcadas «sd» têm também `deleted_at timestamptz NULL` (soft delete; `@SQLRestriction("deleted_at IS NULL")`;
+sem JPA, o filtro é escrito em cada SQL: ver nota de 2026-12-29, D1 da Fase 2, na seção 1).
 Todo valor monetário é `NUMERIC(19,4)` acompanhado de coluna `char(3)` com `CHECK (col ~ '^[A-Z]{3}$')`.
 Toda data-hora é `timestamptz`; datas civis (mês de orçamento, data-alvo de meta) são `date`.
+O diagrama e a tabela de índices abaixo têm diferenças na Fase 2: ver nota de 2026-12-29, D2 da Fase 2, no fim desta seção.
 
 ```mermaid
 erDiagram
@@ -411,6 +434,26 @@ esquema da biblioteca e não entra no diagrama.
 | `users` | `UNIQUE (email) WHERE deleted_at IS NULL` |
 | `audit_log` | `(entity_type, entity_id)`; `(actor_user_id, occurred_at)`; papel da aplicação sem `UPDATE`/`DELETE` nesta tabela |
 | todas as FKs | `ON DELETE RESTRICT` (exclusão é soft delete; o expurgo LGPD apaga em ordem explícita) |
+
+**Nota de 2026-12-29 (Arthur; origem: [Fase 2](../fases/fase-2.md), D2).** As tabelas da Fase 2 diferem do diagrama nestes pontos.
+O que não está aqui segue o diagrama. Onde a coluna não tem nome abaixo, a ficha da migration o fixa.
+
+| Tabela | Diferença | Motivo |
+|---|---|---|
+| `transaction_tags` | ganha `user_id` | a exportação da LGPD, e os testes dela e do expurgo, acham as tabelas da pessoa pela coluna `user_id`; sem ela, a tabela ficaria de fora sem aviso |
+| `attachments` | ganha `user_id` | o mesmo |
+| `accounts` | ganha `opening_balance` | o saldo é a abertura mais as transações efetivadas; sem guardar a abertura, não há como conferi-lo nem corrigi-lo |
+| `accounts` | `bank_connection_id` e `external_id` só na Fase 3 | dependem de `bank_connections`, que nasce lá |
+| `transactions` | `bank_connection_id`, `external_id` e `fingerprint` só na Fase 3 | servem para reconhecer transação importada, e a importação é de lá |
+| `transactions` | ganha a data da ocorrência da recorrência | com `recurrence_id`, permite ao banco impedir que o job crie a mesma ocorrência duas vezes |
+| `recurrences` | ganha direção, descrição, estabelecimento, categoria e data de fim | o job cria a transação a partir da recorrência; sem esses dados não há o que lançar, nem quando parar |
+
+- **Índices:** os que usam as colunas adiadas chegam com elas, na Fase 3: os dois `UNIQUE (bank_connection_id, external_id)` e
+  `(user_id, fingerprint)`. Os demais da tabela acima valem na criação de cada tabela.
+- **Para a Fase 3:** ela acrescenta colunas a tabelas com dados, e o `MigracaoSobreDadosIT` (ADR-0002, 4.5) passa a cobri-las. As
+  transações gravadas antes não terão `fingerprint`; a ficha que o criar diz o que fazer com elas.
+- **Alternativa recusada:** o diagrama ao pé da letra. A LGPD pediria consulta especial para duas tabelas, a recorrência não
+  teria o que lançar, e as colunas de conexão nasceriam sem a tabela a que se referem.
 
 ### 4. Endpoints `/api/v1`
 

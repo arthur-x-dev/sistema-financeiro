@@ -451,12 +451,21 @@
             <param>com.fintrack.shared.problem.*</param>
             <param>com.fintrack.shared.audit.*</param>
             <param>com.fintrack.users.*</param>
+            <param>com.fintrack.accounts.*</param>
+            <param>com.fintrack.categories.*</param>
+            <param>com.fintrack.transactions.*</param>
           </targetClasses>
           <excludedClasses>
             <param>com.fintrack.users.*Jdbc*</param>
             <param>com.fintrack.users.infrastructure.UsersConfig*</param>
             <param>com.fintrack.shared.audit.*Jdbc*</param>
             <param>com.fintrack.shared.audit.*Config*</param>
+            <param>com.fintrack.accounts.*Jdbc*</param>
+            <param>com.fintrack.accounts.*Config*</param>
+            <param>com.fintrack.categories.*Jdbc*</param>
+            <param>com.fintrack.categories.*Config*</param>
+            <param>com.fintrack.transactions.*Jdbc*</param>
+            <param>com.fintrack.transactions.*Config*</param>
           </excludedClasses>
           <targetTests>
             <param>com.fintrack.*Test</param>
