@@ -3,6 +3,8 @@ package com.fintrack.testsupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -24,6 +26,18 @@ class ImagensSincronizadasTest {
     void deve_usar_a_mesma_tag_do_compose_quando_o_testcontainers_sobe_o_mailpit() {
         // prova: M-0011, o e-mail da suíte é o do ambiente de dev · mata: tag divergente
         assertThat(imagem(servicosDoCompose(), "mailpit")).isEqualTo(Imagens.MAILPIT);
+    }
+
+    @Test
+    void deve_usar_no_simulador_a_mesma_versao_do_wiremock_dos_testes() {
+        // prova: M-0063, stub que passa na suíte passa no compose · mata: tag divergente do pom; `latest`; variante que
+        // não é a alpine
+        Matcher versao = Pattern.compile("<wiremock.version>([^<]+)</wiremock.version>")
+                .matcher(Repo.ler(Repo.backend().resolve("pom.xml")));
+        assertThat(versao.find()).as("wiremock.version no pom").isTrue();
+
+        assertThat(imagem(servicosDoCompose(), "simulador"))
+                .isEqualTo("wiremock/wiremock:" + versao.group(1) + "-alpine");
     }
 
     @Test

@@ -14,7 +14,7 @@ import org.yaml.snakeyaml.Yaml;
 /**
  * O {@code docker-compose.yml} que a Fase 0 promete (ADR-0001 seções 1 e 6 e mudança M10 do ADR-0002): os sete
  * serviços, Mailpit no lugar do MailHog, volume persistente do Postgres, imagens com tag exata e nenhum segredo
- * em literal. O comportamento (tudo sobe e responde) é do {@code tests/smoke/smoke.sh}.
+ * em literal. M-0063: mais o simulador do agregador, que só existe no profile {@code simulado}. O comportamento (tudo sobe e responde) é do {@code tests/smoke/smoke.sh}.
  */
 class ComposeEstaticoTest {
 
@@ -29,9 +29,13 @@ class ComposeEstaticoTest {
     }
 
     @Test
-    void deve_subir_os_sete_servicos_do_adr_quando_o_compose_e_lido() {
+    void deve_subir_sem_profile_so_os_sete_servicos_do_adr_quando_o_compose_e_lido() {
+        // prova: M-0063, o simulador não vem no `task up` · mata: simulador sem profile; serviço do ADR posto em profile
+        assertThat(servicos.entrySet().stream().filter(s -> !s.getValue().containsKey("profiles"))
+                .map(Map.Entry::getKey)).containsExactlyInAnyOrder(
+                        "app", "postgres", "redis", "rabbitmq", "prometheus", "grafana", "mailpit");
         assertThat(servicos.keySet()).containsExactlyInAnyOrder(
-                "app", "postgres", "redis", "rabbitmq", "prometheus", "grafana", "mailpit");
+                "app", "postgres", "redis", "rabbitmq", "prometheus", "grafana", "mailpit", "simulador");
     }
 
     @Test
@@ -137,4 +141,65 @@ class ComposeEstaticoTest {
         assertThat(dockerfile).containsPattern("(?m)^COPY [^\\n]*--chown=nonroot:nonroot [^\\n]* "
                 + java.util.regex.Pattern.quote(pastaDosAnexos()) + "/?\\s*$");
     }
+
+    // ---- M-0063: o simulador do agregador ------------------------------------------------------------------------
+
+    private static Map<String, Object> simulador() {
+        assertThat(servicos).containsKey("simulador");
+        return servicos.get("simulador");
+    }
+
+    @Test
+    void deve_ligar_o_simulador_so_pelo_profile_e_sem_publicar_porta_quando_o_servico_e_declarado() {
+        // prova: nada de fora da rede do compose o alcança · mata: outro profile; `ports`; rede do host
+        assertThat(simulador().get("profiles")).isEqualTo(List.of("simulado"));
+        assertThat(simulador()).doesNotContainKeys("ports", "network_mode");
+    }
+
+    @Test
+    void deve_rodar_sem_root_e_so_leitura_quando_o_simulador_e_declarado() {
+        // prova: a imagem roda como root por padrão · mata: sem `user`; `user: 0`; sem `read_only`
+        assertThat(String.valueOf(simulador().get("user"))).matches("[1-9]\\d*(:[1-9]\\d*)?");
+        assertThat(simulador().get("read_only")).isEqualTo(true);
+    }
+
+    @Test
+    void deve_montar_so_os_stubs_dos_testes_e_so_para_leitura_quando_o_simulador_e_declarado() {
+        // prova: o compose responde o mesmo que a suíte de contrato · mata: cópia dos stubs; sem `:ro`; montar por cima
+        // de /home/wiremock (some o `__files` da imagem e o WireMock tenta criá-lo num disco só de leitura)
+        assertThat(simulador().get("volumes")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .containsExactly("./backend/src/test/resources/wiremock/aggregator/mappings:/home/wiremock/mappings:ro");
+    }
+
+    @Test
+    void deve_ter_healthcheck_na_api_de_administracao_quando_o_simulador_e_declarado() {
+        // prova: o `up --wait` só devolve com os stubs no ar · mata: sem healthcheck próprio; checagem que não fala com o
+        // WireMock
+        assertThat(String.valueOf(simulador().get("healthcheck"))).contains("/__admin/health");
+    }
+
+    @Test
+    void deve_repassar_ao_app_as_variaveis_do_agregador_e_do_cofre_sem_padrao_que_ligue_algo() {
+        // prova: o que o `task up:simulado` exporta e o que o `.env` guarda chegam ao app; vazio, nada liga (seção 3.4)
+        // mata: variável que não chega; valor ou padrão preenchido no compose; segredo em literal
+        Map<?, ?> ambiente = (Map<?, ?>) servicos.get("app").get("environment");
+        for (String nome : DO_AGREGADOR) {
+            String padrao = nome.endsWith("ALLOW_SIMULATED") ? "(:-(false)?)?" : "(:-)?";
+            assertThat(String.valueOf(ambiente.get(nome))).as(nome).matches("\\$\\{" + nome + padrao + "}");
+        }
+    }
+
+    @Test
+    void deve_listar_no_env_example_as_variaveis_do_agregador_e_do_cofre_sem_valor() {
+        // prova: `.env.example` é só nomes · mata: nome que falta; valor de exemplo que ligue o simulado
+        String exemplo = Repo.ler(Repo.doRepositorio(".env.example"));
+        for (String nome : DO_AGREGADOR) {
+            assertThat(exemplo).as(nome).containsPattern("(?m)^" + nome + "=$");
+        }
+    }
+
+    private static final List<String> DO_AGREGADOR = List.of("FINTRACK_CRYPTO_KEYS", "FINTRACK_CRYPTO_ACTIVE_KEY_ID",
+            "FINTRACK_AGGREGATOR_PROVIDER", "FINTRACK_AGGREGATOR_ALLOW_SIMULATED", "FINTRACK_AGGREGATOR_BASE_URL",
+            "FINTRACK_AGGREGATOR_CLIENT_ID", "FINTRACK_AGGREGATOR_CLIENT_SECRET", "FINTRACK_WEBHOOK_SECRET_SIMULADO",
+            "FINTRACK_WEBHOOK_SECRET_SIMULADO_PREVIOUS");
 }
