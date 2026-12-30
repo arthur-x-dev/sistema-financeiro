@@ -12,11 +12,15 @@ arquivos:
   - backend/pom.xml   # só `targetClasses` e `excludedClasses` do PIT
   - Taskfile.yml      # só o filtro de pacotes do `mutation:diff`
   - README.md         # só a linha do `task mutation`, que passa a descrever alcance antigo
+  # não são da implementação: chegaram pelo merge da branch `fase-2`, com a divisão e as notas aprovadas pelo Arthur em 2026-12-29
+  - docs/fases/fase-2.md
+  - docs/adr/0001-fintrack-stack-e-arquitetura.md
+  - docs/adr/0002-estrategia-de-testes.md
 fora_do_escopo:
   - "Rota, migration, `api.yml` e `messages*.properties`: não há rota nova, e o erro reusa `validation.tipo`"
   - "`backend/src/main/java/com/fintrack/shared/problem/**`: o nome do campo sai do caminho que o Jackson já monta"
   - "JaCoCo no `pom.xml`: `shared.money` já está nos pacotes críticos de 95% e 85%"
-  - "`docs/adr/**`: as notas de D1 a D3 são do `tech-lead`, em outro branch"
+  - "`docs/adr/**`: as notas de D1 a D3 são do `tech-lead`, e chegaram por merge"
   - "`split` recusar parcela zero: é da M-0055 (`fase-2.md`)"
 testes:
   # vermelhos
