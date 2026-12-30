@@ -245,4 +245,60 @@ class RegraConcorrenteIT {
         assertThat(new JdbcTemplate(banco).queryForMap("select priority, version from category_rules where id = ?::uuid",
                 regra)).containsEntry("priority", 1).containsEntry("version", 1L);
     }
+
+    @Test
+    void deve_auditar_uma_exclusao_so_quando_duas_chegam_juntas() throws Exception {
+        // prova: a segunda não grava nem registra · mata: update sem «deleted_at is null»; zero linhas virando 204
+        String access = entrar();
+        String regra = nova(access, ROTA, corpo("test-duas-exclusoes", MERCADO));
+
+        List<HttpResponse<String>> r = emFila("before update", "category_rules",
+                () -> pedir("DELETE", ROTA + "/" + regra, "", access, null),
+                () -> pedir("DELETE", ROTA + "/" + regra, "", access, null));
+
+        assertThat(r).extracting(HttpResponse::statusCode).containsExactly(204, 404);
+        assertThat(new JdbcTemplate(banco).queryForObject("select count(*) from audit_log "
+                + "where action = 'CATEGORY_RULE_DELETED' and entity_id = ?::uuid", Integer.class, regra))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void deve_recusar_a_edicao_da_regra_que_a_exclusao_da_categoria_esta_levando() throws Exception {
+        // prova: sem trocar de categoria, a versão velha não grava na regra que saiu · mata: update sem versão e sem
+        // «deleted_at is null»; 200 para regra excluída
+        String access = entrar();
+        String categoria = categoria(access);
+        String regra = nova(access, ROTA, corpo("test-regra-levada", categoria));
+
+        List<HttpResponse<String>> r = emFila("before update", "category_rules",
+                () -> pedir("DELETE", CATEGORIAS + "/" + categoria, "", access, null),
+                () -> pedir("PATCH", ROTA + "/" + regra, "{\"priority\":1}", access, "\"0\""));
+
+        assertThat(r).extracting(HttpResponse::statusCode).as(r.get(1).body()).containsExactly(204, 409);
+        assertThat(regrasVivas(categoria)).isZero();
+    }
+
+    @Test
+    void deve_manter_a_categoria_quando_a_exclusao_das_regras_falha() throws Exception {
+        // prova: a mesma transação · mata: regras apagadas depois do commit ou em outra transação
+        String access = entrar();
+        String categoria = categoria(access);
+        nova(access, ROTA, corpo("test-regra-que-nao-sai", categoria));
+        try (Connection c = banco.getConnection()) {
+            sql(c, "create or replace function test_falha_regra() returns trigger language plpgsql as "
+                    + "$f$ begin raise exception 'test-falha'; end $f$");
+            sql(c, "create or replace trigger test_falha_regra before update on category_rules for each row "
+                    + "execute function test_falha_regra()");
+            try {
+                assertThat(pedir("DELETE", CATEGORIAS + "/" + categoria, "", access, null).statusCode())
+                        .isEqualTo(500);
+            } finally {
+                sql(c, "drop trigger test_falha_regra on category_rules");
+            }
+        }
+
+        assertThat(new JdbcTemplate(banco).queryForObject("select deleted_at is null from categories "
+                + "where id = ?::uuid", Boolean.class, categoria)).isTrue();
+        assertThat(regrasVivas(categoria)).isEqualTo(1);
+    }
 }

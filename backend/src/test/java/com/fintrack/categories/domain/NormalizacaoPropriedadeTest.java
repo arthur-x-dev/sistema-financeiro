@@ -76,4 +76,23 @@ class NormalizacaoPropriedadeTest {
             assertThat(TextNormalizer.normalize(vazio)).as("«%s»", vazio).isEmpty();
         }
     }
+
+    @Test
+    void deve_tratar_o_sigma_final_como_o_do_meio() {
+        // prova: o pedaço de uma palavra casa com o fim dela · mata: «ς» mantido
+        assertThat(TextNormalizer.normalize("\u039f\u0394\u039f\u03a3")).isEqualTo("\u03bf\u03b4\u03bf\u03c3");
+        assertThat(TextNormalizer.normalize("\u03bf\u03c2")).isEqualTo("\u03bf\u03c3");
+    }
+
+    @Test
+    void deve_separar_palavras_no_proxima_linha() {
+        // prova: U+0085 é espaço · mata: controle que cola as palavras
+        assertThat(TextNormalizer.normalize("um\u0085dois")).isEqualTo("um dois");
+    }
+
+    @Test
+    void deve_devolver_o_hangul_composto() {
+        // prova: o que não é acento volta inteiro · mata: sem o NFC do fim (uma sílaba vira três caracteres)
+        assertThat(TextNormalizer.normalize("\ud55c\uae00")).isEqualTo("\ud55c\uae00");
+    }
 }

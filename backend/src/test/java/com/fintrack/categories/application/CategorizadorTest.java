@@ -140,4 +140,15 @@ class CategorizadorTest {
         ha(contem(1, "outra coisa"));
         assertThat(categorizar("loja", "compra")).isEmpty();
     }
+
+    @Test
+    void deve_desempatar_o_id_como_o_banco_ordena() {
+        // prova: menor id na ordem dos bytes · mata: compareTo do UUID, que compara com sinal
+        CategoryRule menor = new CategoryRule(UUID.fromString("7fffffff-ffff-7fff-bfff-ffffffffffff"),
+                MatchField.DESCRIPTION, MatchType.CONTAINS, "loja", new UUID(1, 1), 100, Source.USER, 0);
+        CategoryRule maior = new CategoryRule(UUID.fromString("80000000-0000-7000-8000-000000000000"),
+                MatchField.DESCRIPTION, MatchType.CONTAINS, "abcd", new UUID(1, 2), 100, Source.USER, 0);
+
+        vence(menor, maior);
+    }
 }

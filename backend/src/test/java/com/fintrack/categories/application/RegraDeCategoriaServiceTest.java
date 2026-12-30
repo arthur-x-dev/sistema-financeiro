@@ -293,4 +293,13 @@ class RegraDeCategoriaServiceTest {
         assertThat(servico.list(new ListCategoryRules.Query(ANA, pedido)))
                 .isEqualTo(Pagina.de(List.of(existente(Source.USER)), pedido, 3));
     }
+
+    @Test
+    void deve_contar_o_par_substituto_como_um_caractere_no_minimo() {
+        // prova: o mínimo de 3 é em code points · mata: «length() < 3»
+        visivel(CATEGORIA, Category.Kind.EXPENSE, false);
+
+        campo(() -> criar("\ud83d\ude00a", CATEGORIA), "pattern");
+        nadaFoiGravado();
+    }
 }

@@ -261,6 +261,53 @@ class RegrasE2E {
     }
 
     @Test
+    void deve_contar_so_as_regras_vivas_do_dono(ApiClient api) {
+        // prova: o total da página · mata: count sem filtro de user_id ou de deleted_at
+        Conta a = entrar(api);
+        nova(api, entrar(api), "padaria", MERCADO);
+        assertThat(excluir(api, a, nova(api, a, "padaria", MERCADO)).statusCode()).isEqualTo(204);
+        nova(api, a, "mercearia", MERCADO);
+
+        assertThat(listar(api, a, "").jsonPath().getInt("page.totalElements")).isEqualTo(1);
+    }
+
+    @Test
+    void deve_ordenar_por_padrao_ao_contrario_com_desempate_crescente_por_id(ApiClient api) {
+        // prova: pattern nas duas direções, com empate · mata: pattern,desc crescente; empate sem id ou com id
+        // decrescente. O mesmo padrão cabe em campos diferentes
+        Conta a = entrar(api);
+        String primeira = nova(api, a, "mmm", MERCADO);
+        Response r = criar(api, a, Map.of("matchField", "MERCHANT", "matchType", "CONTAINS", "pattern", "mmm",
+                "categoryId", MERCADO));
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        String segunda = r.jsonPath().getString("id");
+        String aaa = nova(api, a, "aaa", MERCADO);
+        String zzz = nova(api, a, "zzz", MERCADO);
+        // a mais velha do empate é a última gravada: sem desempate, a ordem física a poria no fim
+        assertThat(editar(api, a, primeira, 0, Map.of("priority", 100)).statusCode()).isEqualTo(200);
+
+        assertThat(listar(api, a, "?sort=pattern,desc").jsonPath().getList("content.id", String.class))
+                .containsExactly(zzz, primeira, segunda, aaa);
+        assertThat(listar(api, a, "?sort=pattern,asc").jsonPath().getList("content.id", String.class))
+                .containsExactly(aaa, primeira, segunda, zzz);
+    }
+
+    @Test
+    void deve_deixar_como_esta_a_regra_ja_excluida_quando_a_categoria_sai(ApiClient api) {
+        // prova: só as vivas mudam · mata: exclusão da categoria sem «deleted_at is null», que regrava a data
+        Conta a = entrar(api);
+        String categoria = categoria(api, a, "Some depois");
+        String id = nova(api, a, "loja velha", categoria);
+        assertThat(excluir(api, a, id).statusCode()).isEqualTo(204);
+        String consulta = "select deleted_at::text || ':' || version from category_rules where id = cast(? as uuid)";
+        String antes = jdbc.queryForObject(consulta, String.class, id);
+
+        assertThat(com(api, a).delete(CATEGORIAS + "/" + categoria).statusCode()).isEqualTo(204);
+
+        assertThat(jdbc.queryForObject(consulta, String.class, id)).isEqualTo(antes);
+    }
+
+    @Test
     void deve_registrar_criar_editar_e_excluir_na_trilha_sem_o_texto(ApiClient api) {
         // prova: regra 9 · mata: trilha ausente numa das três; padrão no details; recusa registrada
         Conta a = entrar(api);
