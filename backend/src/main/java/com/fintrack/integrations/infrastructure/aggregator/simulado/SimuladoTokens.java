@@ -3,10 +3,11 @@ package com.fintrack.integrations.infrastructure.aggregator.simulado;
 import com.fintrack.integrations.domain.port.InvalidPayloadException;
 import com.fintrack.integrations.infrastructure.aggregator.http.Canal;
 import com.fintrack.integrations.infrastructure.aggregator.http.Resposta;
+import com.fintrack.integrations.infrastructure.aggregator.http.UmPorVez;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,7 +23,7 @@ final class SimuladoTokens {
     private final String clientSecret;
     private final Clock relogio;
     private final JsonMapper json;
-    private final ReentrantLock trava = new ReentrantLock();
+    private final UmPorVez vez = new UmPorVez();
     private volatile Token atual;
 
     SimuladoTokens(String clientId, String clientSecret, Clock relogio, JsonMapper json) {
@@ -38,16 +39,11 @@ final class SimuladoTokens {
         if (serve(guardado, recusado)) {
             return guardado;
         }
-        trava.lock();
-        try {
-            // outra thread pode ter renovado enquanto esta esperava
-            if (!serve(atual, recusado)) {
-                atual = pedir(canal);
-            }
-            return atual;
-        } finally {
-            trava.unlock();
-        }
+        return vez.obter(() -> Optional.ofNullable(atual).filter(token -> serve(token, recusado)), () -> {
+            Token novo = pedir(canal);
+            atual = novo;
+            return novo;
+        });
     }
 
     private boolean serve(Token token, Token recusado) {

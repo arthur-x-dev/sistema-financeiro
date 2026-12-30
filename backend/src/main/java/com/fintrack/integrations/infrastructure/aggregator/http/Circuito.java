@@ -54,7 +54,7 @@ final class Circuito {
             registrada = true;
             disjuntor.onSuccess(desde(inicio), disjuntor.getTimestampUnit());
             return resultado;
-        } catch (SemVezException e) {
+        } catch (RecusaLocalException e) {
             throw new ProviderUnavailableException();
         } catch (ProviderUnavailableException e) {
             registrada = true;

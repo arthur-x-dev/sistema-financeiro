@@ -64,7 +64,7 @@ public final class ClienteHttp implements AutoCloseable {
     private Resposta enviar(String metodo, String caminho, Map<String, String> cabecalhos, byte[] corpo) {
         HttpRequest pedido = montar(metodo, caminho, cabecalhos, corpo);
         if (!limite.acquirePermission()) {
-            throw new SemVezException();
+            throw new RecusaLocalException();
         }
         AtomicBoolean estourou = new AtomicBoolean();
         CompletableFuture<HttpResponse<byte[]>> troca =
@@ -73,8 +73,9 @@ public final class ClienteHttp implements AutoCloseable {
             // o HttpRequest.timeout do JDK só vai até os cabeçalhos: o prazo do total é por fora
             return ler(prazo.executeFutureSupplier(() -> troca));
         } catch (InterruptedException e) {
+            // quem desistiu fomos nós: o provedor não falhou
             Thread.currentThread().interrupt();
-            throw new ProviderUnavailableException();
+            throw new RecusaLocalException();
         } catch (Exception e) {
             // sem a causa: a do cliente HTTP traz trecho da resposta
             if (estourou.get()) {
