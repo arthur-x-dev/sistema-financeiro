@@ -171,7 +171,7 @@
   inteira, não só do dinheiro. Candidata a ficha: recusar com 400.
 - **Nome igual na tela ao de uma irmã** (M-0048): a comparação ignora a caixa, mas não a forma Unicode (NFD) nem espaço especial na ponta.
   Vale para todo `@NomeDeExibicao`; lido no código, não executado.
-- **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
+- **Para a Fase 3** (notas da D2 no ADR-0001): transações manuais nascem sem conexão, e a Fase 3 não cria `fingerprint` nem conexão `MANUAL`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
 - **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que

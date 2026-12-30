@@ -1,7 +1,8 @@
 # Fase 3, backend — decomposição em fichas candidatas
 
-- **Status:** **proposta**, aguardando o Arthur. Nenhuma ficha começa antes do aceite e das notas da seção 6.1. Os ids vão da
-  M-0059 à M-0074; as migrations, da V17 à V22.
+- **Status:** **aprovada pelo Arthur em 2026-12-30**, com as nove decisões da seção 6 pela recomendada (D1 a D9). As notas de D1 e D2
+  estão no ADR-0001, a de D3 nele e no ADR-0002, e o contrato simulado, em [`docs/integrations.md`](../integrations.md). Os ids vão
+  da M-0059 à M-0074; as migrations, da V17 à V22: a V15 é da M-0057, e a V16, da M-0056.
 - **Alcance:** só o backend de `integrations`: conector bancário, webhook, sincronização, mensageria e importação de arquivo. As
   telas estão na seção 7.
 - **Já decidido em 2026-12-29:** o agregador é simulado, pronto para ser trocado, com guia de como implementar o real. A Q1 segue
@@ -10,7 +11,8 @@
   [ADR-0002](../adr/0002-estrategia-de-testes.md) (B6, B9 a B14, 4.1 a 4.5), [ADR-0004](../adr/0004-catalogo-de-codigos-de-erro-do-problemdetail.md),
   [Fase 2](fase-2.md), [pedido](../references/pedido-fintrack.md), [security.md](../security.md),
   [armadilhas](../references/armadilhas-de-rota-e-contrato.md), `TODO.md` e o código. Nada foi executado: o que segue vem de
-  leitura. As tabelas e portas da Fase 2 são as que a `fase-2.md` descreve, e podem mudar até ela fechar.
+  leitura. Conferido em 2026-12-30 contra as fichas M-0052 a M-0057. A M-0056 e a M-0057 ainda estão abertas, e o que
+  depende delas pode mudar até fecharem.
 
 ## 1. Objetivo e critério de pronto
 
@@ -61,7 +63,10 @@ Todo prompt leva **o bloco inteiro** de [`subagent-checklist.md`](../references/
 | Exclusão da conta de usuário | Só há evento no expurgo, 30 dias depois do pedido | A sincronização confere `FindActiveUser`; a varredura revoga já no pedido |
 | Exportação LGPD | Enumera tabelas com `user_id`; não leva `bytea` nem coluna com nome de segredo | `webhook_events`, sem `user_id` no DER, ficaria **fora em silêncio**: D2 |
 | Limite de taxa | A porta mora em `auth`, com `LimiteDoCadastro` publicado em `port.in` | O webhook segue esse exemplo (M-0068) |
-| Multipart | Desligado; a M-0057 o religa, com leitura na rota | A importação usa o que ela deixar |
+| Multipart | A M-0057 o religa **só** para `POST /transactions/{id}/attachments`, num `MultipartResolver` do subpacote `attachments` de `transactions`, com `max-file-size` de 10 MB | A M-0071 precisa que o resolvedor aceite também `/imports`, e confere os 5 MiB em código |
+| Categorização | `Categorizer.categorize(Text, Category.Kind)` devolve categoria, regra e origem, e **segura a categoria** com trava compartilhada até o commit (M-0052) | A ingestão categoriza antes de travar transação: seção 5.1, regra 5 |
+| Eventos de `transactions` | Nenhum. O que existe no projeto são `AccountDeleted`, `CategoryDeleted`, `AccountPurging`, `ConsentRevoked` e `UserRegistered`, em memória | `TransactionCreated` nasce na M-0066, já no outbox |
+| Pendentes | `PostDueTransactions.postDue()` efetiva de hora em hora, por `TransactionStore.findPending` e `post` (M-0055) | As duas passam a excluir transação de provedor: M-0066 |
 
 ## 3. A fronteira de troca do conector
 
@@ -161,12 +166,13 @@ provedor não ofereça (por exemplo, outra forma de provar a origem do webhook) 
 
 ### 3.6 O contrato simulado
 
-O contrato é nosso e vai para `docs/integrations.md`. O prefixo `/sim/v1` deixa claro que não é o de ninguém.
+O contrato é nosso e está em [`docs/integrations.md`](../integrations.md), que vale no detalhe; abaixo, o resumo. O prefixo `/sim/v1`
+deixa claro que não é o de ninguém.
 
 | Chamada | Resposta |
 |---|---|
 | `POST /sim/v1/token` com id e segredo de cliente | token e validade |
-| `POST /sim/v1/connections` com `clientReference` e instituição | 201: `connectionId`, `connectionSecret`, `handoff`. A mesma `clientReference` devolve a mesma conexão |
+| `POST /sim/v1/connections` com `clientReference`, endereço de volta e instituição | 201: `connectionId`, `connectionSecret`, `handoff`. A mesma `clientReference` devolve a mesma conexão |
 | `GET /sim/v1/connections/{id}` | `status` e `consentExpiresAt` |
 | `GET /sim/v1/connections/{id}/accounts` | lista de contas, com saldo |
 | `GET /sim/v1/connections/{id}/transactions?since=&cursor=` | `items` e `nextCursor`, que falta na última página |
@@ -214,16 +220,17 @@ lidas pela configuração, os caminhos e os alvos do `Taskfile.yml`. Item que fa
 
 **Tamanho, dono, «em todas» e «pronto»** seguem a seção 3 da [Fase 2](fase-2.md): P até 12 arquivos de `backend/src/main`, M até 30;
 `qa-tester` escreve ficha e testes, `implementador` o código, outro `qa-tester` confronta. Antes da M-0059, o `tech-lead` escreve as
-notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` são `backend/src/main/java/com/fintrack/`,
+notas de D1 a D3 e o contrato simulado (3.6), feitos em 2026-12-30. Abaixo, `java/`, `db/` e `yml` são `backend/src/main/java/com/fintrack/`,
 `backend/src/main/resources/db/migration/` e `backend/src/main/resources/application*.yml`; `int/` é `java/integrations/`.
 
-**Migrations reservadas** (a última da Fase 2 é a V16). A ordem de merge é a do `V`; se inverter, a ficha não mergeada troca de número.
+**Migrations reservadas** (as últimas da Fase 2 são a V15, da M-0057, e a V16, da M-0056). A ordem de merge é a do `V`; se inverter, a ficha não
+mergeada troca de número.
 
 | `V` | Ficha | Conteúdo |
 |---|---|---|
 | V17 | M-0064 | `bank_connections` |
 | V18 | M-0065 | conexão, id externo e saldo informado em `accounts` |
-| V19 | M-0066 | conexão, id externo, suspeita e retirada pelo provedor em `transactions` |
+| V19 | M-0066 | conexão, id externo, suspeita dispensada e retirada pelo provedor em `transactions`; `duplicate_of_id` e o índice dela já existem desde a V12 |
 | V20 | M-0068 | `webhook_events` |
 | V21 | M-0070 | `dead_letters` |
 | V22 | M-0071 | `imports` |
@@ -281,13 +288,15 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
     para ele, vai no cabeçalho e volta ao MDC do consumidor.
   - Consumidor: 5 tentativas ao todo (4 repetições), 1 s ×2 até 30 s, com jitter. Erro definitivo, marcado por um
     tipo de `shared.messaging`, vai direto à DLQ: `shared` não pode conhecer a `InvalidPayloadException` de `integrations`.
-  - Uma linha que falha não segura as outras. Publicado há mais de 7 dias é apagado.
+  - Uma linha que falha não segura as outras, seja exceção ou `Error` (o confronto da M-0055 achou o `Error`
+    parando o job). Publicado há mais de 7 dias é apagado.
   - RabbitMQ sai do `/actuator/health`; métricas de pendentes e da idade do mais antigo. O agendador passa a ter 4 threads.
 - **Testes:** `OutboxRelayIT`, `TopologiaIT`, `RetryEDlqIT` (conta 5), `RabbitForaIT` (Toxiproxy), dois relays juntos, `CorrelationId`
   até o log do consumidor, `MensagemSemDadoPessoalTest`.
 - **Pronto quando:** com o broker fora, gravar funciona; de volta, a mensagem chega sem ação de ninguém.
 - **Depende de:** nada da Fase 2. **Paralelo:** ver 5.6.
-- **Riscos:** 4 threads mudam o convívio dos jobs atuais, todos com ShedLock; os beans não podem subir no perfil `openapi`.
+- **Riscos:** 4 threads mudam o convívio dos jobs atuais, inclusive o da efetivação e o das recorrências, todos com ShedLock; os beans não
+  podem subir no perfil `openapi`.
 - **Tamanho:** M.
 
 ### M-0062 — Leitores de OFX e CSV
@@ -337,7 +346,7 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
 - **Testes:** `ConexoesE2E`, `ConexoesWebTest`, `ConexaoServiceTest`, `ConexaoConcorrenteIT`, `CredencialNoBancoIT` (o texto não
   aparece em coluna nenhuma), LGPD, índices.
 - **Pronto quando:** com o simulado, `POST` devolve 201 com `handoff`, e o banco não guarda a credencial em claro.
-- **Depende de:** M-0047, M-0060, M-0061, D2; entra na `main` depois da V16. **Paralelo:** ver 5.6.
+- **Depende de:** M-0047, M-0060, M-0061, D2; entra na `main` depois da V15 e da V16. **Paralelo:** ver 5.6.
 - **Riscos:** `credentials_key_id` sai na exportação da LGPD; é só o nome da chave.
 - **Tamanho:** M.
 
@@ -350,7 +359,8 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
   - Adota uma conta existente, conforme a D5, só se houver **uma** candidata: mesma pessoa, instituição, tipo, moeda e últimos 4
     dígitos, sem outra conexão viva. Senão, cria.
   - Saldo conforme a D4, com a invariante da Fase 2 mantida (seção 5.1, regra 7). Conta sem saldo informado segue a soma.
-  - No expurgo da LGPD, a ordem passa a ser `transactions`, `accounts`, `integrations`, por causa das chaves estrangeiras.
+  - No expurgo da LGPD, a ordem passa a ser anexos, `transactions` (com tags e recorrências), `accounts`, `integrations`, por causa das
+    chaves estrangeiras. Anexos e `transactions` já saem primeiro (M-0056 e M-0057); hoje os demais ouvintes não têm ordem entre si.
   - Em conta conectada, `PATCH` de `openingBalance` é 409. Conta que a pessoa excluiu não renasce, e as transações dela são ignoradas.
 - **Testes:** `ContasExternasIT`, `SaldoInformadoConcorrenteIT` (lançamento manual durante o ajuste), `MigracaoSobreDadosIT`,
   `ContasE2E` ampliado.
@@ -363,7 +373,7 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
 ### M-0066 — Ingestão de transações
 
 - **Objetivo:** gravar um lote de transações externas uma vez só, com categoria e saldo.
-- **`arquivos:`** `java/transactions/**`, `java/shared/text/**`, `java/categories/**` (só mover a normalização para `shared`),
+- **`arquivos:`** `java/transactions/**`, `java/shared/text/**`, `java/categories/**` (só mover o `TextNormalizer` para `shared`),
   `db/V19__*.sql`.
 - **Comportamento:**
   - Porta `IngestTransactions`, usada pela sincronização e pela importação. Devolve novas, atualizadas, iguais, suspeitas e recusadas.
@@ -371,14 +381,18 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
   - Pendente vira efetivada na mesma linha. Efetivada não volta a pendente. O provedor atualiza valor, data e descrição; categoria
     da pessoa, nota, tag e anexo ficam.
   - O que a pessoa apagou não volta. A pendente que sumiu do provedor é retirada, com marca própria, e volta se ele a reenviar.
-  - **O job de efetivação da M-0055 passa a ignorar transação de provedor:** pela data, ele a efetivaria antes do banco.
-  - Categoria pela porta `Categorizer`. Suspeita pela regra da 5.2. `TransactionCreated` no outbox, só com ids, para toda transação
-    nova, inclusive manual.
-  - `PATCH` de transação importada muda só nota e tags; valor, data, conta e direção são 409. A categoria segue pelo `PUT`.
+  - **O job de efetivação da M-0055 passa a ignorar transação de provedor:** pela data, ele a efetivaria antes do banco. A exclusão entra
+    na lista (`findPending`) e no `update` condicional (`post`).
+  - Categoria pela porta `Categorizer`, com `DEBIT` pedindo `EXPENSE` e `CREDIT`, `INCOME`, como na criação (M-0052). Importar não
+    ensina regra.
+  - Suspeita pela regra da 5.2. `TransactionCreated` no outbox, só com ids, para toda transação nova: importada, manual, cada parcela,
+    as duas pernas da transferência e a ocorrência de recorrência.
+  - `PATCH` de transação importada muda só `notes` e `tags`, como na perna de transferência (M-0054): qualquer outro campo presente,
+    mesmo igual ao atual, é 409 `conflict`. A categoria segue pelo `PUT`.
 - **Testes:** `IngestaoIT`, `IngestaoConcorrenteIT` (mesmo lote em 20 threads), `IngestaoPropriedadeTest` (qualquer ordem e repetição
   de lotes dá o mesmo resultado), `SaldoPropriedadeTest` ampliado, `EfetivacaoIT`, `MigracaoSobreDadosIT`, LGPD.
 - **Pronto quando:** o mesmo lote em 20 threads deixa cada transação uma vez, e o saldo bate com a invariante.
-- **Depende de:** M-0065, M-0051, M-0055, M-0056, D2, D6. **Paralelo:** M-0068.
+- **Depende de:** M-0065, M-0052, M-0054, M-0055, M-0056, D2, D6. **Paralelo:** M-0068.
 - **Riscos:** é a ficha mais delicada da fase. Se passar de 30 arquivos, o corte é `TransactionCreated` das manuais.
 - **Tamanho:** M, no limite.
 
@@ -456,10 +470,12 @@ notas de D1 a D3 e o contrato simulado (3.6). Abaixo, `java/`, `db/` e `yml` sã
 ### M-0071 — Importação de extrato
 
 - **Objetivo:** enviar OFX ou CSV e acompanhar o relatório.
-- **`arquivos:`** `int/**`, `db/V22__*.sql`, `yml`.
+- **`arquivos:`** `int/**`, `db/V22__*.sql`, `yml`, e o `MultipartResolver` da M-0057, que só aceita a rota dos comprovantes. A ficha
+  decide se ele ganha a segunda rota onde está ou se muda para `shared`.
 - **Rotas (`USER`):** `POST /imports` (multipart, 202); `GET /imports/{id}`.
 - **Comportamento:**
-  - Partes: arquivo, `accountId` e, no CSV, o que a D7 definir. O formato sai do conteúdo. Acima de 5 MiB, 413.
+  - Partes: arquivo, `accountId` e, no CSV, o que a D7 definir. O formato sai do conteúdo. Acima de 5 MiB, 413 pela
+    `ConteudoGrandeException` da M-0057: o teto do multipart é 10 MB, para todas as rotas.
   - Os bytes ficam em `imports` até o fim do processamento e são apagados na mesma transação que o conclui. Assim a queda da aplicação
     não perde o pedido.
   - Fila `integrations.import-requested`. Relatório: novas, duplicadas e erros por linha, até 500, com número e motivo, sem o texto.
@@ -514,7 +530,9 @@ Ao fechar, o loop principal roda a suíte inteira, mostra a cobertura, lista o p
    vez de novo. O dono, ao terminar, vê a marca e busca outra vez. Assim o aviso que chega no meio não se perde.
 3. **HTTP fora de transação;** cada página é gravada na sua.
 4. **Cada gravação trava a conexão** e confere `sync_token` e estado. Vez perdida, ou conexão revogada: descarta a página.
-5. **Ordem de trava:** conexão, depois `transactions` por `id`, depois `accounts` por `id`. As duas últimas são as da Fase 2.
+5. **Ordem de trava:** conexão, **categorias** (compartilhada, pelo `Categorizer`), `transactions` por `id`, `accounts` por `id`. As três
+   últimas são as da Fase 2 (M-0052 e M-0054). A página inteira é categorizada antes da primeira linha travada: a exclusão de
+   categoria trava a categoria e depois as transações, e a ordem inversa dá deadlock.
 6. `last_synced_at` só avança com todas as páginas gravadas. Parou no meio, recomeça do mesmo ponto, e a repetição não muda nada.
 7. **Saldo informado:** trava a conta num comando; **em outro**, soma as efetivadas e grava `balance = informado` e
    `opening_balance = informado − soma`. Num comando só, a soma usaria a foto de antes da trava e perderia o lançamento que esperou.
@@ -568,7 +586,7 @@ Ao fechar, o loop principal roda a suíte inteira, mostra a cobertura, lista o p
 
 ```mermaid
 flowchart TD
-  N["Notas em ADR (D1 a D3)"] --> M59["M-0059 portas e cofre"]
+  N["Notas em ADR (D1 a D3), feitas"] --> M59["M-0059 portas e cofre"]
   F46["M-0046 (Fase 2)"] --> M59
   M59 --> M60["M-0060 conector simulado"]
   M59 --> M62["M-0062 leitores"]
@@ -578,6 +596,7 @@ flowchart TD
   M60 --> M64["M-0064 conexões (V17)"]
   M61 --> M64
   F56["M-0056, V16 (Fase 2)"] --> M64
+  F57 -->|"V15"| M64
   M64 --> M65["M-0065 contas (V18)"]
   M65 --> M66["M-0066 ingestão (V19)"]
   M63 --> M67["M-0067 sincronização"]
@@ -598,19 +617,18 @@ flowchart TD
 
 ### 5.6 O que já pode andar com o fim da Fase 2
 
-Nenhuma destas tem migration, então a ordem do `V` não corre risco.
+Da M-0046 à M-0055, tudo está na `main`; faltam a M-0056, a M-0057 e a M-0058. Nenhuma das fichas abaixo tem migration, então a ordem do `V`
+não corre risco.
 
 | Ficha | Pode começar | Disputa com a Fase 2 |
 |---|---|---|
-| M-0061 | assim que as notas saírem | `application*.yml`, com M-0055, M-0056 e M-0057 |
-| M-0059 | depois da M-0046 | nenhuma: `pom.xml` e `Taskfile.yml` só a M-0046 toca |
-| M-0062 | depois da M-0059 e da D7 | nenhuma |
+| M-0061 | já | `application*.yml`, com a M-0056 e a M-0057 |
+| M-0059 | já, respondida a pergunta da seção 8 | nenhuma |
+| M-0062 | depois da M-0059 | nenhuma |
 | M-0060 | depois da M-0059 | `application*.yml`, como a M-0061 |
 | M-0063 | depois da M-0060 e da M-0057 | `README.md` e `smoke.sh`, só com a M-0058 |
 
-- **Sem disputa nenhuma:** M-0059 e M-0062. **Sem disputa se rodarem ao lado da M-0049 à M-0054, com a M-0057 fechada ou por
-  abrir:** M-0060 e M-0061.
-- A M-0064 pode ser **escrita** durante a M-0056, mas só entra na `main` depois da V16.
+- A M-0064 pode ser **escrita** durante a M-0056 e a M-0057, mas só entra na `main` depois da V15 e da V16.
 - Da M-0065 em diante, só com a Fase 2 fechada: elas mexem em `accounts` e `transactions`.
 - Vale o limite da Fase 2: duas fichas por vez, somadas as duas fases, e uma suíte pesada por vez.
 
@@ -633,7 +651,9 @@ Nenhuma destas tem migration, então a ordem do `V` não corre risco.
 
 ## 6. Decisões do Arthur
 
-### 6.1 Pedem nota em ADR (o `tech-lead` escreve depois do aceite)
+**Aprovadas em 2026-12-30**, as nove pela recomendada, com o que está em «Decidido aqui».
+
+### 6.1 Com nota em ADR (escritas em 2026-12-30)
 
 | # | Decisão | Recomendada | Alternativa | Trava |
 |---|---|---|---|---|
@@ -652,7 +672,7 @@ Nenhuma destas tem migration, então a ordem do `V` não corre risco.
 | D8 | **(Q7)** Retenção | Webhooks por 90 dias. Mensagem morta resolvida, 90 dias; aberta, até ser resolvida | Outro prazo | M-0068, M-0070 |
 | D9 | **(Q12)** PDF de fatura | Fora da v1 | Um leitor por banco, com faturas reais em mãos | nenhuma |
 
-**Decidido aqui, com veto do Arthur:** o webhook só avisa; primeira busca de 90 dias, com 7 de sobreposição; transação importada só muda
+**Decidido aqui, aprovado junto:** o webhook só avisa; primeira busca de 90 dias, com 7 de sobreposição; transação importada só muda
 nota, tags e categoria; o que a pessoa apagou não volta; não se importa arquivo em conta conectada; transferência entre contas próprias
 vinda do banco não é reconhecida sozinha, e a pessoa a marca com a categoria Transferência.
 
@@ -671,12 +691,26 @@ vinda do banco não é reconhecida sozinha, e a pessoa a marca com a categoria T
 
 ## 8. As três primeiras, prontas para `/expectativa`
 
-Com D1 a D3 aceitas, as notas e o contrato simulado escritos, estas não têm pergunta aberta. O comportamento está nas seções 3 e 4.
+As notas e o contrato simulado estão escritos. O comportamento está nas seções 3 e 4.
+
+**Pergunta aberta, só para a M-0059:** o diagrama de estados do ADR-0001 só chega a `REVOKED` a partir de `ACTIVE`, mas a M-0069
+desconecta também conexão `PENDING`, `EXPIRED` ou `ERROR`. O Arthur decide as transições que faltam antes da expectativa.
 
 | Ordem | Ficha | Precisa de | Primeiro vermelho |
 |---|---|---|---|
-| 1 | M-0059 | D2, D3, M-0046 na `main` | `CredentialCipherTest`: o cifrado de uma conexão não abre com o id de outra; hoje a classe não existe |
-| 1 (∥) | M-0061 | D3 | `OutboxRelayIT`: linha gravada em `outbox_events` chega à fila e ganha `published_at`; hoje ninguém publica |
-| 2 | M-0060 | D1, D2, M-0059 | `SimuladoConnectorContratoIT`: duas páginas de transações viram uma lista normalizada; hoje não há conector |
+| 1 | M-0059 | a pergunta acima | `CredentialCipherTest`: o cifrado de uma conexão não abre com o id de outra; hoje a classe não existe |
+| 1 (∥) | M-0061 | nada | `OutboxRelayIT`: linha gravada em `outbox_events` chega à fila e ganha `published_at`; hoje ninguém publica |
+| 2 | M-0060 | M-0059 | `SimuladoConnectorContratoIT`: duas páginas de transações viram uma lista normalizada; hoje não há conector |
 
-Se a M-0046 ainda não estiver na `main`, a M-0061 vai primeiro: não depende de nada da Fase 2.
+Enquanto a pergunta não for respondida, a M-0061 vai primeiro: não depende dela.
+
+**Para os gates das fichas** (levantados ao escrever as notas; a recomendada de cada um não muda ADR):
+
+- **M-0066:** descrição do banco com mais de 100 caracteres é cortada na ingestão, não recusada.
+- **M-0067 e M-0069:** o `/sync` consulta o estado no provedor também em `EXPIRED` e `ERROR`, para confirmar a reconexão.
+- **M-0069:** apagar a conta de uma conexão simulada exclui antes as recorrências dela; sem isso, a M-0056 responde 409.
+- **M-0071:** no expurgo, `imports` sai antes de `accounts`, e `bank_connections`, depois.
+
+**Pergunta aberta, até a M-0061:** `shared.outbox`, `shared.messaging` e `shared.text` não estão no alcance do PIT da D3, e o
+`TextNormalizer`, hoje medido em `categories`, deixaria de ser ao mudar para `shared.text`. Recomendada: incluir os três, com nota no
+ADR-0002.
