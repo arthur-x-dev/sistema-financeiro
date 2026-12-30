@@ -2,7 +2,7 @@
 id: M-0075
 titulo: Terminar de apagar os arquivos dos comprovantes de conta expurgada
 origem: TODO.md, «Expurgo que não termina de apagar os arquivos» (LGPD, achado no confronto da M-0058)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 467cb72
 ultimo_commit: 8b04f55
@@ -96,9 +96,9 @@ Cada caso leva no código a linha `prova: … · mata: …`. Os casos da varredu
 
 ## Pronto quando
 
-- [ ] `task test:filtro -- 'DiskAttachmentStorageTest,VarreduraDeAnexosTest,AttachmentServiceTest,ScriptsDeInfraTest,PitAlcanceTest'` passa
-- [ ] `task test:filtro -- 'VarreduraDeAnexosIT,AnexosFalhasIT,LgpdExpurgoIT'` passa
-- [ ] `docs/security.md` não declara mais que não há nova tentativa
+- [x] `task test:filtro -- 'DiskAttachmentStorageTest,VarreduraDeAnexosTest,AttachmentServiceTest,ScriptsDeInfraTest,PitAlcanceTest'` passa
+- [x] `task test:filtro -- 'VarreduraDeAnexosIT,AnexosFalhasIT,LgpdExpurgoIT'` passa
+- [x] `docs/security.md` não declara mais que não há nova tentativa
 
 ## Confronto
 **2026-12-30, `qa-tester`, sobre `467cb72..1c67c38`: CONFORME.**
@@ -126,3 +126,7 @@ Cada caso leva no código a linha `prova: … · mata: …`. Os casos da varredu
     traz o caminho, que na forma que a aplicação grava só tem ids;
   - pasta trocada por link à mão: o expurgo remove o link e os arquivos do alvo ficam, sem nova tentativa.
 - **Sem cobertura:** erro no meio da listagem (`DirectoryIteratorException`).
+
+**Suíte completa, loop principal (2026-12-30):** `task lint`, `task cover` (2821 testes de unidade e 1061 de integração e E2E) e
+`task api:check` verdes; `task mutation:diff` com 525 de 584 (90%). O comentário do `apagarArquivos` foi acertado depois do confronto
+(`8b04f55`, sem mudar código).
