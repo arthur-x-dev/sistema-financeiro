@@ -2,10 +2,10 @@
 id: M-0057
 titulo: Anexar, baixar, listar e apagar os comprovantes de uma transação
 origem: docs/fases/fase-2.md, seção «M-0057», com a seção 1, as 4.2 e 4.5, a janela J3 e as decisões D2, D6 e D9 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: fd6c83f
-ultimo_commit: 8500031
+ultimo_commit: 24f10b8
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/*/attachments/**
   - backend/src/main/java/com/fintrack/transactions/infrastructure/OuvintesDasTransacoesJdbc.java   # só a ordem do expurgo
@@ -211,11 +211,64 @@ Nenhuma outra muda ADR, e não há biblioteca nova.
 autorização geral dele. A expectativa passou da base `949bf58` para a M-0055 fechada: só listas de varredura foram juntadas.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'AttachmentTypeTest,AttachmentNameTest,AttachmentServiceTest,DiskAttachmentStorageTest,AnexosWebTest,ContratoDosAnexosTest,AcceptNaoAtendidoWebTest,EsquemaDocumentadoTest,ComposeEstaticoTest,DockerfileEstaticoTest'` passa
-- [ ] `task test:filtro -- 'AnexosE2E,AnexosFalhasIT,MultipartIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E,IndicesERestricoesIT,LgpdColetaIT,LgpdExpurgoIT'` passa
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'AttachmentTypeTest,AttachmentNameTest,AttachmentServiceTest,DiskAttachmentStorageTest,AnexosWebTest,ContratoDosAnexosTest,AcceptNaoAtendidoWebTest,EsquemaDocumentadoTest,ComposeEstaticoTest,DockerfileEstaticoTest'` passa
+- [x] `task test:filtro -- 'AnexosE2E,AnexosFalhasIT,MultipartIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E,IndicesERestricoesIT,LgpdColetaIT,LgpdExpurgoIT'` passa
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 - [ ] com a stack de pé, um arquivo enviado e baixado pelo contêiner não-root (o loop principal; o `smoke.sh` é da M-0058)
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 2026-12-30: DIVERGE (`qa-tester`, sobre `8500031`, com a emenda dos testes)
+
+**Emenda, sem afrouxar.** Três casos estavam vermelhos por defeito do teste: `entradasDe` só lia corpo
+`application/json` (no multipart valem as partes, sem `body`), e os 400 das duas rotas com `{attachmentId}` deixavam o
+outro parâmetro de caminho sem preencher. Depois dela, `task test`: 2661, 0 falhas.
+
+**Dois defeitos de produção, um caso vermelho cada, no `AnexosE2E`.**
+
+| # | Defeito | Caso | Causa proposta |
+|---|---|---|---|
+| 1 | Nome longo é recusado: `ç` 251 vezes mais `.pdf` (255 pontos de código), num arquivo de 45 bytes, dá **413** «passa do tamanho». O teto é o cabeçalho de parte do Tomcat (512 bytes), e nome ASCII de 600 cai igual, sem chegar ao corte em 255. A ficha promete nome limpo, nunca recusado | `deve_aceitar_o_nome_longo_com_acento` | **E**: a ficha deixou o teto do Tomcat em «sem cobertura» sem ver que ele contradiz os 255; os testes só usavam nome curto. Conserto provável: o teto de cabeçalho de parte no `application.yml` |
+| 2 | Em rota que lê parâmetro (`GET /transactions?size=1`), multipart grande demais (arquivo acima de 10 MiB, pedido acima de 11 MB ou partes demais) sai **413 `request-rejected`**. O ADR-0004 (C2) dá ao 413 o código `content-too-large` | `deve_responder_413_content_too_large_tambem_na_rota_que_le_parametro` | **E**: o G8 só decidiu o corpo quebrado. A última linha da seção 3 do ADR («qualquer outra 4xx») permite a outra leitura: se o Arthur preferir `request-rejected`, o caso muda. Conserto provável: `codigoDe` no `ManipuladorDeProblemas` |
+
+**Conferido.** Tipo pelos bytes (vazio, truncado, disfarçado, marca fora da janela); arquivo de dois formatos passa como o
+do começo e sai sempre como anexo com `nosniff`. Nome: caminho, CR, LF, aspas, inversores, surrogate, só espaços. 10 MiB,
+um byte a mais, envios inteiros de 12 a 45 MiB (413 chega; sem token, 401). Ordem disco e banco, commit e expurgo.
+Isolamento nas quatro rotas. Multipart só no envio e depois da autenticação. 413 e 503 no `api.yml`. Sem nome na trilha,
+no `toString()` nem no log das sondas.
+
+**Mutantes aplicados em 2026-12-30, um de cada vez.** Mortos: tirar `user_id`, `transaction_id` ou `deleted_at` das
+consultas e da exclusão (6); ordem dos ouvintes do expurgo; arquivos apagados antes do commit. Mortos só pelos casos novos
+do confronto: trava `for share`; `purge` sem `where`; lista em ordem inversa; janela de 1025 bytes; compensação sem
+`Error`. **Vivo:** `max-swallow-size` em 2 MB (o cliente de socket da suíte lê o 413 mesmo assim). Os demais `mata:` não
+foram reaplicados.
+
+**Lacunas.**
+- O contêiner não-root com o volume é conferido na M-0058.
+- O exemplo de 400 do envio mostra o campo `id`, não `file`: é alcançável, então é lacuna e não defeito; o ramo do arquivo
+  no `ExemplosDeErroReaisE2E` fica sem uso, e os erros de `file` estão no `AnexosE2E` e no `AnexosWebTest`.
+- Commit de resultado desconhecido apaga o arquivo e pode deixar linha sem ele (503 no download, a exclusão funciona).
+  Download que cruza com a exclusão pode dar 503 no lugar de 404.
+- Nome só de caracteres invisíveis (espaço não separável, largura zero) é mantido.
+- O `detail` do 413 fala em tamanho também para o 6º arquivo (G3).
+- Disco cheio real, memória sob envios simultâneos e link simbólico posto dentro do volume não foram medidos.
+
+### 2026-12-30, segundo: CONFORME (`qa-tester`, sobre `24f10b8`)
+
+O conserto faz só o que os dois defeitos pediam: `codigoDe` dá `content-too-large` à `InvalidParameterException` de status
+413, e `server.tomcat.max-part-header-size` passa a 8 KB. A consulta que o Tomcat não decodifica segue 400
+`request-rejected`. Os dois casos que estavam vermelhos ficaram verdes.
+
+**Nome.** 255 pontos de código de 4 bytes (em `filename`, em `filename*` e nos dois juntos) dão 201; nome mais longo é
+cortado em 255. **Limite da promessa:** «nunca recusado» vale enquanto o cabeçalho da parte cabe em 8 KB (um nome ASCII de
+8000 passa, um de 8100 não); acima disso é **413 `content-too-large`**. É aceitável: nome de arquivo real fica muito
+abaixo. O mesmo teto vale para o multipart das outras rotas.
+
+**Mutantes.** Mortos: sem a propriedade; propriedade em 1 KB (só por um caso novo, com nome de 4 bytes por ponto:
+o do acento passa com 1 KB); sem a condição do 413; sem a conferência do status (a consulta ilegível viraria
+`content-too-large`).
+
+**Suíte completa, loop principal, sobre `24f10b8`:** `cover` 2663 + 1020, `lint` e `api:check` verdes; `mutation:diff` 144 de 158 (91%). O envio pelo
+contêiner com a stack de pé fica para a M-0058.

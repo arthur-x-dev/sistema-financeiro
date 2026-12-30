@@ -24,6 +24,7 @@ import com.jayway.jsonpath.JsonPath;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -303,6 +304,66 @@ class AnexosE2E {
         api.anexado(ana, transacao, "6.pdf", pdf());
         assertThat(api.pedir("GET", anexos(transacao), ana).<String>texto("$[*].fileName"))
                 .contains("6.pdf").doesNotContain("\"1.pdf\"", "[1.pdf");
+    }
+
+    // prova: nome de até 255 pontos de código é aceito e devolvido inteiro, mesmo com o cabeçalho da parte passando de
+    // 512 bytes · mata: teto de cabeçalho de parte do Tomcat no padrão (413 num arquivo de poucos bytes)
+    @Test
+    void deve_aceitar_o_nome_longo_com_acento() throws IOException {
+        Pessoa ana = api.pessoa();
+        UUID transacao = api.transacao(ana);
+        String nome = "ç".repeat(251) + ".pdf";
+
+        Resposta r = api.anexar(ana, transacao, nome, pdf());
+
+        assertThat(r.status()).as(r.corpo()).isEqualTo(201);
+        assertThat(r.texto("$.fileName")).isEqualTo(nome);
+    }
+
+    // prova: os 255 pontos de código mais caros (4 bytes cada) cabem, e o que passa deles é cortado, não recusado ·
+    // mata: teto de cabeçalho de parte curto demais (1 KB)
+    @Test
+    void deve_cortar_em_255_o_nome_muito_longo_em_vez_de_recusar() throws IOException {
+        Pessoa ana = api.pessoa();
+        UUID transacao = api.transacao(ana);
+        String recibo = "\uD83E\uDDFE";
+
+        Resposta justo = api.anexar(ana, transacao, recibo.repeat(255), pdf());
+        Resposta longo = api.anexar(ana, transacao, recibo.repeat(600), pdf());
+
+        assertThat(justo.status()).as(justo.corpo()).isEqualTo(201);
+        assertThat(justo.texto("$.fileName")).isEqualTo(recibo.repeat(255));
+        assertThat(longo.status()).as(longo.corpo()).isEqualTo(201);
+        assertThat(longo.texto("$.fileName")).isEqualTo(recibo.repeat(255));
+    }
+
+    // prova: fora da rota de envio, o corpo multipart grande demais que o Tomcat lê é 413 com o código do 413 (ADR-0004,
+    // C2) · mata: InvalidParameterException de status 413 caindo em request-rejected
+    @Test
+    void deve_responder_413_content_too_large_tambem_na_rota_que_le_parametro() throws IOException {
+        Pessoa ana = api.pessoa();
+
+        problema(api.cru("GET", TRANSACOES + "?size=1", parte("name=\"q\"", texto("x")), 500L * 1024 * 1024,
+                "Content-Type: " + MULTIPART, ana.autorizacao()), 413, "content-too-large", TRANSACOES);
+    }
+
+    // prova: a lista vem do mais antigo ao mais novo, e a linha guarda o resumo dos bytes, a chave só de ids e quem
+    // criou · mata: «order by created_at desc»; sha256, storage_key ou created_by de outra coisa no insert
+    @Test
+    void deve_listar_pela_criacao_e_gravar_a_linha_inteira() throws Exception {
+        Pessoa ana = api.pessoa();
+        UUID transacao = api.transacao(ana);
+        List<String> ids = List.of(api.anexado(ana, transacao, "c.pdf", pdf()),
+                api.anexado(ana, transacao, "a.png", png()), api.anexado(ana, transacao, "b.pdf", pdf()));
+
+        assertThat(JsonPath.<List<String>>read(api.pedir("GET", anexos(transacao), ana).corpo(), "$[*].id"))
+                .containsExactlyElementsOf(ids);
+        Map<String, Object> linha = jdbc.queryForMap("select storage_key, sha256, created_by, size_bytes from "
+                + "attachments where id = cast(? as uuid)", ids.get(1));
+        assertThat(linha.get("storage_key")).isEqualTo(ana.id() + "/" + ids.get(1));
+        assertThat((byte[]) linha.get("sha256")).isEqualTo(MessageDigest.getInstance("SHA-256").digest(png()));
+        assertThat(linha.get("created_by")).isEqualTo(ana.id());
+        assertThat(linha.get("size_bytes")).isEqualTo((long) png().length);
     }
 
     // prova: B não vê, não envia, não baixa e não apaga nas quatro rotas; anexo alheio por dentro da própria transação

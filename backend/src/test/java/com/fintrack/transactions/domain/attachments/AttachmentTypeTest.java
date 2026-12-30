@@ -37,6 +37,14 @@ class AttachmentTypeTest {
         assertThat(AttachmentType.detect(juntar(jpeg(), sobra))).contains(AttachmentType.JPEG);
     }
 
+    // prova: a janela são os últimos 1024 bytes, contando a marca · mata: janela maior ou menor (1023, 1025, 2000)
+    @Test
+    void deve_contar_a_janela_exata_de_1024_bytes() {
+        // o JPEG termina na marca de 2 bytes: com 1022 de sobra ela abre a janela, com 1023 fica fora
+        assertThat(AttachmentType.detect(juntar(jpeg(), new byte[1022]))).contains(AttachmentType.JPEG);
+        assertThat(AttachmentType.detect(juntar(jpeg(), new byte[1023]))).isEmpty();
+    }
+
     static Stream<Arguments> recusados() {
         byte[] longe = new byte[2000];
         return Stream.of(

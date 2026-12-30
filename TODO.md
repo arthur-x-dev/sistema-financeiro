@@ -106,7 +106,7 @@
   `E` (a ficha não previu a consulta que o Tomcat não decodifica: 500, com o texto buscado no log).
 - [x] **M-0041** (upload truncado): fechada CONFORME no 1º confronto em 2026-12-29. O multipart fica desligado até haver rota que receba
   arquivo (nota no ADR-0004); o pedido recebe a resposta da rota, e não 500.
-- [ ] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
+- [x] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
@@ -116,6 +116,8 @@
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
+- [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
+- [ ] Na M-0058, conferir envio e download do comprovante com a stack de pé, no contêiner não-root com o volume.
 - [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
 - [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
 - [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
