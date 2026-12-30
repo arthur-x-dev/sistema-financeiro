@@ -2,9 +2,9 @@
 id: M-0066
 titulo: Ingerir lotes de transações externas uma vez só, com categoria e saldo
 origem: docs/fases/fase-3.md, seção «M-0066», com a 5.1 (regras 4, 5 e 7), a 5.2 e as decisões D2, D5 e D6; ADR-0001, notas de 2026-12-30
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 66223a9
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/shared/text/**
