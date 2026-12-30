@@ -107,6 +107,10 @@ O access token é um JWT ES256. `FINTRACK_JWT_PRIVATE_KEY` (o PEM PKCS#8 inteiro
 `task dev`. O `task up` gera os dois no `.env` (usa o `openssl`) e nunca os regrava. No compose o cadastro fica aberto
 (`FINTRACK_SIGNUP_MODE=OPEN`, sobrescrevível).
 
+Os comprovantes das transações são gravados na pasta `FINTRACK_ATTACHMENTS_DIR` (fora do contêiner, o padrão é
+`target/anexos`). No compose ela é um volume nomeado (`attachments-data`), que o `task down` preserva como o do Postgres.
+Não há backup dele.
+
 Cada IP pode fazer 30 logins por minuto (`FINTRACK_LOGIN_LIMIT_PER_IP`) e 10 cadastros por hora
 (`FINTRACK_SIGNUP_LIMIT_PER_IP`); acima disso a resposta é 429 com `Retry-After`, e zero ou negativo impede a partida.
 Cinco senhas erradas bloqueiam o e-mail por 1 minuto, dobrando a cada nova falha até 15; esses números são fixos. O
