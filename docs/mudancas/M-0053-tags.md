@@ -2,7 +2,7 @@
 id: M-0053
 titulo: Marcar transações com tags, filtrar por tag e listar as tags em uso
 origem: docs/fases/fase-2.md, seção «M-0053», com as seções 1, 4.2 e 4.5 e a decisão D2 (`user_id` em `transaction_tags`, nota de 2026-12-29 no ADR-0001)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 281c874
 ultimo_commit: 4fec6b9
@@ -176,11 +176,83 @@ Nenhuma muda ADR nem pede biblioteca.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'Tags*Test,TransacoesWebTest,BuscaDeTransacoes*Test,AcceptNaoAtendidoWebTest,ContratoPublicadoTest'` passa
-- [ ] `task test:filtro -- 'TagsE2E,TagConcorrenteIT,ConsultasPorListagemIT,IndicesERestricoesIT,Lgpd*IT,MatrizDeAutorizacaoE2E'` passa
-- [ ] página de 50 com tags em até 3 comandos SQL, o mesmo número que a de 1
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'Tags*Test,TransacoesWebTest,BuscaDeTransacoes*Test,AcceptNaoAtendidoWebTest,ContratoPublicadoTest'` passa
+- [x] `task test:filtro -- 'TagsE2E,TagConcorrenteIT,ConsultasPorListagemIT,IndicesERestricoesIT,Lgpd*IT,MatrizDeAutorizacaoE2E'` passa
+- [x] página de 50 com tags em até 3 comandos SQL, o mesmo número que a de 1
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME** (2026-12-30), sobre `4fec6b9`, com a emenda de teste abaixo.
+
+**Mecânico.** `task confrontar -- M-0053 --ate 4fec6b9`: 32 arquivos, todos no escopo, CONFORME. O commit da
+implementação não tocou em teste. `artefatos:` mudaram no mesmo commit.
+
+**Suíte.** Pelo implementador: filtro da ficha e vizinhos (833 casos, um erro, o da emenda), `task test` (2411), `lint` e
+`api:check`. `mutation:diff`, `lint` e `api:check` rodados pelo loop principal, e o `cover` depois da emenda: os resultados
+não passaram por mim. Meus, com a emenda: `TagsE2E`, `TagsDaTransacaoServiceTest` e `IndicesERestricoesIT` (66/66) e
+`task lint` verdes.
+
+**O diff.** Faz o pedido de «O quê» e «Como», e nada além. Nenhum defeito de produção achado.
+
+**Loop principal.** Antes da emenda: `task mutation:diff` com 457 de 514 (89%), `task lint` e `task api:check` verdes. Depois
+dela, `task cover` e `task lint`, antes do PR.
+
+### Emenda
+1. **`TagsE2E`, `tag` vazio (o vermelho).** É limitação do cliente: o validador de contrato dá o parâmetro vazio como
+   ausente e acusa «Parameter 'tag' is required but is missing» com `"required": false`. Conferido também com
+   `allowEmptyValue: true` no `api.yml`: o erro é o mesmo. O pedido passou a sair por `ApiClient.semContrato`, também com
+   `"   "`, e a asserção ficou mais forte (os cinco ids exatos, e não só dois e o tamanho).
+   **Causa proposta: `E`** — o teste usou o cliente com contrato num pedido que ele não envia; a ficha registra que o
+   `TagsE2E` foi medido sem o validador, e a `TransacoesBuscaE2E` já comentava a mesma limitação com o `q`. Vale uma linha
+   em `docs/references/armadilhas-de-rota-e-contrato.md`.
+2. **Buracos da expectativa** (causa proposta: `E`), cobertos em arquivos de `testes:`:
+   - nenhum caso punha vínculo de outro dono: casos novos no `TagsE2E` gravam por SQL vínculos que a aplicação não grava
+     (e os apagam no fim);
+   - a subconsulta sem `order by` **sobrevivia**, porque o banco devolvia a ordem certa por acaso: caso novo regrava os
+     vínculos fora da ordem;
+   - o único não parcial passava: linha nova no `IndicesERestricoesIT`;
+   - o `TagListService` não tinha unidade (o `TagsWebTest` mocka `ListTags`), então o PIT não o cobria: caso novo no
+     `TagsDaTransacaoServiceTest`;
+   - página além do fim em `GET /tags`.
+
+### Mutantes
+Num clone, pelo `Edit`, em rodadas de mutantes independentes com caso distinto para cada um. Os 15 arquivos mutados
+voltaram ao `sha256sum` de antes; nenhum entrou no worktree.
+
+| Mutante | Quem matou |
+|---|---|
+| sem NFC; sem `strip`; unidades UTF-16; teto pelas distintas; item não texto aceito | `TagsWebTest` |
+| `tags: null` no `PATCH` ignorado; filtro em branco não descartado | `TagsWebTest` |
+| filtro `tag` não levado ao banco | `BuscaDeTransacoesServiceTest` |
+| `TagListService` com a condição do total invertida | `TagsDaTransacaoServiceTest` (caso novo) |
+| resposta sem as tags na criação; na edição; trilha sem `tags` | `TagsDaTransacaoServiceTest` |
+| `api.yml` sem `null` no `PATCH`; sem `tags` obrigatório | `ContratoPublicadoTest` |
+| `replaceTags` antes do `update` com versão | sobrevive à unidade; `TagConcorrenteIT` (vinte edições; conta e tag) |
+| tags antes do saldo na criação; na edição | `TagConcorrenteIT` (conta e tag) |
+| tags novas na ordem do pedido; ordem pelo texto com caixa | `TagConcorrenteIT` (ordem oposta) |
+| ler no mesmo comando que insere | `TagConcorrenteIT` (uma linha para vinte) |
+| `do update` da grafia; grafia da última | `TagsE2E` (juntar; substituir) |
+| sem apagar os vínculos antigos | `TagsE2E`, `TagConcorrenteIT` |
+| resposta da escrita ordenada com caixa | `TagsE2E` (juntar; ordenar) |
+| marcar sem `user_id` | `TagsE2E` (vínculo alheio, novo) |
+| leitura sem `t.user_id`; filtro sem `tt.user_id`; lista sem `tt.user_id` | `TagsE2E` (vínculo alheio, novo) |
+| lista sem `x.user_id`; sem o dono em `t.user_id` | `TagsE2E` (novo; listar) |
+| subconsulta sem `order by` | **sobreviveu** ao caso original; `TagsE2E` (ordenar, reforçado) |
+| `join` na busca (linha repetida) | `TagsE2E` (filtrar), `ConsultasPorListagemIT` |
+| `like`; caixa contando; filtro fora da contagem | `TagsE2E` (filtrar) |
+| N+1 na busca (3 → 52 comandos) | `ConsultasPorListagemIT` |
+| `GET /tags`: excluída contando; `join` (repetida); `desc` virando `asc`; contagem da tabela inteira | `TagsE2E` (listar) |
+| expurgo sem apagar `tags` | `LgpdExpurgoIT` |
+| FK `cascade`; `tag_id` sem índice | `IndicesERestricoesIT` |
+| único não parcial | `IndicesERestricoesIT` (linha nova) |
+
+### Lacunas
+- O SQL continua fora do PIT: o que o segura são o IT e o E2E.
+- Não apliquei os declarados de `toString()`, de `TextNormalizer`, de coluna da migration (nula, sem `user_id`) nem os de
+  texto no log. Não apliquei também a subconsulta sem `tt.user_id` (o primeiro vínculo do caso novo é o que a veria).
+- `deleted_at` de `tags` na marcação e `user_id` na desmarcação são equivalentes hoje: nada exclui tag, e a transação já é
+  do dono.
+- A ordem sem caixa é medida na collation da imagem de teste.

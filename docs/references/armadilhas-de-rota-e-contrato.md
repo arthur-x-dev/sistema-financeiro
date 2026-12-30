@@ -58,3 +58,9 @@ confronto; o hook não se contorna. A cobertura do caso fica no teste de unidade
 
 Não há alvo de IT por classe. Use `task test:filtro -- <Classe>` (`Taskfile.yml`): o alvo repassa `-Dtest=<Classe>`, por isso
 serve para unidade e também para `*IT` e `*E2E`.
+
+## 8. O cliente com contrato não manda parâmetro de consulta vazio
+
+Nos E2E, o validador do `ApiClient` dá `?q=` ou `?tag=` como ausente e recusa o pedido antes de ele sair, com «Parameter
+'tag' is required but is missing», mesmo com `required: false` e com `allowEmptyValue: true`. Nenhum `api.yml` resolve. O
+caso de valor vazio ou em branco sai por `ApiClient.semContrato` (M-0050 e M-0053).
