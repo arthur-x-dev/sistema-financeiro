@@ -2,9 +2,9 @@
 id: M-0051
 titulo: Deixar a pessoa criar regras de categoria e oferecer o motor que diz a categoria de um texto
 origem: docs/fases/fase-2.md, seção «M-0051», com as decisões D1, D9 e D10 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: c484de3
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/categories/**
