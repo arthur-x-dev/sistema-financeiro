@@ -134,7 +134,10 @@ public final class PreparosDaMatriz {
             Map.entry("PATCH " + REGRAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada,
                     Map.of("priority", 7))),
             Map.entry("DELETE " + REGRAS + "/{id}",
-                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada, null)));
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::regraCriada, null)),
+            // M-0050
+            Map.entry("GET " + TRANSACOES,
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::transacaoListada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -279,6 +282,12 @@ public final class PreparosDaMatriz {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         String id = r.jsonPath().getString("id");
         return new Recurso(Map.of("id", id), Map.of(), TRANSACOES + "/" + id, null);
+    }
+
+    /** M-0050: na listagem, a marca é o id da transação. */
+    private static Recurso transacaoListada(ApiClient api, String token) {
+        String id = transacaoCriada(api, token).parametros().get("id");
+        return new Recurso(Map.of(), Map.of(), null, id);
     }
 
     private static Recurso transacaoComEtag(ApiClient api, String token) {

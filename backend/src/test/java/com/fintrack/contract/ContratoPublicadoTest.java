@@ -189,7 +189,8 @@ class ContratoPublicadoTest {
         Set<String> semRequired = new TreeSet<>();
         Set<String> omitiveisVistos = new HashSet<>();
         Set<String> esquemas = esquemasDeResposta();
-        assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse");
+        assertThat(esquemas).contains("Problema", "ErroDeCampo", "Metadados", "PaginaAdminUserResponse",
+                "PaginaTransactionResponse");
         for (String nome : esquemas) {
             Map<String, Object> esquema = esquema(nome);
             List<?> required = (List<?>) esquema.getOrDefault("required", List.of());
@@ -210,6 +211,37 @@ class ContratoPublicadoTest {
         assertThat(semRequired).as("campos sempre presentes sem required").isEmpty();
         assertThat(omitiveisVistos).as("entrada de OMITIVEIS que não existe mais no contrato")
                 .containsExactlyInAnyOrderElementsOf(OMITIVEIS);
+    }
+
+    @Test
+    void deve_publicar_os_filtros_da_busca_de_transacoes() {
+        // prova (M-0050): o cliente gerado conhece cada filtro e o formato dele · mata: filtro fora do contrato ou
+        // obrigatório; valor publicado como número; dia como data e hora; enum solto; tag antes da M-0053
+        Map<String, Object> busca = operacoes().get("GET /api/v1/transactions");
+        assertThat(busca).as("GET /api/v1/transactions no contrato").isNotNull()
+                .containsEntry("operationId", "listarTransacoes");
+        Map<String, Map<String, Object>> parametros = new java.util.LinkedHashMap<>();
+        for (Object item : (List<?>) busca.get("parameters")) {
+            Map<String, Object> parametro = mapa(item);
+            assertThat(parametro).containsEntry("in", "query").doesNotContainEntry("required", true);
+            parametros.put((String) parametro.get("name"), mapa(parametro.get("schema")));
+        }
+        assertThat(parametros.keySet()).containsExactlyInAnyOrder("page", "size", "sort", "from", "to", "accountId",
+                "categoryId", "minAmount", "maxAmount", "q", "status", "direction");
+        for (String dia : List.of("from", "to")) {
+            assertThat(parametros.get(dia)).containsEntry("type", "string").containsEntry("format", "date");
+        }
+        for (String id : List.of("accountId", "categoryId")) {
+            assertThat(parametros.get(id)).containsEntry("type", "string").containsEntry("format", "uuid");
+        }
+        for (String valor : List.of("minAmount", "maxAmount", "q", "sort")) {
+            assertThat(parametros.get(valor)).containsEntry("type", "string");
+        }
+        assertThat((List<?>) parametros.get("status").get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("PENDING", "POSTED");
+        assertThat((List<?>) parametros.get("direction").get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("CREDIT", "DEBIT");
+        assertThat(mapa(busca.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401");
     }
 
     @Test

@@ -83,7 +83,9 @@ public final class MatrizDeAutorizacao {
             new Linha("GET", "/api/v1/category-rules", Nivel.USER),
             new Linha("POST", "/api/v1/category-rules", Nivel.USER),
             new Linha("PATCH", "/api/v1/category-rules/{id}", Nivel.USER),
-            new Linha("DELETE", "/api/v1/category-rules/{id}", Nivel.USER));
+            new Linha("DELETE", "/api/v1/category-rules/{id}", Nivel.USER),
+            // M-0050: a busca (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/transactions", Nivel.USER));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

@@ -30,6 +30,7 @@ import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
+import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.FindTransaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.users.application.port.in.FindDataExport;
@@ -174,6 +175,7 @@ class AcceptNaoAtendidoWebTest {
             rota("PATCH", "/api/v1/accounts/{id}", """
                     {"name": "Teste"}""", true),
             rota("DELETE", "/api/v1/accounts/{id}", null, false),
+            rota("GET", "/api/v1/transactions", null, true),
             rota("GET", "/api/v1/categories", null, true),
             rota("POST", "/api/v1/categories", """
                     {"name": "Teste", "kind": "EXPENSE"}""", true),
@@ -239,6 +241,7 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.categories.application.port.in.CreateCategoryRule criarRegra;
     @MockitoBean com.fintrack.categories.application.port.in.UpdateCategoryRule editarRegra;
     @MockitoBean com.fintrack.categories.application.port.in.DeleteCategoryRule excluirRegra;
+    @MockitoBean SearchTransactions buscarTransacoes;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -251,7 +254,7 @@ class AcceptNaoAtendidoWebTest {
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
-                        listarRegras, criarRegra, editarRegra, excluirRegra)
+                        listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }
