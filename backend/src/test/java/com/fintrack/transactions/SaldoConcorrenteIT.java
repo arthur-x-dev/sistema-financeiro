@@ -497,6 +497,48 @@ class SaldoConcorrenteIT {
         exigirInvariante(conta);
     }
 
+    @Test
+    void deve_recusar_a_edicao_da_descricao_que_vem_atras_da_exclusao_da_categoria() throws Exception {
+        // prova: G3 sob corrida, a edição que leu a categoria antiga não a devolve · mata: uncategorize que não sobe a
+        // versão; edição que grava sem conferi-la (a transação volta a apontar para a categoria excluída)
+        String access = entrar();
+        String conta = conta(access);
+        String categoria = categoria(access);
+        String id = idDe(lancar(access, conta, "10.00", "DEBIT", categoria).enviar());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        List<HttpResponse<String>> r;
+        try (Connection trava = banco.getConnection()) {
+            // segura a exclusão depois de o ouvinte já ter escrito a transação
+            sql(trava, "create or replace function test_segura_trilha() returns trigger language plpgsql as "
+                    + "$f$ begin if new.action = 'CATEGORY_DELETED' then perform pg_advisory_xact_lock("
+                    + TRAVA_DO_TESTE + "); end if; return new; end $f$");
+            sql(trava, "create or replace trigger test_segura_trilha before insert on audit_log for each row "
+                    + "execute function test_segura_trilha()");
+            sql(trava, "select pg_advisory_lock(" + TRAVA_DO_TESTE + ")");
+            try {
+                Future<HttpResponse<String>> exclusao = pool.submit(
+                        () -> pedir("DELETE", "/api/v1/categories/" + categoria, "", access, null));
+                Awaits.PADRAO.until(() -> exclusao.isDone() || esperandoTrava() >= 1);
+                Future<HttpResponse<String>> edicao =
+                        pool.submit(editar(access, id, 0, "{\"description\":\"Teste Nova\"}")::enviar);
+                Awaits.PADRAO.until(() -> edicao.isDone() || esperandoTrava() >= 2);
+                sql(trava, "select pg_advisory_unlock(" + TRAVA_DO_TESTE + ")");
+                r = List.of(exclusao.get(30, TimeUnit.SECONDS), edicao.get(30, TimeUnit.SECONDS));
+            } finally {
+                sql(trava, "select pg_advisory_unlock_all()");
+                sql(trava, "drop trigger test_segura_trilha on audit_log");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(status(r)).containsExactly(204, 409);
+        assertThat(new JdbcTemplate(banco).queryForList(
+                "select category_id from transactions where id = ?::uuid", UUID.class, id))
+                .containsExactly((UUID) null);
+        exigirInvariante(conta);
+    }
+
     // ---- 20 threads × 5 (B9) ----------------------------------------------------------------------------------------
 
     @RepeatedTest(5)
