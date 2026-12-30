@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -339,6 +340,35 @@ class ContratoPublicadoTest {
             assertThat(String.valueOf(mapa(mapa(operacoes().get(onde.get(0)).get("responses")).get(onde.get(1)))
                     .get("description"))).as(onde.toString()).containsIgnoringCase("transferência");
         }
+    }
+
+    @Test
+    void deve_dizer_no_par_que_o_grupo_liga_as_pernas_sem_falar_em_ausencia() {
+        // prova (M-0058): no TransferResponse o campo é obrigatório, e o texto dele não o chama de ausente · mata: a
+        // chave da transação reaproveitada no par; a descrição apagada; o «ausente» tirado também da transação, onde vale
+        String noPar = descricaoDoCampo("TransferResponse", "transferGroupId");
+
+        assertThat(noPar).containsIgnoringCase("perna").doesNotContainIgnoringCase("ausente");
+        assertThat(descricaoDoCampo("TransactionResponse", "transferGroupId")).containsIgnoringCase("ausente");
+    }
+
+    @Test
+    void deve_dizer_na_correcao_quando_a_proxima_nao_nasce_com_a_categoria_escolhida() {
+        // prova (M-0058): a promessa «as próximas nascem com a escolhida» sai com as três exceções do código · mata:
+        // o texto sem a exceção, sem a regra da pessoa que também casa, sem o mínimo de 3 ou sem o sentido oposto
+        String texto = String.valueOf(operacoes().get("PUT /api/v1/transactions/{id}/category").get("description"))
+                .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+
+        assertThat(texto).containsPattern("não nasce|não nascem|não (a )?recebe|exceto|salvo|a não ser");
+        assertThat(texto).containsPattern("regra[^.;]{0,60}(casa|casar|vale|vence|combina)");
+        assertThat(texto).containsPattern("(menos de (3|três)|(3|três) caracteres)");
+        assertThat(texto).containsPattern("(sentido|direção)[^.;]{0,40}(opost|contrári)|(opost|contrári)[^.;]{0,40}(sentido|direção)");
+        // o que o texto já prometia continua
+        assertThat(texto).contains("if-match").contains("saldo").containsPattern("anteriores não mudam");
+    }
+
+    private String descricaoDoCampo(String esquema, String campo) {
+        return String.valueOf(mapa(mapa(esquema(esquema).get("properties")).get(campo)).get("description"));
     }
 
     @Test

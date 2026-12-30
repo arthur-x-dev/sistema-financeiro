@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # S1 do ADR-0002: o compose sobe sem passo manual e tudo responde. Roda DEPOIS de `docker compose up -d --wait`
-# (é o que `task smoke` faz); não sobe nem derruba nada e nunca toca em volume.
+# (é o que `task smoke` faz); não derruba nada e nunca toca em volume. A única mexida no compose é recriar o `app` (passo 11).
 # Prova: os 7 serviços do compose estão de pé; o app está `healthy` pelo HEALTHCHECK da imagem; /actuator/health =
 #        UP só na porta de gestão (404 na do app); env/heapdump/threaddump = 404 nas duas; o Flyway aplicou todas as
-#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), os consentimentos se concedem e se revogam, com 409 no obrigatório (M-0013), a exportação é pedida e fica pronta pelo job, sem hash (M-0014), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
+#        `V*.sql` com o dono, cadastro → login devolve o access token e o cookie (M-0007), o token abre /users/me e sem ele é 401 (M-0029), o logout revoga o access e o refresh (M-0009), os consentimentos se concedem e se revogam, com 409 no obrigatório (M-0013), a exportação é pedida e fica pronta pelo job, sem hash (M-0014), o perfil se edita com ETag (409 na velha) e a troca de senha derruba a sessão antiga (M-0012), 5 erros de senha bloqueiam o e-mail sobre o Redis (M-0010), esqueci minha senha → e-mail no Mailpit → redefinição → login com a nova (M-0011), o app conecta como `fintrack_app` sem UPDATE/DELETE em `audit_log` (M-0005); contas, categoria, lançamento, saldo, transferência e o comprovante enviado e baixado, também depois de recriar o app (M-0058); o Prometheus tem o alvo `app` UP; Grafana e Mailpit respondem.
 # Mata: bearer recusado no compose ou /users/me aberto; logout que não revoga (Redis ou V6 fora do ar no compose); serviço faltando ou caído; app sem healthcheck funcional; actuator exposto na porta do app; migration não
 #       aplicada; alvo do Prometheus apontando para a porta errada; MailHog no lugar do Mailpit; login quebrado no compose
 #       (chave do JWT que não chega ao app, cadastro fechado); login sem bloqueio ou com o limite caído para a memória
@@ -159,6 +159,52 @@ done
 [ "$situacao" = "READY" ] && ok "exportação: READY" || falha "exportação: '$situacao' (esperado READY em 100 s)"
 grep -Eq 'password_hash|token_hash|ip_hash' "$trabalho/eu" && falha "exportação: leva coluna de hash" || ok "exportação: sem hash"
 
+# --- M-0058: início ---
+# 7b4. M-0058 (fecho da Fase 2), com o usuário do passo 7: duas contas, categoria, um débito, o saldo, uma transferência e um
+#      comprovante enviado e baixado pelo contêiner (não-root, com o volume). Só o que a stack prova: as regras são dos E2E.
+#      Mata: migration ou privilégio de `fintrack_app` faltando numa tabela da Fase 2; volume que o `nonroot` não grava
+#      (envio 503); limite de multipart ou pasta temporária que só falham no contêiner; download com bytes trocados.
+api="http://localhost:${APP_PORT}/api/v1"
+token_dos_dados="$access"
+anexo_dir="$(mktemp -d)"
+criar() { # <rótulo> <rota> <corpo> -> o id em $criado
+  codigo="$(com_token -X POST -H 'Content-Type: application/json' --data-binary "$3" "$api/$2")"
+  [ "$codigo" = "201" ] && ok "$1: 201" || falha "$1: $codigo (esperado 201)"
+  criado="$(json "d.get('id') or d['transferGroupId']" < "$trabalho/eu")"
+}
+saldo() { # <rótulo> <conta> <esperado>
+  codigo="$(com_token "$api/accounts/$2")"
+  visto="$(json "d['balance']['amount']" < "$trabalho/eu")"
+  [ "$codigo:$visto" = "200:$3" ] && ok "$1: saldo $3" || falha "$1: $codigo, saldo '$visto' (esperado $3)"
+}
+reais() { printf '{"amount":"%s","currency":"BRL"}' "$1"; }
+criar 'conta corrente' accounts "$(printf '{"type":"CHECKING","name":"Smoke corrente","openingBalance":%s}' "$(reais 100.00)")"
+corrente="$criado"
+criar 'poupança' accounts "$(printf '{"type":"SAVINGS","name":"Smoke poupanca","openingBalance":%s}' "$(reais 0.00)")"
+poupanca="$criado"
+criar 'categoria' categories '{"name":"Smoke mercado","kind":"EXPENSE"}'
+categoria="$criado"
+criar 'lançamento' transactions "$(printf '{"accountId":"%s","amount":%s,"direction":"DEBIT","bookedAt":"2026-01-10T12:00:00Z","description":"Smoke compra","categoryId":"%s"}' "$corrente" "$(reais 30.00)" "$categoria")"
+lancamento="$criado"
+saldo 'depois do débito' "$corrente" 70.00
+criar 'transferência' transfers "$(printf '{"fromAccountId":"%s","toAccountId":"%s","amount":%s,"bookedAt":"2026-01-11T12:00:00Z","description":"Smoke reserva"}' "$corrente" "$poupanca" "$(reais 20.00)")"
+saldo 'origem da transferência' "$corrente" 50.00
+saldo 'destino da transferência' "$poupanca" 20.00
+# um PDF de 256 KiB com bytes de todo tipo no meio: conversão de texto no caminho aparece no cmp
+{ printf '%%PDF-1.7\n'; head -c 262144 /dev/urandom; printf '\n%%%%EOF\n'; } > "$anexo_dir/recibo.pdf"
+codigo="$(com_token -X POST -F "file=@$anexo_dir/recibo.pdf;type=application/pdf" "$api/transactions/$lancamento/attachments")"
+[ "$codigo" = "201" ] && ok "enviar comprovante: 201" || falha "enviar comprovante: $codigo (esperado 201)"
+comprovante="$api/transactions/$lancamento/attachments/$(json "d['id']" < "$trabalho/eu")"
+baixar() { # <rótulo>: os bytes que voltam são os enviados
+  rm -f "$anexo_dir/baixado"
+  codigo="$(printf 'header = "Authorization: Bearer %s"\n' "$token_dos_dados" | curl -s -D "$anexo_dir/cabecalhos" -o "$anexo_dir/baixado" -w '%{http_code}' --max-time 30 -H 'Accept: application/pdf' --config - "$comprovante" 2>/dev/null)"
+  [ "$codigo" = "200" ] && cmp -s "$anexo_dir/recibo.pdf" "$anexo_dir/baixado" \
+    && ok "$1: 200, bytes iguais" || falha "$1: $codigo, ou os bytes voltaram diferentes"
+}
+baixar 'baixar comprovante'
+grep -Eiq '^content-disposition: attachment' "$anexo_dir/cabecalhos" && ok "download como anexo" || falha "download sem Content-Disposition: attachment"
+# --- M-0058: fim ---
+
 # 7c. M-0009: logout contra o compose, numa sessão própria: 204, e depois o access token é 401 e o refresh não renova.
 #     Token e cookie entram por --config na entrada padrão e não são impressos.
 codigo="$(printf '%s' "$pedido" | curl -s -D "$trabalho/sessao" -o "$trabalho/eu" -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' --data-binary @- "$base/login" 2>/dev/null)"
@@ -243,6 +289,18 @@ done
 # 10. M-0017: os comandos do «Cadastro e login em 5 minutos» do README, como estão escritos, duas vezes. Mata: roteiro que
 #     não funciona. Gasta 2 dos 10 cadastros por hora do IP.
 APP_PORT="$APP_PORT" bash tests/docs/roteiro.sh && ok "roteiro do README" || falha "roteiro do README"
+
+# 11. M-0058: o comprovante sobrevive à recriação do contêiner da API. É o único passo que mexe no compose, e só no `app`,
+#     sem `--build` e sem tocar em volume; fica no fim para não zerar o que os passos acima leem. O token é o do passo 7,
+#     que o logout e a troca de senha (de outras sessões) não revogam e que vale 15 min.
+#     Mata: compose sem o volume dos comprovantes, ou com a pasta da aplicação fora dele.
+antes="$(docker compose ps -q app 2>/dev/null)"
+docker compose up -d --wait --force-recreate --no-deps app > /dev/null 2>&1 || falha "recriar o app: não voltou saudável"
+depois="$(docker compose ps -q app 2>/dev/null)"
+[ -n "$depois" ] && [ "$depois" != "$antes" ] && ok "contêiner do app recriado" || falha "o contêiner do app não foi recriado"
+baixar 'baixar depois de recriar o app'
+rm -f "$anexo_dir/recibo.pdf" "$anexo_dir/baixado" "$anexo_dir/cabecalhos"
+rmdir "$anexo_dir"
 
 if [ "$falhas" -gt 0 ]; then
   echo "$falhas verificação(ões) falharam"
