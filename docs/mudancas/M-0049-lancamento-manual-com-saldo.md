@@ -9,6 +9,7 @@ ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/accounts/application/**      # porta que move o saldo
+  - backend/src/main/java/com/fintrack/accounts/api/AccountController.java   # ampliado: o DELETE passa a poder dar 409, e o contrato declara
   - backend/src/main/java/com/fintrack/accounts/infrastructure/**   # o UPDATE relativo e o estouro como 409
   - backend/src/main/java/com/fintrack/categories/application/**    # porta que segura a categoria (G4)
   - backend/src/main/java/com/fintrack/categories/infrastructure/CategoryStoreJdbc.java
@@ -42,6 +43,7 @@ testes:
   - backend/src/test/java/com/fintrack/security/PreparosDaMatriz.java
   - backend/src/test/java/com/fintrack/architecture/FintrackArchRules.java
   - backend/src/test/java/com/fintrack/contract/ContratoPublicadoTest.java
+  - backend/src/test/java/com/fintrack/contract/ExemplosDeErroReaisE2E.java   # ampliado: 409 que depende de estado, sem If-Match
   - backend/src/test/java/com/fintrack/shared/web/AcceptNaoAtendidoWebTest.java
   - backend/src/test/java/com/fintrack/users/LgpdColetaIT.java
   - backend/src/test/java/com/fintrack/users/LgpdExpurgoIT.java

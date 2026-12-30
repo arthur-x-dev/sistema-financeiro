@@ -1,0 +1,86 @@
+package com.fintrack.transactions.infrastructure;
+
+import com.fintrack.accounts.application.port.in.FindAccount;
+import com.fintrack.accounts.application.port.in.MoveBalance;
+import com.fintrack.categories.application.port.in.LockCategory;
+import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.transactions.application.TransactionService;
+import com.fintrack.transactions.application.port.in.CreateTransaction;
+import com.fintrack.transactions.application.port.in.DeleteTransaction;
+import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.application.port.out.TransactionStore;
+import com.fintrack.users.application.port.in.FindProfile;
+import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Fiação do módulo {@code transactions}. */
+@Configuration(proxyBeanMethods = false)
+class TransactionsConfig {
+
+    /** Fora do perfil {@code openapi} (sem banco): lá nada do que precisa de {@code JdbcTemplate}. */
+    @Configuration(proxyBeanMethods = false)
+    @Profile("!openapi")
+    static class ComBanco {
+
+        @Bean
+        TransactionStore transactionStore(JdbcTemplate jdbc) {
+            return new TransactionStoreJdbc(jdbc);
+        }
+
+        /** Uma instância para as quatro portas de transação. */
+        @Bean
+        TransactionService transactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
+                LockCategory categorias, FindProfile perfis, TrilhaDeAuditoria trilha, Clock clock,
+                PlatformTransactionManager gerente) {
+            return new TransactionService(transacoes, contas, saldos, categorias, perfis, trilha, clock,
+                    new TransactionTemplate(gerente));
+        }
+
+        @Bean
+        OuvintesDasTransacoesJdbc ouvintesDasTransacoes(TransactionStore transacoes, Clock clock) {
+            return new OuvintesDasTransacoesJdbc(transacoes, clock);
+        }
+    }
+
+    /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */
+    @Configuration(proxyBeanMethods = false)
+    @Profile("openapi")
+    static class SemBanco {
+
+        private static final String SEM_BANCO = "sem banco no perfil openapi";
+
+        @Bean
+        CreateTransaction createTransaction() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        FindTransaction findTransaction() {
+            return (usuario, id) -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        UpdateTransaction updateTransaction() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        DeleteTransaction deleteTransaction() {
+            return (usuario, id, ip) -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+    }
+}

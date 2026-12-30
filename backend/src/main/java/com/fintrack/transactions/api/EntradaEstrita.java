@@ -1,0 +1,77 @@
+package com.fintrack.transactions.api;
+
+import com.fintrack.transactions.domain.Direction;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.deser.std.StdDeserializer;
+
+/**
+ * O padrão do Jackson converteria número em instante e em posição do enum, e texto ou número em booleano.
+ */
+final class EntradaEstrita {
+
+    private EntradaEstrita() {
+    }
+
+    static final class Sentido extends StdDeserializer<Direction> {
+
+        Sentido() {
+            super(Direction.class);
+        }
+
+        @Override
+        public Direction deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.VALUE_STRING)) {
+                return (Direction) contexto.handleUnexpectedToken(Direction.class, p);
+            }
+            String nome = p.getString();
+            return Arrays.stream(Direction.values()).filter(d -> d.name().equals(nome)).findFirst()
+                    .orElseGet(() -> (Direction) contexto.handleWeirdStringValue(Direction.class, nome,
+                            "sentido desconhecido"));
+        }
+    }
+
+    /** Só texto ISO 8601 com o fuso escrito. */
+    static final class Instante extends StdDeserializer<Instant> {
+
+        Instante() {
+            super(Instant.class);
+        }
+
+        @Override
+        public Instant deserialize(JsonParser p, DeserializationContext contexto) {
+            if (!p.hasToken(JsonToken.VALUE_STRING)) {
+                return (Instant) contexto.handleUnexpectedToken(Instant.class, p);
+            }
+            String texto = p.getString();
+            try {
+                return OffsetDateTime.parse(texto).toInstant();
+            } catch (DateTimeParseException e) {
+                return (Instant) contexto.handleWeirdStringValue(Instant.class, texto, "data sem a forma esperada");
+            }
+        }
+    }
+
+    static final class Booleano extends StdDeserializer<Boolean> {
+
+        Booleano() {
+            super(Boolean.class);
+        }
+
+        @Override
+        public Boolean deserialize(JsonParser p, DeserializationContext contexto) {
+            if (p.hasToken(JsonToken.VALUE_TRUE)) {
+                return Boolean.TRUE;
+            }
+            if (p.hasToken(JsonToken.VALUE_FALSE)) {
+                return Boolean.FALSE;
+            }
+            return (Boolean) contexto.handleUnexpectedToken(Boolean.class, p);
+        }
+    }
+}

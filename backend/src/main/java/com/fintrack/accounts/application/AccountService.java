@@ -6,6 +6,7 @@ import com.fintrack.accounts.application.port.in.CreateAccountCommand;
 import com.fintrack.accounts.application.port.in.DeleteAccount;
 import com.fintrack.accounts.application.port.in.FindAccount;
 import com.fintrack.accounts.application.port.in.ListAccounts;
+import com.fintrack.accounts.application.port.in.MoveBalance;
 import com.fintrack.accounts.application.port.in.UpdateAccount;
 import com.fintrack.accounts.application.port.in.UpdateAccountCommand;
 import com.fintrack.accounts.application.port.out.AccountStore;
@@ -36,7 +37,7 @@ import org.springframework.transaction.support.TransactionOperations;
 
 /** As contas da pessoa. A trilha guarda a ação, o id e nomes de campos, nunca valores. */
 public final class AccountService
-        implements CreateAccount, FindAccount, ListAccounts, UpdateAccount, DeleteAccount {
+        implements CreateAccount, FindAccount, ListAccounts, UpdateAccount, DeleteAccount, MoveBalance {
 
     private static final String ENTIDADE = "account";
 
@@ -70,6 +71,11 @@ public final class AccountService
     @Override
     public Optional<AccountView> find(UUID userId, UUID id) {
         return contas.find(userId, id);
+    }
+
+    @Override
+    public boolean move(UUID userId, UUID accountId, Money delta) {
+        return contas.move(userId, accountId, delta, agora());
     }
 
     @Override

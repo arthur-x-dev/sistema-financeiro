@@ -1,10 +1,10 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V11 (M-0048, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V12 (M-0049, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
-# exportação dos próprios dados (V9), as instituições e contas (V10) e as categorias (V11).
-versao_do_esquema: 11
+# exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11) e as transações (V12).
+versao_do_esquema: 12
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -28,6 +28,8 @@ migrations:
     arquivo: V10__instituicoes_e_contas.sql
   - versao: 11
     arquivo: V11__categorias.sql
+  - versao: 12
+    arquivo: V12__transacoes.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -288,3 +290,46 @@ tabelas:
         colunas: [user_id]
       - nome: ix_categories_parent
         colunas: [parent_id]
+  transactions:
+    descricao: >-
+      Lançamentos das contas. amount é sempre positivo, e direction diz se soma (CREDIT) ou subtrai (DEBIT). A exclusão é
+      lógica (deleted_at); o expurgo da conta de usuário apaga as linhas da pessoa, antes das contas e das categorias. As
+      chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      account_id: {tipo: uuid, nulo: false, referencia: accounts.id}
+      amount: {tipo: "numeric(19,4)", nulo: false}
+      currency: {tipo: char(3), nulo: false}
+      direction: {tipo: text, nulo: false}
+      status: {tipo: text, nulo: false}
+      booked_at: {tipo: timestamptz, nulo: false}
+      description: {tipo: text, nulo: false}
+      merchant_name: {tipo: text, nulo: true}
+      category_id: {tipo: uuid, nulo: true, referencia: categories.id}
+      category_source: {tipo: text, nulo: false}
+      origin: {tipo: text, nulo: false}
+      transfer_group_id: {tipo: uuid, nulo: true}
+      installment_group_id: {tipo: uuid, nulo: true}
+      installment_number: {tipo: smallint, nulo: true}
+      installment_total: {tipo: smallint, nulo: true}
+      international: {tipo: boolean, nulo: false}
+      duplicate_of_id: {tipo: uuid, nulo: true, referencia: transactions.id}
+      notes: {tipo: text, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_transactions_user_booked
+        colunas: [user_id, booked_at DESC]
+      - nome: ix_transactions_account_booked
+        colunas: [account_id, booked_at DESC]
+      - nome: ix_transactions_user_category_booked
+        colunas: [user_id, category_id, booked_at]
+      - nome: ix_transactions_category
+        colunas: [category_id]
+      - nome: ix_transactions_duplicate
+        colunas: [duplicate_of_id]

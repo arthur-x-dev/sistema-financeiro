@@ -3,6 +3,7 @@ package com.fintrack.accounts.application.port.out;
 import com.fintrack.accounts.application.port.in.AccountView;
 import com.fintrack.accounts.application.port.in.UpdateAccountCommand;
 import com.fintrack.accounts.domain.AccountType;
+import com.fintrack.shared.money.Money;
 import com.fintrack.shared.paging.Pagina;
 import com.fintrack.shared.paging.PedidoDePagina;
 import java.time.Instant;
@@ -23,6 +24,11 @@ public interface AccountStore {
      * escrita. Vazio se nada foi gravado.
      */
     Optional<AccountView> update(UpdateAccountCommand command, Instant now);
+
+    /**
+     * Soma {@code delta} ao saldo na própria escrita, sem subir a versão. {@code false} se não havia conta viva do dono.
+     */
+    boolean move(UUID userId, UUID id, Money delta, Instant now);
 
     /** {@code false} se não havia conta viva do dono com este id. */
     boolean softDelete(UUID userId, UUID id, Instant now);
