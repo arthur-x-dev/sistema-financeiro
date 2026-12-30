@@ -164,11 +164,11 @@ public final class TransactionService
         return efetivadas;
     }
 
-    /** Uma transação de banco por item: a falha desfaz só ele. */
+    /** Uma transação de banco por item: a falha desfaz só ele, e nem um {@code Error} para a rodada. */
     private boolean efetivarSozinha(TransactionStore.Pending pendente, Instant agora) {
         try {
             return Boolean.TRUE.equals(transacao.execute(status -> efetivar(pendente, agora)));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             // só o tipo: a mensagem do banco pode trazer o valor ou o texto da pessoa
             LOG.warn("Falha ao efetivar a transacao {} ({}); fica para a proxima rodada", pendente.id(),
                     e.getClass().getSimpleName());
