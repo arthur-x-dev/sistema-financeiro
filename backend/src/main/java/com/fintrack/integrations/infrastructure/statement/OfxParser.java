@@ -36,6 +36,8 @@ public final class OfxParser implements StatementParser {
 
     /** Onde o começo do arquivo é procurado. */
     private static final int COMECO = 4_096;
+    /** O teto do OFX para o maior dos campos que formam o id. */
+    private static final int MAXIMO_DO_IDENTIFICADOR = 255;
 
     /** {@code AAAAMMDD}, com ou sem {@code HHMMSS} e milissegundos. */
     private static final Pattern DATA_E_HORA = Pattern.compile("[0-9]{8}|[0-9]{14}|[0-9]{14}\\.[0-9]{3}");
@@ -101,10 +103,12 @@ public final class OfxParser implements StatementParser {
         Conta unica = null;
         for (Map<String, String> extrato : extratos) {
             String numero = extrato.get("ACCTID");
-            if (numero == null) {
+            // sem banco vale, como no cartão; banco que veio e não serve, não
+            String banco = extrato.getOrDefault("BANKID", "");
+            if (numero == null || !serveAoId(numero) || !serveAoId(banco)) {
                 throw new InvalidPayloadException(Reason.MISSING_ACCOUNT);
             }
-            Conta conta = new Conta(extrato.getOrDefault("BANKID", ""), numero, moeda(extrato.get("CURDEF")));
+            Conta conta = new Conta(banco, numero, moeda(extrato.get("CURDEF")));
             if (unica != null && !unica.equals(conta)) {
                 throw new InvalidPayloadException(Reason.MULTIPLE_ACCOUNTS);
             }
@@ -114,6 +118,15 @@ public final class OfxParser implements StatementParser {
             throw new InvalidPayloadException(Reason.UNRECOGNIZED_FORMAT);
         }
         return unica;
+    }
+
+    /**
+     * O que pode entrar no id: curto, porque a conta é relida em cada transação; sem controle, porque o {@code \0}
+     * separa as partes; sem surrogate solto, que viraria «?» nos bytes do hash.
+     */
+    private static boolean serveAoId(String campo) {
+        return campo.length() <= MAXIMO_DO_IDENTIFICADOR && campo.codePoints()
+                .noneMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.SURROGATE);
     }
 
     private static CurrencyCode moeda(String codigo) {
@@ -140,7 +153,7 @@ public final class OfxParser implements StatementParser {
             throw new LinhaRecusada(LineError.Code.FOREIGN_CURRENCY);
         }
         String fitid = transacao.campos.get("FITID");
-        if (fitid == null) {
+        if (fitid == null || !serveAoId(fitid)) {
             throw new LinhaRecusada(LineError.Code.MISSING_ID);
         }
         Instant quando = instante(transacao.campos.getOrDefault("DTPOSTED", ""), contexto.zone());
@@ -385,7 +398,7 @@ public final class OfxParser implements StatementParser {
         }
 
         private void guardarCampo() {
-            String conteudo = valor.toString().strip();
+            String conteudo = aparar(valor);
             valor.setLength(0);
             String campo = aberta;
             aberta = null;
@@ -403,13 +416,36 @@ public final class OfxParser implements StatementParser {
             }
         }
 
+        /**
+         * Tira só o espaçamento do arquivo (espaço, tabulação e fim de linha). Qualquer outro controle fica: um campo
+         * que só tem ele não pode passar por ausente.
+         */
+        private static String aparar(CharSequence texto) {
+            int inicio = 0;
+            int fim = texto.length();
+            while (inicio < fim && espacamento(texto.charAt(inicio))) {
+                inicio++;
+            }
+            while (fim > inicio && espacamento(texto.charAt(fim - 1))) {
+                fim--;
+            }
+            return texto.subSequence(inicio, fim).toString();
+        }
+
+        private static boolean espacamento(char c) {
+            return c == ' ' || c == '\t' || c == '\n';
+        }
+
         private static void guardar(Map<String, String> onde, String campo, String conteudo) {
             if (onde != null) {
                 onde.putIfAbsent(campo, conteudo);
             }
         }
 
-        /** As cinco do XML e as numéricas, uma vez só; o resto é texto. */
+        /**
+         * As cinco do XML e as numéricas, uma vez só; o resto é texto. Controle escrito como entidade vira
+         * {@code \0}, que {@link #aparar} não tira.
+         */
         private static String decodificarEntidades(String trecho) {
             return ENTIDADE.matcher(trecho).replaceAll(achada -> Matcher.quoteReplacement(entidade(achada)));
         }
@@ -427,7 +463,10 @@ public final class OfxParser implements StatementParser {
             int codigo = achada.group(2) != null
                     ? Integer.parseInt(achada.group(2))
                     : Integer.parseInt(achada.group(3), 16);
-            return Character.isValidCodePoint(codigo) ? Character.toString(codigo) : achada.group();
+            if (!Character.isValidCodePoint(codigo)) {
+                return achada.group();
+            }
+            return Character.isISOControl(codigo) ? "\0" : Character.toString(codigo);
         }
     }
 }
