@@ -27,6 +27,7 @@
     <uuid-creator.version>6.1.1</uuid-creator.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <bouncycastle.version>1.87</bouncycastle.version>
+    <resilience4j.version>2.4.0</resilience4j.version>
     <archunit.version>1.5.1</archunit.version>
     <jqwik.version>1.10.2</jqwik.version>
     <rest-assured.version>6.3.0</rest-assured.version>
@@ -106,6 +107,22 @@
       <groupId>com.bucket4j</groupId>
       <artifactId>bucket4j_jdk17-lettuce</artifactId>
       <version>${bucket4j.version}</version>
+    </dependency>
+    <!-- Circuit breaker, limite e prazo do conector bancário, só os módulos núcleo (M-0060); fora do BOM do Boot -->
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-circuitbreaker</artifactId>
+      <version>${resilience4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-ratelimiter</artifactId>
+      <version>${resilience4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-timelimiter</artifactId>
+      <version>${resilience4j.version}</version>
     </dependency>
     <!-- RabbitMQ 0-9-1 (o spring-boot-starter-amqp do Boot 4.2 é AMQP 1.0) -->
     <dependency>
