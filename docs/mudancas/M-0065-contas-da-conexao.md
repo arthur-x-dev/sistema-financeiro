@@ -4,6 +4,7 @@ titulo: Criar ou adotar a conta local de cada conta que vem da conexão bancári
 origem: docs/fases/fase-3.md, seção «M-0065», com a 5.1 (regra 7) e as decisões D4 e D5 (aprovadas pelo Arthur em 2026-12-30)
 status: em-execucao
 expectativa_commit: 213fcdd
+ultimo_commit: 407b731
 arquivos:
   - backend/src/main/java/com/fintrack/accounts/**
   - backend/src/main/resources/db/migration/V18__*.sql
