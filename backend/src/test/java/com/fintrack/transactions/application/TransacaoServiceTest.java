@@ -158,7 +158,10 @@ class TransacaoServiceTest {
         "America/Sao_Paulo, 2026-03-04T02:59:59Z, true", "America/Sao_Paulo, 2026-03-04T03:00:00Z, false",
         "Asia/Tokyo, 2026-03-04T14:59:59Z, true", "Asia/Tokyo, 2026-03-04T15:00:00Z, false",
         "Pacific/Honolulu, 2026-03-04T02:00:00Z, true", "Pacific/Honolulu, 2026-03-04T10:00:00Z, false",
-        "America/Sao_Paulo, 1900-01-01T12:00:00Z, true", "America/Sao_Paulo, 1899-12-30T12:00:00Z, false"})
+        "America/Sao_Paulo, 1900-01-01T12:00:00Z, true", "America/Sao_Paulo, 1899-12-30T12:00:00Z, false",
+        // M-0049, confronto: anos que o JSON aceita e o dia local não representa (hoje 500) · mata: converter para o
+        // dia antes de recusar o que está fora do intervalo
+        "Asia/Tokyo, +1000000000-12-31T23:59:59Z, false", "America/Sao_Paulo, -1000000000-01-01T00:00:00Z, false"})
     void deve_aceitar_ate_o_fim_de_hoje_no_fuso_da_pessoa_e_recusar_o_dia_seguinte(String fuso, Instant quando,
             boolean aceita) {
         // prova: «bookedAt futuro é 400», por dia no fuso do perfil (D5, G1) · mata: comparar instantes; dia em UTC;
