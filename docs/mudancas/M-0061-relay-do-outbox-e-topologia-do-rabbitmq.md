@@ -2,9 +2,9 @@
 id: M-0061
 titulo: Publicar o outbox no RabbitMQ e declarar as filas com DLQ
 origem: docs/fases/fase-3.md, seção «M-0061», com as seções 1, 2, 5.4 a 5.7 e as decisões D2 e D3
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: bed777a
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/shared/outbox/**
