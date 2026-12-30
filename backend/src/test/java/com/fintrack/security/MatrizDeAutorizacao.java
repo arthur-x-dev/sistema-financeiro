@@ -106,7 +106,9 @@ public final class MatrizDeAutorizacao {
             new Linha("GET", "/api/v1/integrations/providers", Nivel.USER),
             new Linha("GET", "/api/v1/bank-connections", Nivel.USER),
             new Linha("POST", "/api/v1/bank-connections", Nivel.USER),
-            new Linha("GET", "/api/v1/bank-connections/{id}", Nivel.USER));
+            new Linha("GET", "/api/v1/bank-connections/{id}", Nivel.USER),
+            // M-0068: o webhook do provedor; público para o bearer, a credencial é a assinatura
+            new Linha("POST", "/api/v1/webhooks/{provider}", Nivel.PUBLICO));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

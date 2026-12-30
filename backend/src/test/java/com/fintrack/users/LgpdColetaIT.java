@@ -67,7 +67,10 @@ class LgpdColetaIT {
                     "provider_connection_ref", "status", "status_reason", "credentials_key_id", "consent_expires_at",
                     "last_synced_at", "next_sync_at", "sync_locked_until", "sync_again", "sync_requested_at",
                     "sync_failures", "sync_skipped_items", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at")));
+                    "deleted_at")),
+            // M-0068: os avisos já ligados a uma conexão da pessoa; o payload só tem id, tipo, referência e instante
+            Map.entry("webhook_events", Set.of("id", "provider", "external_event_id", "bank_connection_id", "user_id",
+                    "signed_at", "received_at", "payload", "status", "attempts", "last_error")));
 
     @BeforeAll
     static void migrar() {
@@ -144,6 +147,10 @@ class LgpdColetaIT {
                 + "credentials_enc, credentials_key_id, sync_token, sync_locked_until, created_at, updated_at, version) "
                 + "values (?, ?, 'simulado', ?, 'ACTIVE', convert_to(?, 'UTF8'), 'test-kid', ?, now(), now(), now(), 0)",
                 conexao, dono, "test-ref-" + conexao, cifrado, semente2);
+        UUID aviso = UUID.randomUUID();
+        jdbc.update("insert into webhook_events (id, provider, external_event_id, bank_connection_id, user_id, "
+                + "signed_at, received_at, payload, status) values (?, 'simulado', ?, ?, ?, now(), now(), "
+                + "'{}'::jsonb, 'PROCESSED')", aviso, "test-evento-" + aviso, conexao, dono);
         UUID anexo = UUID.randomUUID();
         jdbc.update("insert into attachments (id, user_id, transaction_id, storage_key, file_name, content_type, "
                 + "size_bytes, sha256, created_at, updated_at, version) values (?, ?, ?, ?, 'teste.pdf', "
@@ -158,7 +165,7 @@ class LgpdColetaIT {
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
                         transacao.toString(), regra.toString(), tag.toString(), anexo.toString(),
-                        recorrencia.toString(), conexao.toString()),
+                        recorrencia.toString(), conexao.toString(), aviso.toString()),
                 List.of(cifrado, HexFormat.of().formatHex(cifrado.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                         hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));

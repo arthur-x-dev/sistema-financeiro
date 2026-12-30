@@ -142,6 +142,15 @@ class LgpdExpurgoIT {
                 dono.update(insert, UUID.randomUUID(), id, null, "REVOKED", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "PENDING", true);
             }),
+            // M-0068: o aviso ligado a uma conexão da pessoa; a FK obriga a apagá-lo antes dela
+            Map.entry("webhook_events", id -> {
+                UUID conexao = UUID.randomUUID();
+                dono.update("insert into bank_connections (id, user_id, provider, status, created_at, updated_at, "
+                        + "version) values (?, ?, 'simulado', 'ACTIVE', now(), now(), 0)", conexao, id);
+                dono.update("insert into webhook_events (id, provider, external_event_id, bank_connection_id, "
+                        + "user_id, signed_at, received_at, payload, status) values (?, 'simulado', ?, ?, ?, now(), "
+                        + "now(), '{}'::jsonb, 'PROCESSED')", UUID.randomUUID(), "test-evento-" + conexao, conexao, id);
+            }),
             Map.entry("consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, "
                     + "granted_at, created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
                     UUID.randomUUID(), id)),

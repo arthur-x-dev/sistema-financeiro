@@ -36,8 +36,9 @@ public final class AgregadorDeTeste {
     @TestConfiguration(proxyBeanMethods = false)
     @ComponentScan(basePackages = "com.fintrack.integrations.infrastructure",
             // M-0064: a fiação das conexões precisa de banco, e este contexto só tem o relógio e o Jackson
+            // M-0068: a do webhook também (banco e broker)
             excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX,
-                    pattern = "com\\.fintrack\\.integrations\\.infrastructure\\.connections\\..*"))
+                    pattern = "com\\.fintrack\\.integrations\\.infrastructure\\.(connections|webhook)\\..*"))
     public static class Fiacao {
     }
 
