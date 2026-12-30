@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0049», com as regras da seção 1, as
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c6e6791
-ultimo_commit:
+ultimo_commit: 8813c17
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/accounts/application/**      # porta que move o saldo
@@ -200,6 +200,10 @@ mensagens de 400 não é fixado, só o campo. `duplicate_of_id`, parcelas e `tra
 
 **Fora desta ficha, achado na leitura:** o `PATCH` de `openingBalance` (M-0047) dá 500 quando o saldo estoura; o caso
 `deve_responder_409_quando_o_saldo_estoura_sem_gravar_nada` o cobre aqui.
+
+**Emenda (2026-12-30), causa proposta `E`:** o 409 das duas exclusões (conta em uso e estouro ao desfazer) não estava no
+contrato; declarado, o `ExemplosDeErroReaisE2E` reprovava as duas, porque o `instance` genérico dá 404. Cada uma ganhou um
+preparo que provoca o 409 na rota; sem preparo e sem id próprio no exemplo, a operação continua reprovando.
 
 ## Gate (recomendada → alternativa)
 - **G1. «Data futura»:** por dia no fuso do perfil (hoje inteiro vale; amanhã é 400), com piso em 1900-01-01 → comparar
