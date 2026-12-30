@@ -7,6 +7,9 @@ server:
   # não chega ao cliente (M-0057).
   tomcat:
     max-swallow-size: 20MB
+    # O nome do arquivo vai no cabeçalho da parte: no padrão de 512 bytes, um nome longo com acento era recusado como
+    # grande demais. Com folga, ele chega ao corte em 255 (M-0057).
+    max-part-header-size: 8KB
 
 spring:
   application:

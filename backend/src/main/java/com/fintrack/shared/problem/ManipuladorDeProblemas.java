@@ -279,7 +279,9 @@ public class ManipuladorDeProblemas extends ResponseEntityExceptionHandler {
         if (ex instanceof HttpMediaTypeNotAcceptableException) {
             return "not-acceptable";
         }
-        if (ex instanceof MaxUploadSizeExceededException) {
+        // Fora da rota de envio, quem recusa o multipart grande demais é o Tomcat, ao ler um parâmetro (M-0057).
+        if (ex instanceof MaxUploadSizeExceededException || ex instanceof InvalidParameterException
+                && status.value() == HttpStatus.CONTENT_TOO_LARGE.value()) {
             return "content-too-large";
         }
         if (ex instanceof HttpMediaTypeNotSupportedException) {
