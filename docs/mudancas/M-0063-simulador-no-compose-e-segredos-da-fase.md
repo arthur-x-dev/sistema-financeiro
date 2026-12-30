@@ -2,9 +2,9 @@
 id: M-0063
 titulo: Ligar o agregador simulado no compose com um comando e gerar os segredos da fase
 origem: docs/fases/fase-3.md, seções 3.3, 3.4 e «M-0063», com a decisão D1 (aprovada pelo Arthur em 2026-12-30)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: c994657
 ultimo_commit:
 arquivos:
   - docker-compose.yml
