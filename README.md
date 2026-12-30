@@ -89,7 +89,7 @@ Todos os comandos rodam na raiz do repositório.
 | `task cover` | Unidade + IT + E2E mesclados, com o gate de cobertura do JaCoCo; o relatório fica em `backend/target/site/jacoco/index.html`. |
 | `task verify` | Verificação completa do backend (os gates de cobertura incluídos). |
 | `task lint` | Checkstyle (regras proibidas) e SpotBugs com find-sec-bugs. |
-| `task mutation` | Teste de mutação (PIT) em `auth`, `users`, `accounts`, `categories`, `transactions` e partes de `shared`; relatório em `backend/target/pit-reports/index.html`. |
+| `task mutation` | Teste de mutação (PIT) em `auth`, `users`, `accounts`, `categories`, `transactions`, `integrations` e partes de `shared`; relatório em `backend/target/pit-reports/index.html`. |
 | `task mutation:diff` | Mutação só nas classes críticas alteradas. |
 | `task db:check` | Recusa migration já aplicada alterada, apagada ou renomeada (compara com `origin/main`). |
 | `task db:migrate` | Aplica as migrations no banco de `SPRING_DATASOURCE_URL`. Nunca faz `clean`. |

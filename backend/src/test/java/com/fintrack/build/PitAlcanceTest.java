@@ -31,7 +31,7 @@ class PitAlcanceTest {
     @ParameterizedTest
     // M-0046 (decisão D3 da Fase 2): os três módulos novos entram inteiros
     @ValueSource(strings = {"shared.paging", "shared.problem", "shared.audit", "users", "accounts", "categories",
-            "transactions"})
+            "transactions", "integrations"})
     void deve_mirar_o_pacote_quando_o_pit_roda_inteiro(String pacote) throws Exception {
         // prova: o noturno mede o pacote · mata: alvo ausente do `targetClasses`
         assertThat(doPit("targetClasses")).contains("com.fintrack." + pacote + ".*");
@@ -61,6 +61,12 @@ class PitAlcanceTest {
         "transactions.application.CreateTransactionService, false",
         "transactions.infrastructure.LocalAttachmentStorage, false",
         "transactions.domain.Transaction, false",
+        // M-0059 (D3 da Fase 3): integrations inteiro, com a mesma exclusão
+        "integrations.infrastructure.sync.SyncStoreJdbc, true",
+        "integrations.infrastructure.crypto.CredentialCipherConfig, true",
+        "integrations.infrastructure.crypto.AesGcmCredentialCipher, false",
+        "integrations.infrastructure.aggregator.http.ClienteHttp, false",
+        "integrations.domain.ConnectionStatus, false",
         // o que o gate já media não sai dele
         "auth.infrastructure.RefreshTokenStoreJdbc, false",
         "auth.infrastructure.AuthConfig, false"})
@@ -83,7 +89,7 @@ class PitAlcanceTest {
                     .isNotEmpty()
                     .allSatisfy(nome -> assertThat(nome).matches("com\\.fintrack\\.(users\\..*Jdbc"
                             + "|users\\.infrastructure\\.UsersConfig"
-                            + "|(accounts|categories|transactions)\\..*(Jdbc|Config)"
+                            + "|(accounts|categories|transactions|integrations)\\..*(Jdbc|Config)"
                             + "|shared\\.audit\\.(.*Jdbc|TrilhaDeAuditoriaConfig))"));
         }
     }
@@ -114,6 +120,8 @@ class PitAlcanceTest {
             "accounts.application.CreateAccountService", "accounts.domain.Account", "categories.api.CategoryController",
             "transactions.application.CreateTransactionService", "transactions.infrastructure.LocalAttachmentStorage",
             "shared.money.Money",
+            // M-0059: o gate enxerga integrations fora de `domain`
+            "integrations.domain.ConnectionStatus", "integrations.infrastructure.crypto.AesGcmCredentialCipher",
             // os que o gate já via continuam vistos
             "auth.application.LoginService", "shared.logging.Mascaramento"})
     void deve_medir_a_classe_no_gate_do_pr_quando_ela_muda(String classe, @TempDir Path tmp) throws Exception {
