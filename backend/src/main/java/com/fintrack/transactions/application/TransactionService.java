@@ -23,9 +23,11 @@ import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.UserProfile;
 import com.github.f4b6a3.uuid.UuidCreator;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +46,8 @@ public final class TransactionService
 
     private static final String ENTIDADE = "transaction";
     private static final LocalDate PRIMEIRO_DIA = LocalDate.of(1900, 1, 1);
+    /** Folga maior que qualquer fuso, para recusar antes de converter o que o {@code LocalDate} não representa. */
+    private static final Duration FOLGA_DE_FUSO = Duration.ofDays(2);
 
     private final TransactionStore transacoes;
     private final FindAccount contas;
@@ -194,11 +198,16 @@ public final class TransactionService
 
     /** O dia é o do fuso da pessoa: hoje inteiro vale, mesmo que a hora ainda não tenha chegado. */
     private void exigirData(UUID dono, Instant quando) {
+        Instant agora = clock.instant();
+        if (quando.isBefore(PRIMEIRO_DIA.atStartOfDay(ZoneOffset.UTC).toInstant().minus(FOLGA_DE_FUSO))
+                || quando.isAfter(agora.plus(FOLGA_DE_FUSO))) {
+            throw dataRecusada();
+        }
         ZoneId fuso = ZoneId.of(perfis.find(dono).map(UserProfile::timezone)
                 .orElseThrow(NaoAutenticadoException::new));
         LocalDate dia = LocalDate.ofInstant(quando, fuso);
-        if (dia.isBefore(PRIMEIRO_DIA) || dia.isAfter(LocalDate.ofInstant(clock.instant(), fuso))) {
-            throw new CampoInvalidoException("bookedAt", "validation.data-lancamento");
+        if (dia.isBefore(PRIMEIRO_DIA) || dia.isAfter(LocalDate.ofInstant(agora, fuso))) {
+            throw dataRecusada();
         }
     }
 
@@ -217,6 +226,10 @@ public final class TransactionService
         if (valor.amount().signum() <= 0) {
             throw new CampoInvalidoException("amount", "validation.valor-positivo");
         }
+    }
+
+    private static CampoInvalidoException dataRecusada() {
+        return new CampoInvalidoException("bookedAt", "validation.data-lancamento");
     }
 
     private static CampoInvalidoException contaDesconhecida() {

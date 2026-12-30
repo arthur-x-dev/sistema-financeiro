@@ -2,6 +2,8 @@ package com.fintrack.transactions.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fintrack.accounts.application.port.in.MoveBalance;
+import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.money.Money;
 import com.fintrack.testsupport.IntegrationTest;
 import com.fintrack.transactions.application.port.in.Transaction;
@@ -30,6 +32,12 @@ class TransacaoNaPortaIT {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    MoveBalance saldos;
+
+    @Autowired
+    LockCategory categorias;
 
     private record Dono(UUID usuario, UUID conta) {
     }
@@ -96,6 +104,52 @@ class TransacaoNaPortaIT {
         });
         transacoes.softDelete(a.usuario(), t.id(), DEPOIS);
         assertThat(transacoes.update(a.usuario(), mudada, 2, DEPOIS)).isEmpty();
+    }
+
+    @Test
+    void deve_gravar_na_edicao_toda_coluna_que_muda() {
+        // prova: a resposta do PATCH é o que ficou no banco · mata: coluna fora do SET (conta, data, categoria, origem
+        // da categoria, nota ou compra internacional mantidas, sem limpar)
+        Dono a = dono();
+        UUID outraConta = UUID.randomUUID();
+        jdbc.update("insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
+                + "balance_updated_at, created_at, updated_at, version) values (?, ?, 'CASH', 'Teste', 0, 0, 'BRL', "
+                + "now(), now(), now(), 0)", outraConta, a.usuario());
+        Transaction t = gravada(a, ALIMENTACAO);
+        Transaction trocada = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
+                t.status(), DEPOIS, "Teste Nova", "Teste Outra", MERCADO, Transaction.CategorySource.USER, t.origin(),
+                "test-outra-nota", false, t.createdAt(), 1);
+        Transaction limpa = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
+                t.status(), DEPOIS, "Teste Nova", null, null, Transaction.CategorySource.NONE, t.origin(), null, true,
+                t.createdAt(), 2);
+
+        assertThat(transacoes.update(a.usuario(), trocada, 0, DEPOIS)).contains(trocada);
+        assertThat(transacoes.update(a.usuario(), limpa, 1, DEPOIS)).contains(limpa);
+        assertThat(transacoes.find(a.usuario(), t.id())).contains(limpa);
+    }
+
+    @Test
+    void deve_mover_o_saldo_e_entregar_a_categoria_so_ao_dono_do_que_esta_vivo() {
+        // prova: o dono no SQL das duas portas novas · mata: UPDATE do saldo sem user_id ou sem deleted_at, ou que sobe
+        // a versão; categoria partilhada de outra pessoa ou excluída; a do sistema negada
+        Dono a = dono();
+        Dono b = dono();
+        UUID propria = UUID.randomUUID();
+        jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
+                + "values (?, ?, 'Teste Propria', 'EXPENSE', now(), now(), 0)", propria, a.usuario());
+
+        assertThat(saldos.move(b.usuario(), a.conta(), Money.of("5.00", "BRL"))).isFalse();
+        assertThat(saldos.move(a.usuario(), a.conta(), Money.of("-2.00", "BRL"))).isTrue();
+        assertThat(jdbc.queryForObject("select balance::text || ' ' || version from accounts where id = ?",
+                String.class, a.conta())).isEqualTo("-2.0000 0");
+        jdbc.update("update accounts set deleted_at = now() where id = ?", a.conta());
+        assertThat(saldos.move(a.usuario(), a.conta(), Money.of("1.00", "BRL"))).isFalse();
+
+        assertThat(categorias.lock(a.usuario(), propria)).isPresent();
+        assertThat(categorias.lock(a.usuario(), ALIMENTACAO)).isPresent();
+        assertThat(categorias.lock(b.usuario(), propria)).isEmpty();
+        jdbc.update("update categories set deleted_at = now() where id = ?", propria);
+        assertThat(categorias.lock(a.usuario(), propria)).isEmpty();
     }
 
     @Test

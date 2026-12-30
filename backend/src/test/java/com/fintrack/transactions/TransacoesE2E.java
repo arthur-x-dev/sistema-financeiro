@@ -249,6 +249,29 @@ class TransacoesE2E {
     }
 
     @Test
+    void deve_responder_400_na_data_que_o_calendario_nao_representa(ApiClient api) {
+        // prova: ano extremo que o JSON aceita é 400 em bookedAt, no lançamento e na edição · mata: converter para o
+        // dia do fuso antes de recusar (500)
+        Sessao s = entrar(api);
+        String conta = conta(api, s);
+        String id = criado(api, s, ROTA, corpo(conta, "1.00", "DEBIT"));
+
+        // o ano de nove dígitos não é o date-time do contrato: o cliente vai sem o filtro, que barraria o envio
+        ApiClient cru = ApiClient.semContrato(api.porta());
+
+        for (String quando : List.of("+999999999-12-31T23:59:59-18:00", "-999999999-01-01T00:00:00+18:00")) {
+            for (Response r : List.of(
+                    enviar(cru, s, "POST", ROTA, corpo(conta, "1.00", "DEBIT", "bookedAt", quando), null),
+                    enviar(cru, s, "PATCH", ROTA + "/" + id, Map.of("bookedAt", quando), "\"0\""))) {
+                assertThat(r.statusCode()).as(r.asString()).isEqualTo(400);
+                assertThat(r.jsonPath().getList("errors.field")).containsExactly("bookedAt");
+            }
+        }
+        assertThat(transacoesDe(s)).isEqualTo(1);
+        assertThat(saldo(api, s, conta)).isEqualTo("99.00");
+    }
+
+    @Test
     void deve_recusar_a_exclusao_da_conta_em_uso_e_liberar_quando_nao_sobra_transacao_viva(ApiClient api) {
         // prova: D9 para a conta · mata: sem ouvinte; contar também as apagadas; exclusão pela metade
         Sessao s = entrar(api);
