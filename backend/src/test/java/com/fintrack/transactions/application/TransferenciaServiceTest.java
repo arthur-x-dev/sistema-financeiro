@@ -188,6 +188,43 @@ class TransferenciaServiceTest {
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo("100.00");
     }
 
+    private Transaction pernaGravada(String id, UUID conta, Direction sentido, UUID grupo) {
+        Transaction perna = new Transaction(UUID.fromString(id), conta, Money.of("10.00", "BRL"), sentido,
+                Transaction.Status.POSTED, ONTEM, "Teste", null, DO_SISTEMA, Transaction.CategorySource.USER,
+                Transaction.Origin.MANUAL, null, false, AGORA, 0, List.of(), grupo);
+        livro.linhas.put(perna.id(), perna);
+        return perna;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deve_devolver_os_saldos_na_ordem_do_id_da_conta_e_nao_na_das_linhas(boolean peloDebito) {
+        // prova: 4.5 regra 2 na exclusão · mata: contas movidas na ordem em que as linhas foram excluídas (deadlock
+        // com a transferência, que as trava pelo id); os ids das pernas aqui são escolhidos, e não sorteados
+        UUID grupo = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0000000000f0");
+        Transaction naMaior = pernaGravada("0198a1b2-c3d4-7e5f-8a9b-0000000000d1", MAIOR, Direction.DEBIT, grupo);
+        Transaction naMenor = pernaGravada("0198a1b2-c3d4-7e5f-8a9b-0000000000d2", MENOR, Direction.CREDIT, grupo);
+
+        servico.delete(ANA, peloDebito ? naMaior.id() : naMenor.id(), IP);
+
+        assertThat(livro.excluidas).containsExactly(naMaior.id(), naMenor.id());
+        assertThat(livro.passos).containsSubsequence("linha", "linha", "saldo:" + MENOR, "saldo:" + MAIOR);
+    }
+
+    @Test
+    void deve_dar_404_sem_apagar_quando_so_uma_perna_esta_viva() {
+        // prova: «sem a segunda linha viva, 404» · mata: apagar a perna que sobrou e devolver um saldo só
+        Transfer par = par();
+        livro.linhas.remove(par.credit().id());
+
+        assertThatThrownBy(() -> servico.delete(ANA, par.debit().id(), IP))
+                .isInstanceOf(RecursoNaoEncontradoException.class);
+
+        assertThat(livro.linhas).containsOnlyKeys(par.debit().id());
+        assertThat(livro.passos).noneMatch(p -> p.contains("linha") || p.contains("saldo"));
+        assertThat(livro.auditados).isEmpty();
+    }
+
     @Test
     void deve_apagar_so_o_lancamento_comum_mesmo_havendo_transferencia() {
         // prova: o par é o do grupo · mata: apagar toda linha com grupo, ou tratar o comum como perna

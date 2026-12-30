@@ -363,6 +363,36 @@ class TransferenciaConcorrenteIT {
         }
     }
 
+    // ---- atomicidade no banco -------------------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @CsvSource({"transactions, new.direction = 'CREDIT'", "audit_log, new.action = 'TRANSACTION_CREATED'"})
+    void nao_deve_sobrar_nada_quando_a_segunda_perna_ou_a_trilha_falha(String tabela, String quando)
+            throws Exception {
+        // prova: o par, os saldos e a trilha são uma transação de banco só · mata: uma transação por perna; trilha
+        // gravada depois do commit
+        String access = entrar();
+        List<String> contas = duasContas(access);
+
+        try (Connection c = banco.getConnection()) {
+            sql(c, "create or replace function test_falha() returns trigger language plpgsql as $f$ begin if "
+                    + quando + " then raise exception 'test-falha'; end if; return new; end $f$");
+            sql(c, "create trigger test_falha before insert on " + tabela + " for each row execute function "
+                    + "test_falha()");
+            try {
+                assertThat(transferir(access, contas.get(0), contas.get(1), "10.00").enviar().statusCode())
+                        .isEqualTo(500);
+            } finally {
+                sql(c, "drop trigger test_falha on " + tabela);
+            }
+        }
+
+        for (String conta : contas) {
+            assertThat(vivas(conta)).isZero();
+            assertThat(saldo(conta)).isEqualTo("100.0000");
+        }
+    }
+
     // ---- as duas pernas -------------------------------------------------------------------------------------------
 
     @ParameterizedTest
@@ -436,8 +466,11 @@ class TransferenciaConcorrenteIT {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void deve_serializar_a_nota_de_uma_perna_com_a_exclusao_pela_outra(boolean edicaoPrimeiro) throws Exception {
+    @CsvSource(delimiter = '|', value = {
+        "true  | {\"notes\":\"test-nota\"}", "false | {\"notes\":\"test-nota\"}",
+        "true  | {\"tags\":[\"test-tag\"]}", "false | {\"tags\":[\"test-tag\"]}"})
+    void deve_serializar_a_nota_de_uma_perna_com_a_exclusao_pela_outra(boolean edicaoPrimeiro, String mudanca)
+            throws Exception {
         // prova: quem chega depois vê o resultado do primeiro, sem 500 · mata: exclusão pela versão lida antes;
         // edição de perna apagada devolvendo 200
         String access = entrar();
@@ -446,7 +479,7 @@ class TransferenciaConcorrenteIT {
         // edita a de id maior, que a exclusão toma por último, e apaga pela outra
         String menor = par.emOrdem().get(0);
         String maior = par.emOrdem().get(1);
-        Pedido edicao = editar(access, maior, 0, "{\"notes\":\"test-nota\"}");
+        Pedido edicao = editar(access, maior, 0, mudanca);
         Pedido exclusao = apagar(access, menor);
 
         List<HttpResponse<String>> r = emFila("transactions", maior, edicaoPrimeiro ? edicao : exclusao,

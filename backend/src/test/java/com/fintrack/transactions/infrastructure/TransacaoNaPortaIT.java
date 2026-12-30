@@ -84,6 +84,36 @@ class TransacaoNaPortaIT {
         assertThat(transacoes.find(a.usuario(), t.id())).isEmpty();
     }
 
+    private Transaction pernaGravada(Dono dono, UUID grupo, Direction sentido) {
+        Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), sentido,
+                Transaction.Status.POSTED, CRIADA, "Teste", null, ALIMENTACAO, Transaction.CategorySource.USER,
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo);
+        transacoes.insert(dono.usuario(), t);
+        return t;
+    }
+
+    @Test
+    void deve_devolver_so_as_pernas_vivas_do_dono_com_o_grupo_tambem_na_exclusao() {
+        // prova (M-0054): a porta do par · mata: findTransfer sem user_id, sem deleted_at ou sem o grupo; o returning
+        // da exclusão sem transfer_group_id; o grupo fora da gravação ou da leitura
+        Dono a = dono();
+        Dono b = dono();
+        UUID grupo = UUID.randomUUID();
+        Transaction debito = pernaGravada(a, grupo, Direction.DEBIT);
+        Transaction credito = pernaGravada(a, grupo, Direction.CREDIT);
+        // o mesmo grupo noutra pessoa, que o serviço não produz: o filtro do dono é da porta
+        Transaction alheia = pernaGravada(b, grupo, Direction.DEBIT);
+        pernaGravada(a, UUID.randomUUID(), Direction.DEBIT);
+        gravada(a, null);
+
+        assertThat(transacoes.findTransfer(a.usuario(), grupo)).containsExactlyInAnyOrder(debito, credito);
+        assertThat(transacoes.findTransfer(b.usuario(), grupo)).containsExactly(alheia);
+
+        assertThat(transacoes.softDelete(a.usuario(), debito.id(), DEPOIS))
+                .hasValueSatisfying(apagada -> assertThat(apagada.transferGroupId()).isEqualTo(grupo));
+        assertThat(transacoes.findTransfer(a.usuario(), grupo)).containsExactly(credito);
+    }
+
     @Test
     void deve_editar_so_na_versao_esperada_do_dono_e_sem_apagar() {
         // prova: o WHERE da edição · mata: sem version; sem user_id; sem deleted_at; version que não sobe
