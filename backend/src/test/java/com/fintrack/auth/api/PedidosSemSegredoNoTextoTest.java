@@ -125,6 +125,16 @@ class PedidosSemSegredoNoTextoTest {
         if (forma == Set.class) {
             return Set.of();
         }
+        // M-0059: record que valida na construção (o handoff do conector) pede tipo, endereço e instante
+        if (forma.isEnum()) {
+            return forma.getEnumConstants()[0];
+        }
+        if (forma == java.net.URI.class) {
+            return java.net.URI.create("https://exemplo.com");
+        }
+        if (forma == java.time.Instant.class) {
+            return java.time.Instant.EPOCH;
+        }
         // o zero do primitivo; referência fica nula
         return forma.isPrimitive() ? java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(forma, 1), 0)
                 : null;

@@ -456,6 +456,7 @@
             <param>com.fintrack.accounts.*</param>
             <param>com.fintrack.categories.*</param>
             <param>com.fintrack.transactions.*</param>
+            <param>com.fintrack.integrations.*</param>
           </targetClasses>
           <excludedClasses>
             <param>com.fintrack.users.*Jdbc*</param>
@@ -472,6 +473,8 @@
             <param>com.fintrack.categories.*Config*</param>
             <param>com.fintrack.transactions.*Jdbc*</param>
             <param>com.fintrack.transactions.*Config*</param>
+            <param>com.fintrack.integrations.*Jdbc*</param>
+            <param>com.fintrack.integrations.*Config*</param>
           </excludedClasses>
           <targetTests>
             <param>com.fintrack.*Test</param>

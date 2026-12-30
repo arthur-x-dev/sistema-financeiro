@@ -112,7 +112,7 @@ tasks:
         fi
         alvos="$( { git diff --name-only "$base" -- backend/src/main/java; git ls-files --others --exclude-standard -- backend/src/main/java; } \
           | sed -n 's#^backend/src/main/java/\(.*\)\.java$#\1#p' | tr '/' '.' \
-          | grep -E '^com\.fintrack\.(auth|users|accounts|categories|transactions|shared\.(money|logging|paging|problem|audit|outbox|messaging)|budgets\.domain|integrations\.domain)\.' \
+          | grep -E '^com\.fintrack\.(auth|users|accounts|categories|transactions|shared\.(money|logging|paging|problem|audit|outbox|messaging)|budgets\.domain|integrations)\.' \
           | paste -sd, - || true)"
         if [ -z "$alvos" ]; then
           echo "mutation:diff: nenhuma classe dos pacotes críticos mudou em relação a $base"

@@ -120,6 +120,7 @@
 - [ ] `transactions.transfer_group_id` sem índice: apagar uma transferência percorre as transações da pessoa. Criar na próxima migration de `transactions`.
 - [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
 - [ ] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
+- [x] **M-0059** (portas do conector, estados e cofre; a primeira da Fase 3): fechada CONFORME no 1º confronto em 2026-12-30. As lacunas para as próximas estão na seção 8 de `docs/fases/fase-3.md`.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
 - [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
@@ -204,7 +205,7 @@
   `audit_log`; se o relógio do servidor voltar, `revoked_at` pode ficar antes de `granted_at`. O `ConsentRevoked` é síncrono e
   em memória: a ficha da Fase 3 que criar o consumidor decide a durabilidade e o que fazer se ele falhar.
 - **Exportação dos dados, riscos aceitos** (M-0014, pelo Arthur em 2026-12-28): fila que passe de 10 min (`lockAtMostFor`) pode ser atendida por duas
-  instâncias, com trabalho em dobro e `FAILED` indevido; o agendador tem uma thread só, e uma fila longa atrasa a limpeza de tokens;
+  instâncias, com trabalho em dobro e `FAILED` indevido; o agendador tem 4 threads desde a M-0061, e uma fila longa ainda pode atrasar a limpeza de tokens;
   o log da falha leva só o id, sem a classe da exceção, nem quando falta memória; sem limite de taxa nem de tamanho; quem tem um
   access token roubado baixa tudo; quando um administrador agir sobre a conta, o id dele sai no export da pessoa.
 - **Exclusão da conta, riscos declarados** (M-0015, aval geral de 2026-12-29): exclusão por engano só se desfaz à mão no banco e sem as

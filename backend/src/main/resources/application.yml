@@ -119,6 +119,12 @@ fintrack:
   jwt:
     private-key: ${FINTRACK_JWT_PRIVATE_KEY:}
     key-id: ${FINTRACK_JWT_KEY_ID:}
+  # Cofre das credenciais de conexão (M-0059): chaves AES-256 como `kid:base64,kid:base64` e o kid que grava. Sem as duas,
+  # não há cofre; com alguma, as duas têm de valer ou a partida falha.
+  integrations:
+    crypto:
+      keys: ${FINTRACK_CRYPTO_KEYS:}
+      active-key-id: ${FINTRACK_CRYPTO_ACTIVE_KEY_ID:}
   # Cadastro (M-0006): OPEN deixa aberto; FIRST_USER_ONLY (padrão de prod) fecha depois do primeiro usuário, que vira ADMIN.
   # Só os dois valores exatos: qualquer outro derruba a partida (um erro de digitação não pode abrir o cadastro).
   signup:
