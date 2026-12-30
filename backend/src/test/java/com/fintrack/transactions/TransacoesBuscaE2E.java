@@ -304,7 +304,10 @@ class TransacoesBuscaE2E {
             semear(s, l);
         }
 
-        exigeAchados(buscar(api, s, "q", q), q, esperadas == null ? List.of() : List.of(esperadas.split(";")));
+        // o validador do cliente dá o q só de espaços como ausente e recusa o pedido, embora o parâmetro seja opcional
+        ApiClient cliente = q.isBlank() ? ApiClient.semContrato(api.porta()) : api;
+
+        exigeAchados(buscar(cliente, s, "q", q), q, esperadas == null ? List.of() : List.of(esperadas.split(";")));
     }
 
     @ParameterizedTest
