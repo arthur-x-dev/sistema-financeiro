@@ -413,7 +413,51 @@ class EfetivacaoIT {
         assertThat(saldo(s)).isEqualTo("100.0000");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deve_efetivar_uma_vez_quando_a_correcao_de_categoria_corre_com_o_job(boolean jobPrimeiro) throws Exception {
+        // prova: job contra o PUT de categoria, nas duas ordens · mata: deadlock; correção que regrava a pendente por
+        // cima da efetivada; versão parada no job
+        Sessao s = entrar();
+        String categoria = idDe(pedir("POST", "/api/v1/categories",
+                "{\"name\":\"Teste " + UUID.randomUUID() + "\",\"kind\":\"EXPENSE\"}", s.access(), null));
+        String id = pendente(s, "30.00");
+        passar(11);
+        Sessao agora = new Sessao(s.email(), token(s.email()), s.conta());
+        Callable<Object> corrigir = http("PUT", "/api/v1/transactions/" + id + "/category",
+                "{\"categoryId\":\"" + categoria + "\"}", agora, "\"0\"");
+
+        List<Object> r = jobPrimeiro ? emFila("accounts", rodada(), corrigir)
+                : emFila("transactions", corrigir, rodada());
+
+        assertThat(r).containsExactlyElementsOf(jobPrimeiro ? List.of(1, 409) : List.of(200, 1));
+        assertThat(coluna("status", id)).isEqualTo("POSTED");
+        assertThat(saldo(s)).isEqualTo("70.0000");
+        exigirInvariante(s);
+    }
+
     // ---- a criação -------------------------------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {"tags", "trilha"})
+    void nao_deve_deixar_resto_quando_a_tag_ou_a_trilha_das_parcelas_falha(String onde) throws Exception {
+        // prova: as tags e a trilha são da mesma transação das linhas e do saldo · mata: tags ou trilha gravadas depois
+        // do commit
+        Sessao s = entrar();
+        String corpo = corpo(s, "90.00", 0, 3).replace("\"installments\":3}",
+                "\"installments\":3,\"tags\":[\"viagem\"]}");
+        boolean tags = onde.equals("tags");
+        falhando("insert", tags ? "transaction_tags" : "audit_log", tags ? "true" : "new.action = "
+                + "'TRANSACTION_CREATED'", () -> {
+                    assertThat(pedir("POST", "/api/v1/transactions", corpo, s.access(), null).statusCode())
+                            .isEqualTo(500);
+                    return null;
+                });
+
+        assertThat(jdbc().queryForObject("select count(*) from transactions where account_id = ?::uuid",
+                Integer.class, s.conta())).isZero();
+        assertThat(saldo(s)).isEqualTo("100.0000");
+    }
 
     @Test
     void nao_deve_deixar_resto_quando_a_terceira_parcela_falha() throws Exception {

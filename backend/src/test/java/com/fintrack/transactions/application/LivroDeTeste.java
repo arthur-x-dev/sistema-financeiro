@@ -76,8 +76,11 @@ final class LivroDeTeste implements TransactionStore {
     final Map<UUID, UUID> donos = new LinkedHashMap<>();
     final Map<UUID, String> fusos = new LinkedHashMap<>();
     final Set<UUID> inativos = new HashSet<>();
-    /** M-0055: o saldo desta conta estoura. */
+    /** M-0055: o saldo desta conta estoura, ou o que a {@code falhaDaConta} disser. */
     UUID contaEstourada;
+    Runnable falhaDaConta = () -> {
+        throw new ConflitoException();
+    };
     /** M-0055: os pedidos de pendentes, com o limite de cada um. */
     final List<Integer> limites = new ArrayList<>();
     int transacoesAbertas;
@@ -95,7 +98,8 @@ final class LivroDeTeste implements TransactionStore {
             int antesDaTrilha = auditados.size();
             try {
                 return acao.doInTransaction(new SimpleTransactionStatus());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
+                // como o TransactionTemplate, que desfaz também no Error
                 linhas.clear();
                 linhas.putAll(antesDasLinhas);
                 saldos.putAll(antesDosSaldos);
@@ -143,7 +147,7 @@ final class LivroDeTeste implements TransactionStore {
     private boolean mover(UUID dono, UUID id, Money delta) {
         passo("saldo:" + id);
         if (id.equals(contaEstourada)) {
-            throw new ConflitoException();
+            falhaDaConta.run();
         }
         if (!(dono.equals(ANA) || dono.equals(BIA)) || id.equals(contaSumida) || !saldos.containsKey(id)) {
             return false;

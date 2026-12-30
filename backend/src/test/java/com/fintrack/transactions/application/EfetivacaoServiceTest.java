@@ -181,6 +181,67 @@ class EfetivacaoServiceTest {
     }
 
     @Test
+    void deve_seguir_depois_de_um_Error_num_item() {
+        // prova: fase 2, 4.2, «falha de um não trava a fila» (o Error da M-0014) · mata: capturar só RuntimeException
+        // no item (o mesmo item para a fila em toda rodada, e as de trás nunca são efetivadas)
+        Transaction ruim = criar(MAIOR, "1.00", "2026-01-20T12:00:00Z");
+        Transaction boa = criar(MENOR, "1.00", "2026-01-21T12:00:00Z");
+        livro.contaEstourada = MAIOR;
+        livro.falhaDaConta = () -> {
+            throw new StackOverflowError("test-erro");
+        };
+        passar(10);
+
+        assertThat(servico.postDue()).isEqualTo(1);
+
+        assertThat(estado(boa)).isEqualTo(Status.POSTED);
+        assertThat(livro.linhas.get(ruim.id())).isEqualTo(ruim);
+    }
+
+    @Test
+    void nao_deve_levar_a_mensagem_da_falha_ao_log() {
+        // prova: a mensagem do banco traz valor e texto · mata: a exceção ou a mensagem dela no WARN
+        criar(MAIOR, "1.00", "2026-01-20T12:00:00Z");
+        livro.contaEstourada = MAIOR;
+        livro.falhaDaConta = () -> {
+            throw new IllegalStateException("test-mensagem-do-banco");
+        };
+        passar(10);
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        Logger raiz = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        raiz.addAppender(log);
+        try {
+            servico.postDue();
+        } finally {
+            raiz.detachAppender(log);
+        }
+
+        assertThat(log.list).isNotEmpty().allSatisfy(e -> {
+            assertThat(e.getFormattedMessage()).doesNotContain("test-mensagem-do-banco");
+            assertThat(e.getThrowableProxy()).isNull();
+        });
+    }
+
+    @Test
+    void deve_mover_o_saldo_pelo_que_a_linha_diz_na_hora_de_efetivar() {
+        // prova: a edição que chega entre a lista e a efetivação vale · mata: saldo pela linha lida antes do update
+        Transaction t = criar(MENOR, "30.00", "2026-01-20T12:00:00Z");
+        passar(10);
+        livro.antesDeEfetivar = id -> {
+            Transaction a = livro.linhas.get(id);
+            livro.linhas.put(id, new Transaction(a.id(), a.accountId(), Money.of("50.00", "BRL"), a.direction(),
+                    a.status(), a.bookedAt(), a.description(), a.merchantName(), a.categoryId(), a.categorySource(),
+                    a.origin(), a.notes(), a.international(), a.createdAt(), 1, a.tags(), null, null));
+        };
+
+        assertThat(servico.postDue()).isEqualTo(1);
+
+        assertThat(estado(t)).isEqualTo(Status.POSTED);
+        assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo("50.00");
+    }
+
+    @Test
     void deve_pegar_em_lotes_e_passar_das_que_falham() {
         // prova: lote com limite e retomada pela posição · mata: sem limite; um lote só por rodada; repetir o primeiro
         // lote (as que falham travam as de trás para sempre)
