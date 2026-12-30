@@ -260,4 +260,29 @@ class RecorrenciaServiceTest {
         assertThatThrownBy(() -> servico.delete(ANA, r.id(), "127.0.0.1"))
                 .isInstanceOf(RecursoNaoEncontradoException.class);
     }
+
+    @Test
+    void nao_deve_mexer_na_proxima_data_da_encerrada_que_continua_encerrada() {
+        // prova: só a que volta a valer avança · mata: retomada em qualquer edição da encerrada
+        Recurrence r = livro.semear(ANA, Frequency.MONTHLY, "2025-10-31", "2025-10-31", null);
+        livro.linhas.put(r.id(), LivroDeRecorrencias.com(r, dia("2025-11-30"), null, 0));
+
+        Recurrence gravada = servico.update(mudanca(r, 0, null, Money.of("45.00", "BRL"), null, null, null, null,
+                Set.of()));
+
+        assertThat(gravada.nextDate()).isEqualTo(dia("2025-11-30"));
+    }
+
+    @Test
+    void deve_distinguir_a_categoria_pedida_que_nao_existe_da_que_sumiu_no_meio() {
+        // prova: a pedida é 400 no campo; a que a linha já tinha e sumiu é 409 · mata: gravar sem a categoria travada;
+        // 400 em categoryId a quem só mudou o sentido
+        Recurrence r = livro.semear(ANA, Frequency.MONTHLY, "2026-02-10", null, UUID.randomUUID());
+
+        recusa(() -> servico.update(mudanca(r, 0, null, null, null, UUID.randomUUID(), null, null, Set.of())),
+                "categoryId");
+        assertThatThrownBy(() -> servico.update(mudanca(r, 0, null, null, Direction.CREDIT, null, null, null,
+                Set.of()))).isInstanceOf(ConflitoException.class);
+        assertThat(livro.linhas.get(r.id())).isEqualTo(r);
+    }
 }

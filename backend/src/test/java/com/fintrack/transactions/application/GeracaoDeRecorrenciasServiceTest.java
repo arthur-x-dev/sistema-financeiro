@@ -240,4 +240,17 @@ class GeracaoDeRecorrenciasServiceTest {
         assertThat(r.toString()).doesNotContain("test-descricao-reservada", "test-loja", "30.00");
         assertThat(List.of(r).toString()).contains(r.id().toString());
     }
+
+    @Test
+    void deve_pular_sem_aviso_a_excluida_depois_de_listada(CapturedOutput saida) {
+        // prova: excluída no meio da rodada não lança nem é falha · mata: usar a linha sem ver se ainda existe
+        Recurrence uma = livro.semear(ANA, Frequency.WEEKLY, "2026-01-05", null, null);
+        Recurrence outra = livro.semear(ANA, Frequency.WEEKLY, "2026-01-05", null, null);
+        livro.aoLancar = c -> livro.linhas.remove(
+                c.occurrence().recurrenceId().equals(uma.id()) ? outra.id() : uma.id());
+
+        assertThat(rodada("2026-01-05T15:00:00Z")).isEqualTo(1);
+
+        assertThat(saida.getAll()).doesNotContain(uma.id().toString(), outra.id().toString());
+    }
 }

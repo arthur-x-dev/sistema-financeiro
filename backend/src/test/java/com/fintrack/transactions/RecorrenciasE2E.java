@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -263,6 +264,32 @@ class RecorrenciasE2E {
         Response pagina = pedido(api, s).get(ROTA + "?size=1&page=1&sort=createdAt,asc");
         assertThat(ids(pagina)).containsExactly(antes);
         assertThat(pagina.jsonPath().getInt("page.totalElements")).isEqualTo(2);
+    }
+
+    @Test
+    void deve_ordenar_de_tras_para_frente_e_desempatar_pelo_id(ApiClient api) {
+        // prova: desc nos três campos, com o empate crescente pelo id · mata: desc ignorado; empate sem o id ou
+        // decrescente
+        Sessao s = entrar(api);
+        String primeira = criada(api, s, corpo(s, "test-x", hoje().plusDays(10)));
+        relogio.avancar(Duration.ofSeconds(1));
+        String segunda = criada(api, s, corpo(s, "test-x", hoje().plusDays(10)));
+        relogio.avancar(Duration.ofSeconds(1));
+        String terceira = criada(api, s, corpo(s, "test-y", hoje().plusDays(20)));
+        // gravada por último e com o menor id: sem o desempate, a ordem da tabela a poria depois das outras
+        String menor = "00000000" + UUID.randomUUID().toString().substring(8);
+        assertThat(jdbc.update("insert into recurrences (id, user_id, account_id, amount, currency, direction, "
+                + "description, rrule, next_occurrence, created_at, updated_at, version) select cast(? as uuid), "
+                + "user_id, account_id, amount, currency, direction, description, rrule, next_occurrence, created_at, "
+                + "updated_at, version from recurrences where id = cast(? as uuid)", menor, primeira)).isEqualTo(1);
+
+        assertThat(ids(pedido(api, s).get(ROTA))).containsExactly(menor, primeira, segunda, terceira);
+        assertThat(ids(pedido(api, s).get(ROTA + "?sort=nextDate,desc")))
+                .containsExactly(terceira, menor, primeira, segunda);
+        assertThat(ids(pedido(api, s).get(ROTA + "?sort=description,desc")))
+                .containsExactly(terceira, menor, primeira, segunda);
+        assertThat(ids(pedido(api, s).get(ROTA + "?sort=createdAt,desc")))
+                .containsExactly(terceira, segunda, menor, primeira);
     }
 
     @Test

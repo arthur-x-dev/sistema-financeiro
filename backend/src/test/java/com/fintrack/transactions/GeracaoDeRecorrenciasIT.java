@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.shared.money.Money;
 import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.ConflitoException;
+import com.fintrack.shared.problem.RecursoNaoEncontradoException;
 import com.fintrack.testsupport.Awaits;
 import com.fintrack.testsupport.BancoProprio;
 import com.fintrack.testsupport.Cadastros;
@@ -371,6 +372,42 @@ class GeracaoDeRecorrenciasIT {
         assertThat(ocorrencias(r)).singleElement()
                 .satisfies(o -> assertThat(o.get("category_id")).isNull());
         assertThat(coluna("category_id", r)).isNull();
+        exigirInvariante(s.conta());
+    }
+
+    @Test
+    void deve_responder_404_a_edicao_que_perde_para_a_exclusao() throws Exception {
+        // prova: a linha que sumiu entre a leitura e a escrita é 404 · mata: 409 para toda escrita sem linha; edição
+        // que grava na excluída
+        Sessao s = entrar();
+        UUID r = semanal(s, hoje().plusDays(3), null);
+        Callable<Object> excluir = () -> {
+            exclusao.delete(s.usuario(), r, null);
+            return "excluida";
+        };
+        Callable<Object> editar = () -> {
+            try {
+                return edicao.update(mudanca(s, r, 0, null, "50.00")).version();
+            } catch (RecursoNaoEncontradoException e) {
+                return "inexistente";
+            }
+        };
+
+        assertThat(emFila("recurrences", excluir, editar)).containsExactly("excluida", "inexistente");
+        assertThat(coluna("amount::text", r)).isEqualTo("30.0000");
+    }
+
+    @Test
+    void deve_alcancar_as_que_passam_do_primeiro_lote() throws Exception {
+        // prova: a segunda página da lista contra o banco · mata: posição aplicada ao contrário; ordem por id perdida
+        Sessao s = entrar();
+        UUID modelo = semanal(s, hoje(), null);
+        jdbc().update("insert into recurrences (id, user_id, account_id, amount, currency, direction, description, "
+                + "rrule, next_occurrence, created_at, updated_at, version) select gen_random_uuid(), user_id, "
+                + "account_id, amount, currency, direction, description, rrule, next_occurrence, created_at, "
+                + "updated_at, 0 from recurrences, generate_series(1, 100) where id = ?", modelo);
+
+        assertThat(geracao.generateDue()).isEqualTo(101);
         exigirInvariante(s.conta());
     }
 

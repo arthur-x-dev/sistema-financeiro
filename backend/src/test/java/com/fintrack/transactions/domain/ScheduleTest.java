@@ -1,12 +1,14 @@
 package com.fintrack.transactions.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** M-0056: as datas de uma recorrência, sempre a partir da primeira. */
 class ScheduleTest {
@@ -41,5 +43,27 @@ class ScheduleTest {
     void deve_seguir_a_frequencia_a_partir_da_primeira_data(Frequency frequencia, String primeira, String esperadas) {
         assertThat(sequencia(frequencia, primeira, esperadas.split(" ").length))
                 .containsExactly(esperadas.split(" "));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "WEEKLY|2026-01-31|FREQ=WEEKLY",
+        "MONTHLY|2026-01-31|FREQ=MONTHLY;BYMONTHDAY=31",
+        "YEARLY|2028-02-29|FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"})
+    void deve_gravar_a_ancora_na_rrule_e_le_la_de_volta(Frequency frequencia, String primeira, String rrule) {
+        // prova: o que vai para a coluna é a mesma regra na volta · mata: mês e dia trocados; âncora fora do texto ou
+        // perdida na leitura
+        Schedule agenda = Schedule.of(frequencia, LocalDate.parse(primeira));
+
+        assertThat(agenda.rrule()).isEqualTo(rrule);
+        assertThat(Schedule.parse(rrule)).isEqualTo(agenda);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "FREQ=DAILY", "freq=weekly", "FREQ=WEEKLY;INTERVAL=2",
+        "FREQ=MONTHLY;BYMONTHDAY=-1", "FREQ=MONTHLY;BYMONTHDAY=31;COUNT=2", "BYMONTHDAY=1;FREQ=MONTHLY"})
+    void deve_recusar_a_regra_que_nao_e_nossa(String rrule) {
+        // prova: parte desconhecida não é ignorada · mata: casar só o começo do texto (INTERVAL=2 viraria toda semana)
+        assertThatThrownBy(() -> Schedule.parse(rrule)).isInstanceOf(IllegalArgumentException.class);
     }
 }
