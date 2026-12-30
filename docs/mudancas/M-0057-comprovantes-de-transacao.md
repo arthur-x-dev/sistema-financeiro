@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0057», com a seção 1, as 4.2 e 4.5,
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: fd6c83f
-ultimo_commit:
+ultimo_commit: 8500031
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/*/attachments/**
   - backend/src/main/java/com/fintrack/transactions/infrastructure/OuvintesDasTransacoesJdbc.java   # só a ordem do expurgo
@@ -54,6 +54,8 @@ testes:
   - backend/src/test/java/com/fintrack/migration/IndicesERestricoesIT.java
   - backend/src/test/java/com/fintrack/build/EsquemaDocumentadoTest.java
   - backend/src/test/java/com/fintrack/build/ComposeEstaticoTest.java
+  # ampliado na execução: o teste só sabia ler corpo `application/json`
+  - backend/src/test/java/com/fintrack/contract/ContratoPublicadoTest.java
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
