@@ -2,10 +2,10 @@
 id: M-0049
 titulo: Criar, ver, editar e apagar uma transação manual, com o saldo da conta sempre certo
 origem: docs/fases/fase-2.md, seção «M-0049», com as regras da seção 1, as 4.2, 4.4 e 4.5 e as decisões D1 a D9 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c6e6791
-ultimo_commit: 70c57f4
+ultimo_commit: 7a152f9
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/accounts/application/**      # porta que move o saldo
@@ -223,11 +223,11 @@ Nenhuma muda ADR.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'TransacaoServiceTest,SaldoPropriedadeTest,TransacoesWebTest,MovimentoDeSaldoTest,TravaDaCategoriaTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest,EsquemaDocumentadoTest,ArchitectureRulesTest'` passa
-- [ ] `task test:filtro -- 'SaldoConcorrenteIT,TransacoesE2E,TransacaoNaPortaIT,LgpdColetaIT,LgpdExpurgoIT,IndicesERestricoesIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
-- [ ] depois de 20 lançamentos simultâneos na mesma conta, `balance` é a abertura mais a soma
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'TransacaoServiceTest,SaldoPropriedadeTest,TransacoesWebTest,MovimentoDeSaldoTest,TravaDaCategoriaTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest,EsquemaDocumentadoTest,ArchitectureRulesTest'` passa
+- [x] `task test:filtro -- 'SaldoConcorrenteIT,TransacoesE2E,TransacaoNaPortaIT,LgpdColetaIT,LgpdExpurgoIT,IndicesERestricoesIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
+- [x] depois de 20 lançamentos simultâneos na mesma conta, `balance` é a abertura mais a soma
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
@@ -308,3 +308,22 @@ atual, os dois primeiros passam (6/6 e 43/43) e o terceiro fica vermelho só nas
   uma frase, a corrigir junto do item 1.
 - Sem caso próprio: fusos `Pacific/Kiritimati` e `Pacific/Pago_Pago` e horário de verão (o código usa a regra do fuso, e
   Tóquio e Honolulu já matam o fuso fixo); ouvintes e SQL seguem fora do gate de mutação.
+
+### Segundo confronto
+
+**CONFORME.** Conferida só a diferença `e71c72e..82a9c4d`: o conserto do item 1, o texto de `openapi.contas.editar.409`
+(com o `api.yml`) e a emenda do primeiro confronto.
+
+- **As duas datas extremas:** 400 em `bookedAt` na rota, no `POST` e no `PATCH`, sem gravar nada.
+- **Intervalo não estreitou:** em `Pacific/Kiritimati` e `Pacific/Pago_Pago` o último segundo de hoje entra e o seguinte
+  não; nesses dois e em `Asia/Tokyo` o primeiro instante de 1900 entra e o segundo anterior não.
+- **Mutantes:** sem a guarda nova, reprovam as duas linhas extremas e o caso da rota (500); guarda do piso sem a folga de
+  fuso, reprova o piso em `Asia/Tokyo`. `sha256` conferido na restauração.
+- **409 da conta:** o texto agora diz versão ou limite do saldo, como o código.
+
+**Casos acrescentados:** quatro linhas de fuso e `deve_comecar_o_piso_no_primeiro_instante_de_1900_no_fuso_da_pessoa` em
+`TransacaoServiceTest`; `deve_responder_400_na_data_que_o_calendario_nao_representa` em `TransacoesE2E`. Com eles,
+`TransacaoServiceTest` passa 44/44, `TransacoesE2E` 10/10 e `task lint` fica verde. A suíte completa é do loop principal.
+
+**Rodados pelo loop principal em 2026-12-30, com o conserto:** `task cover` (2045 e 770 testes, cobertura atendida), `task mutation:diff`
+(274 de 325, 84%), `task lint` e `task api:check` verdes.
