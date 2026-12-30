@@ -2,8 +2,8 @@
 id: M-0065
 titulo: Criar ou adotar a conta local de cada conta que vem da conexão bancária, com o saldo do banco
 origem: docs/fases/fase-3.md, seção «M-0065», com a 5.1 (regra 7) e as decisões D4 e D5 (aprovadas pelo Arthur em 2026-12-30)
-status: expectativa
-expectativa_commit:
+status: em-execucao
+expectativa_commit: 213fcdd
 arquivos:
   - backend/src/main/java/com/fintrack/accounts/**
   - backend/src/main/resources/db/migration/V18__*.sql
