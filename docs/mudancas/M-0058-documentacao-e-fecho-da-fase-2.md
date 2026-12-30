@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0058», e os itens da M-0058 no TODO.m
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8d4dd37
-ultimo_commit: 8a6cb8d
+ultimo_commit: 34bd27d
 arquivos:
   - README.md
   - docs/security.md
