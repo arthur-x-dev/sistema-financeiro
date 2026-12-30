@@ -320,6 +320,23 @@ class AnexosE2E {
         assertThat(r.texto("$.fileName")).isEqualTo(nome);
     }
 
+    // prova: os 255 pontos de código mais caros (4 bytes cada) cabem, e o que passa deles é cortado, não recusado ·
+    // mata: teto de cabeçalho de parte curto demais (1 KB)
+    @Test
+    void deve_cortar_em_255_o_nome_muito_longo_em_vez_de_recusar() throws IOException {
+        Pessoa ana = api.pessoa();
+        UUID transacao = api.transacao(ana);
+        String recibo = "\uD83E\uDDFE";
+
+        Resposta justo = api.anexar(ana, transacao, recibo.repeat(255), pdf());
+        Resposta longo = api.anexar(ana, transacao, recibo.repeat(600), pdf());
+
+        assertThat(justo.status()).as(justo.corpo()).isEqualTo(201);
+        assertThat(justo.texto("$.fileName")).isEqualTo(recibo.repeat(255));
+        assertThat(longo.status()).as(longo.corpo()).isEqualTo(201);
+        assertThat(longo.texto("$.fileName")).isEqualTo(recibo.repeat(255));
+    }
+
     // prova: fora da rota de envio, o corpo multipart grande demais que o Tomcat lê é 413 com o código do 413 (ADR-0004,
     // C2) · mata: InvalidParameterException de status 413 caindo em request-rejected
     @Test
