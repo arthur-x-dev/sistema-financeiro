@@ -123,6 +123,7 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | POST | `/api/v1/categories` | USER |
 | PATCH | `/api/v1/categories/{id}` | USER |
 | DELETE | `/api/v1/categories/{id}` | USER |
+| GET | `/api/v1/transactions` | USER |
 | POST | `/api/v1/transactions` | USER |
 | GET | `/api/v1/transactions/{id}` | USER |
 | PATCH | `/api/v1/transactions/{id}` | USER |

@@ -2,13 +2,17 @@ package com.fintrack.transactions.api;
 
 import com.fintrack.shared.openapi.ExemploDeCampo;
 import com.fintrack.shared.openapi.Problema;
+import com.fintrack.shared.paging.Pagina;
+import com.fintrack.shared.paging.PedidoDePagina;
 import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.domain.Direction;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -21,7 +25,12 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.security.Principal;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,6 +45,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,17 +62,92 @@ public class TransactionController {
     /** Exatamente a forma que o {@code GET} manda; 18 dígitos cabem num {@code long}. */
     private static final Pattern ETAG = Pattern.compile("\"(0|[1-9][0-9]{0,17})\"");
 
+    private static final Set<String> ORDENAVEIS = Set.of("bookedAt", "amount", "description");
+    private static final String ORDEM_PADRAO = "bookedAt,desc";
+    /** O mesmo teto da busca de contas. */
+    private static final int BUSCA_MAXIMA = 254;
+    /** Quatro dígitos no ano: o {@code LocalDate} sozinho aceitaria mais, com sinal. */
+    private static final Pattern DIA = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    /** Sem sinal nem expoente, que o {@code BigDecimal} aceitaria; até a escala da coluna. */
+    private static final Pattern VALOR = Pattern.compile("\\d{1,12}(\\.\\d{1,4})?");
+
     private final CreateTransaction criacao;
     private final FindTransaction leitura;
     private final UpdateTransaction edicao;
     private final DeleteTransaction exclusao;
+    private final SearchTransactions busca;
 
     public TransactionController(CreateTransaction criacao, FindTransaction leitura, UpdateTransaction edicao,
-            DeleteTransaction exclusao) {
+            DeleteTransaction exclusao, SearchTransactions busca) {
         this.criacao = criacao;
         this.leitura = leitura;
         this.edicao = edicao;
         this.exclusao = exclusao;
+        this.busca = busca;
+    }
+
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "listarTransacoes", summary = "openapi.transacoes.listar.resumo",
+            description = "openapi.transacoes.listar.descricao", security = @SecurityRequirement(name = "bearer"))
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "openapi.transacoes.listar.200", useReturnTypeSchema = true,
+                content = @Content(mediaType = "application/json",
+                        examples = @ExampleObject(name = "transacoes", value = EXEMPLO_LISTA))),
+        @ApiResponse(responseCode = "400", description = "openapi.transacoes.listar.400",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "401", description = "openapi.eu.401",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
+    })
+    @ExemploDeCampo(campo = "size", chave = "validation.paginacao")
+    Pagina<TransactionResponse> listar(Principal quem,
+            @Parameter(description = "openapi.transacoes.listar.page", example = "0")
+            @RequestParam(name = "page", required = false) Integer page,
+            @Parameter(description = "openapi.transacoes.listar.size", example = "20")
+            @RequestParam(name = "size", required = false) Integer size,
+            @Parameter(description = "openapi.transacoes.listar.sort", example = ORDEM_PADRAO)
+            @RequestParam(name = "sort", required = false) String sort,
+            // sem exemplo nos dias: o YAML publicado o leria como data, e a conferência do snapshot acusaria diferença
+            @Parameter(description = "openapi.transacoes.listar.from",
+                    schema = @Schema(type = "string", format = "date"))
+            @RequestParam(name = "from", required = false) String from,
+            @Parameter(description = "openapi.transacoes.listar.to",
+                    schema = @Schema(type = "string", format = "date"))
+            @RequestParam(name = "to", required = false) String to,
+            // sem exemplo nos dois ids: um id inventado seria recusado por qualquer pessoa
+            @Parameter(description = "openapi.transacoes.listar.accountId")
+            @RequestParam(name = "accountId", required = false) UUID accountId,
+            @Parameter(description = "openapi.transacoes.listar.categoryId")
+            @RequestParam(name = "categoryId", required = false) UUID categoryId,
+            // o exemplo é lido como JSON: sem a segunda camada de aspas, o valor em texto sairia como número
+            @Parameter(description = "openapi.transacoes.listar.minAmount", example = "\"10.00\"")
+            @RequestParam(name = "minAmount", required = false) String minAmount,
+            @Parameter(description = "openapi.transacoes.listar.maxAmount", example = "\"500.00\"")
+            @RequestParam(name = "maxAmount", required = false) String maxAmount,
+            @Parameter(description = "openapi.transacoes.listar.q", example = "mercado")
+            @RequestParam(name = "q", required = false) String q,
+            @Parameter(description = "openapi.transacoes.listar.filtro-status", schema = @Schema(type = "string",
+                    allowableValues = {"PENDING", "POSTED"}), example = "POSTED")
+            @RequestParam(name = "status", required = false) String status,
+            @Parameter(description = "openapi.transacoes.listar.filtro-direction", schema = @Schema(type = "string",
+                    allowableValues = {"CREDIT", "DEBIT"}), example = "DEBIT")
+            @RequestParam(name = "direction", required = false) String direction) {
+        PedidoDePagina pedido = PedidoDePagina.de(page, size, sort == null || sort.isBlank() ? ORDEM_PADRAO : sort,
+                ORDENAVEIS);
+        LocalDate primeiro = dia("from", from);
+        LocalDate ultimo = dia("to", to);
+        if (primeiro != null && ultimo != null && ultimo.isBefore(primeiro)) {
+            throw new CampoInvalidoException("to", "validation.intervalo-de-dias");
+        }
+        BigDecimal minimo = valor("minAmount", minAmount);
+        BigDecimal maximo = valor("maxAmount", maxAmount);
+        if (minimo != null && maximo != null && maximo.compareTo(minimo) < 0) {
+            throw new CampoInvalidoException("maxAmount", "validation.intervalo-de-valores");
+        }
+        Pagina<Transaction> achadas = busca.search(new SearchTransactions.Query(dono(quem), pedido, primeiro, ultimo,
+                accountId, categoryId, minimo, maximo, texto(q),
+                opcao("status", status, Transaction.Status.values()),
+                opcao("direction", direction, Direction.values())));
+        return new Pagina<>(achadas.content().stream().map(TransactionResponse::de).toList(), achadas.page());
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -174,6 +259,51 @@ public class TransactionController {
         exclusao.delete(dono(quem), id, http.getRemoteAddr());
     }
 
+    private static LocalDate dia(String campo, String texto) {
+        if (texto == null || texto.isEmpty()) {
+            return null;
+        }
+        if (!DIA.matcher(texto).matches()) {
+            throw new CampoInvalidoException(campo, "validation.dia");
+        }
+        try {
+            return LocalDate.parse(texto);
+        } catch (DateTimeException e) {
+            throw new CampoInvalidoException(campo, "validation.dia");
+        }
+    }
+
+    private static BigDecimal valor(String campo, String texto) {
+        if (texto == null || texto.isEmpty()) {
+            return null;
+        }
+        if (!VALOR.matcher(texto).matches()) {
+            throw new CampoInvalidoException(campo, "validation.valor-do-filtro");
+        }
+        return new BigDecimal(texto);
+    }
+
+    private static String texto(String q) {
+        if (q == null) {
+            return null;
+        }
+        // o Postgres não guarda U+0000 em texto
+        if (q.length() > BUSCA_MAXIMA || q.indexOf('\0') >= 0) {
+            throw new CampoInvalidoException("q", "validation.busca");
+        }
+        return q.isBlank() ? null : q;
+    }
+
+    private static <E extends Enum<E>> E opcao(String campo, String texto, E[] aceitas) {
+        if (texto == null || texto.isEmpty()) {
+            return null;
+        }
+        return Arrays.stream(aceitas)
+                .filter(opcao -> opcao.name().equals(texto))
+                .findFirst()
+                .orElseThrow(() -> new CampoInvalidoException(campo, "validation.tipo"));
+    }
+
     private static UUID dono(Principal quem) {
         return UUID.fromString(quem.getName());
     }
@@ -206,4 +336,7 @@ public class TransactionController {
              "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado", "merchantName": "Mercado",
              "categorySource": "NONE", "origin": "MANUAL", "international": false, "version": 0,
              "createdAt": "2026-01-15T12:00:00Z"}""";
+
+    private static final String EXEMPLO_LISTA = "{\"content\": [" + EXEMPLO
+            + "], \"page\": {\"number\": 0, \"size\": 20, \"totalElements\": 1, \"totalPages\": 1}}";
 }
