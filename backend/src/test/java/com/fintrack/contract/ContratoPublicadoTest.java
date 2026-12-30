@@ -363,6 +363,8 @@ class ContratoPublicadoTest {
         assertThat(texto).containsPattern("regra[^.;]{0,60}(casa|casar|vale|vence|combina)");
         assertThat(texto).containsPattern("(menos de (3|três)|(3|três) caracteres)");
         assertThat(texto).containsPattern("(sentido|direção)[^.;]{0,40}(opost|contrári)|(opost|contrári)[^.;]{0,40}(sentido|direção)");
+        // mata: o texto sem a exceção da correção anterior pelo outro campo
+        assertThat(texto).containsPattern("outra correção[^.;]{0,120}(mais longo|vence|prevalece)");
         // o que o texto já prometia continua
         assertThat(texto).contains("if-match").contains("saldo").containsPattern("anteriores não mudam");
     }

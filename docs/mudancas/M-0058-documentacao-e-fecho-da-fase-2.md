@@ -140,4 +140,36 @@ asserções do script são satisfatíveis, ele foi rodado com `DOCS_RAIZ` sobre 
 - [ ] o job `smoke` do CI verde no PR, com «baixar depois de recriar o app: 200, bytes iguais» no log
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+**DIVERGE** (2026-12-30). Causa proposta: **E**, a confirmar pelo Arthur. A ficha, a partir do item do `TODO.md`, listou três
+exceções da correção de categoria, o código tem uma quarta, e o diff seguiu a ficha.
+
+**O texto falso.** `openapi.transacoes.categorizar.descricao`: «As próximas sem categoria, com o mesmo estabelecimento ou,
+sem ele, com a mesma descrição, nascem com a escolhida, salvo quando…». Falta: outra regra **aprendida**, do outro campo,
+também casa e vence. As aprendidas têm a mesma prioridade (100) e o desempate é o padrão mais longo, depois o menor id
+(`CategorizationService.VITORIA`), sem olhar o campo. Exemplo: corrige-se para A um lançamento sem estabelecimento, de
+descrição «Assinatura mensal do clube»; depois, para B, um com estabelecimento «Clube» e a mesma descrição. O seguinte,
+igual, nasce com A. Provado por leitura do código (o desempate já é coberto pelo `CategorizadorTest`), não por execução.
+Correção: acrescentar a exceção «quando uma correção anterior pelo outro campo (descrição ou estabelecimento) também casa
+e tem o texto mais longo ou, no empate, é mais antiga», nos dois bundles, e rodar `task api:export`.
+
+**Imprecisões, sem decidir o veredito** (`docs/security.md`):
+- «Todo valor viaja como texto, junto da moeda»: os filtros `minAmount` e `maxAmount` vão sem moeda e aceitam até 4 casas.
+  Sugestão: «Nos corpos, todo valor…».
+- «O arquivo que não sair fica no disco, com registro no log»: a primeira falha interrompe a remoção, e ficam também os
+  seguintes; se o processo cair entre o commit e a remoção, não há registro.
+- «A trilha… nunca valores»: vale para os lançamentos; consentimento e cadastro gravam finalidade, versão e papéis.
+- Na tabela, «Data mais distante de um lançamento» não vale para as parcelas seguintes; o texto da seção já o diz.
+
+**Conferido no código, sem refutação:** saldo relativo, sem leitura antes; pendente fora do saldo; transferência; exclusão
+de conta (transação excluída não segura); parcelas (sobra, dia 31); recorrências (60 por rodada, unicidade da ocorrência,
+retomada); comprovantes (dono e 404, transação excluída, nome fora da trilha); exportação (coletor por `user_id`, sem as
+categorias do sistema) e expurgo (todas as tabelas com `user_id` das migrations); constantes da tabela; README; o texto
+do par. Nenhum teste mudou depois do commit da expectativa.
+
+**`smoke.sh`, por leitura:** não achei falso verde. Variáveis definidas antes do uso; `$trabalho` só é apagado depois do
+último uso; o token do passo 7 segue válido no passo 11 (a revogação é por `jti`, e a troca e a redefinição de senha não o
+atingem; validade de 15 min); o passo 11 falha sem o volume ou com a pasta fora dele; nenhum segredo vai ao log.
+Lacunas: o passo 11 descarta a saída e o erro do `docker compose up`, e o job não imprime o log do app, o que dificulta
+depurar no CI; um volume anônimo no lugar do nomeado passaria.
+
+**Não conferido:** `task test`, `task lint`, `task api:check` (a suíte roda fora deste confronto) e o `smoke` (só no CI).
