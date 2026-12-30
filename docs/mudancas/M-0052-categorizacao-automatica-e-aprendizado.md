@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0052», com a seção «M-0051», as s
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 0a89707
-ultimo_commit:
+ultimo_commit: 9ea2620
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/categories/application/**      # porta do motor, porta de aprendizado, serviços
