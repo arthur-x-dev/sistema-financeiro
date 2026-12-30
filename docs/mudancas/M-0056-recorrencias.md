@@ -2,7 +2,7 @@
 id: M-0056
 titulo: Cadastrar um lançamento que se repete e criá-lo por job no dia
 origem: docs/fases/fase-2.md, seção «M-0056», com as seções 1, 4.2 e 4.5 e as decisões D2, D5, D8 e D9
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c255eb8
 ultimo_commit: 4148212
@@ -217,11 +217,11 @@ ocorrência para esta ficha: `occurrence_date`.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- '*Recorrencia*Test,ScheduleTest,OcorrenciaServiceTest,ContratoPublicadoTest'` passa
-- [ ] `task test:filtro -- 'RecorrenciasE2E,GeracaoDeRecorrenciasIT,MigracaoSobreDadosIT'` passa
-- [ ] Três semanas paradas e uma rodada criam três transações, cada uma no seu dia, e o saldo acompanha
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml` e `schema.yml` no mesmo commit
+- [x] `task test:filtro -- '*Recorrencia*Test,ScheduleTest,OcorrenciaServiceTest,ContratoPublicadoTest'` passa
+- [x] `task test:filtro -- 'RecorrenciasE2E,GeracaoDeRecorrenciasIT,MigracaoSobreDadosIT'` passa
+- [x] Três semanas paradas e uma rodada criam três transações, cada uma no seu dia, e o saldo acompanha
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml` e `schema.yml` no mesmo commit
 
 ## Confronto
 **2026-12-30, `qa-tester`, sobre `c255eb8..9b6472e`: DIVERGE.** Causa proposta, a confirmar pelo Arthur: `I`, com `E`
@@ -281,3 +281,5 @@ que continua encerrada; a categoria pedida que não existe e a que sumiu no meio
 o segundo lote do job no banco; e a listagem descendente com desempate por `id`. Fecham a lacuna da ordem, conferida com o
 mutante sem o desempate (morto). Fica de fora o `default` da ordem, que a borda não deixa alcançar. `parse` aceita
 `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia; só o `CHECK` da V16 impede que isso chegue a ele.
+
+**Suíte completa, loop principal, já junta com a M-0057 fechada:** `cover` 2808 + 1060, `lint` e `api:check` verdes; `mutation:diff` 509 de 566 (90%).
