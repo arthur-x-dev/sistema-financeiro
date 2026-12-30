@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -25,6 +26,7 @@ class TransactionStoreJdbc implements TransactionStore {
     static final String COLUNAS = "id, account_id, amount, currency, direction, status, booked_at, "
             + "description, merchant_name, category_id, category_source, origin, notes, international, created_at, "
             + "version, transfer_group_id, installment_group_id, installment_number, installment_total, "
+            + "recurrence_id, occurrence_date, "
             // subconsulta, e não join: nenhuma linha da transação se repete
             + "array(select t.name from transaction_tags tt join tags t on t.id = tt.tag_id and t.user_id = tt.user_id "
             + "where tt.transaction_id = transactions.id and tt.user_id = transactions.user_id "
@@ -33,8 +35,8 @@ class TransactionStoreJdbc implements TransactionStore {
     private static final String INSERE = "insert into transactions (id, user_id, account_id, amount, currency, "
             + "direction, status, booked_at, description, merchant_name, category_id, category_source, origin, notes, "
             + "international, created_at, updated_at, created_by, version, transfer_group_id, installment_group_id, "
-            + "installment_number, installment_total) "
-            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "installment_number, installment_total, recurrence_id, occurrence_date) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String LE = "select " + COLUNAS
             + " from transactions where id = ? and user_id = ? and deleted_at is null";
@@ -105,11 +107,14 @@ class TransactionStoreJdbc implements TransactionStore {
     public void insert(UUID userId, Transaction t) {
         Timestamp criada = Timestamp.from(t.createdAt());
         Transaction.Installment parcela = t.installment();
+        Transaction.Occurrence ocorrencia = t.occurrence();
         jdbc.update(INSERE, t.id(), userId, t.accountId(), t.amount().amount(), t.amount().currency().code(),
                 t.direction().name(), t.status().name(), emUtc(t.bookedAt()), t.description(), t.merchantName(),
                 t.categoryId(), t.categorySource().name(), t.origin().name(), t.notes(), t.international(), criada,
                 criada, userId, t.version(), t.transferGroupId(), parcela == null ? null : parcela.groupId(),
-                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total());
+                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total(),
+                ocorrencia == null ? null : ocorrencia.recurrenceId(),
+                ocorrencia == null ? null : ocorrencia.date());
     }
 
     @Override
@@ -197,13 +202,19 @@ class TransactionStoreJdbc implements TransactionStore {
                 Transaction.CategorySource.valueOf(rs.getString("category_source")),
                 Transaction.Origin.valueOf(rs.getString("origin")), rs.getString("notes"),
                 rs.getBoolean("international"), rs.getTimestamp("created_at").toInstant(), rs.getLong("version"),
-                textos(rs.getArray("tags")), rs.getObject("transfer_group_id", UUID.class), parcela(rs));
+                textos(rs.getArray("tags")), rs.getObject("transfer_group_id", UUID.class), parcela(rs), ocorrencia(rs));
     }
 
     private static Transaction.Installment parcela(ResultSet rs) throws SQLException {
         UUID grupo = rs.getObject("installment_group_id", UUID.class);
         return grupo == null ? null : new Transaction.Installment(grupo, rs.getInt("installment_number"),
                 rs.getInt("installment_total"));
+    }
+
+    private static Transaction.Occurrence ocorrencia(ResultSet rs) throws SQLException {
+        UUID recorrencia = rs.getObject("recurrence_id", UUID.class);
+        return recorrencia == null ? null
+                : new Transaction.Occurrence(recorrencia, rs.getObject("occurrence_date", LocalDate.class));
     }
 
     private static Pending pendente(ResultSet rs, int linha) throws SQLException {

@@ -44,10 +44,13 @@ exigir_secao() {
   secao "$1" "$2" | grep -Evq '^[[:space:]]*($|#)' || falha "${1#"$DOCS_RAIZ"/}: seção ausente ou vazia: '## $2'"
 }
 for titulo in 'Senhas' 'Tokens de acesso' 'Cookie de refresh' 'Rotação e reuso' 'Rate limit' 'Redis fora do ar' \
-  'Matriz de autorização' 'LGPD e retenção' 'Tempos e limites' 'Entrada e respostas' 'Riscos declarados'; do
+  'Matriz de autorização' 'LGPD e retenção' 'Tempos e limites' 'Entrada e respostas' 'Riscos declarados' \
+  'Dinheiro e saldo' 'Recorrências e parcelas' 'Comprovantes'; do
   exigir_secao "$SEG" "$titulo"
 done
 exigir_secao "$README" "$ROTEIRO"
+RESUMO='Contas, lançamentos e comprovantes'
+exigir_secao "$README" "$RESUMO"
 
 # --- 2. alvos do task -------------------------------------------------------------------------------------------------
 alvos="$(awk '/^tasks:/ { t = 1; next } t && /^  [a-z][a-z0-9:_-]*:[ \t]*$/ { sub(/^  /, ""); sub(/:[ \t]*$/, ""); print }' Taskfile.yml)"
@@ -175,6 +178,106 @@ item 'Cadastros por IP por hora' "$(padrao FINTRACK_SIGNUP_LIMIT_PER_IP)"
 item 'Pedidos de redefinição por IP por hora' "$(padrao FINTRACK_FORGOT_LIMIT_PER_IP)"
 item 'Pedidos de redefinição por e-mail por hora' "$(inteiro $JAVA/auth/infrastructure/ratelimit/TetosDasCotas.java ESQUECI_POR_HORA_POR_EMAIL)"
 item 'Tamanho da senha nova' "$(tamanho)"
+
+# Fase 2 (M-0058). mata: limite novo fora da tabela, ou diferente do código
+TX="$JAVA/transactions"
+mib="$(sed -nE 's/^[ \t]*max-file-size:[ \t]*([0-9]+)MB[ \t]*$/\1/p' backend/src/main/resources/application.yml)"
+parcelas_min="$(sed -nE 's/.*@Min\(value = ([0-9]+), message = "\{validation\.parcelas\}"\).*/\1/p' $TX/api/CreateTransactionRequest.java)"
+parcelas_max="$(sed -nE 's/.*@Max\(value = ([0-9]+), message = "\{validation\.parcelas\}"\).*/\1/p' $TX/api/CreateTransactionRequest.java)"
+anos="$(inteiro $TX/application/TransactionService.java ANOS_ADIANTE)"
+[ "$anos" = "$(inteiro $TX/application/RecurrenceService.java ANOS_ADIANTE)" ] \
+  || falha "fonte: lançamento e recorrência têm tetos de data diferentes; a tabela precisa de duas linhas"
+item 'Tamanho do comprovante' "${mib:+$mib MiB}"
+item 'Comprovantes por transação' "$(inteiro $TX/application/attachments/AttachmentService.java TETO_POR_TRANSACAO)"
+nome_max="$(inteiro $TX/domain/attachments/AttachmentName.java TETO_DE_PONTOS)"
+item 'Nome do arquivo do comprovante' "${nome_max:+$nome_max caracteres}"
+item 'Parcelas por lançamento' "${parcelas_min:+$parcelas_min a $parcelas_max}"
+item 'Data mais distante de um lançamento' "${anos:+$anos anos depois de hoje}"
+item 'Ocorrências por recorrência em cada rodada' "$(inteiro $TX/application/RecurrenceService.java TETO)"
+item 'Tags por transação' "$(inteiro $TX/api/ListaDeTags.java MAXIMO)"
+tag_max="$(inteiro $TX/api/TextoDeTag.java MAXIMO)"
+item 'Tamanho da tag' "${tag_max:+1 a $tag_max caracteres}"
+padrao_min="$(inteiro $JAVA/categories/application/CategoryRuleService.java MINIMO_DO_PADRAO)"
+item 'Mínimo do padrão de regra de categoria' "${padrao_min:+$padrao_min caracteres}"
+
+# mata: número escrito no texto corrido diferente do da tabela e do código («até 5 MiB», «até 60 parcelas»)
+for doc in "${docs[@]}"; do
+  while read -r n; do
+    [ -z "$n" ] || [ "$n" = "$mib" ] || falha "${doc#"$DOCS_RAIZ"/}: diz '$n MiB', e o código, '$mib MiB'"
+  done < <(tr '\n' ' ' < "$doc" | grep -oE '[0-9]+ +MiB' | grep -oE '^[0-9]+')
+  while read -r n; do
+    [ -z "$n" ] || [ "$n" = "$parcelas_max" ] || falha "${doc#"$DOCS_RAIZ"/}: diz 'até $n parcelas', e o código, '$parcelas_max'"
+  done < <(tr '\n' ' ' < "$doc" | grep -oE 'até +[0-9]+ +parcelas' | grep -oE '[0-9]+')
+done
+
+# --- 7b. o que a Fase 2 promete (M-0058) -------------------------------------------------------------------------------
+# Cada afirmação é procurada dentro da seção, numa linha só; o título sozinho não basta. A redação é livre: os padrões
+# pedem as palavras do fato, na mesma frase quando a ordem importa.
+corrida() { tr '\n' ' ' | tr -s ' '; }
+subsecao() { awk -v alvo="### $2" '/^```/ { cerca = !cerca } !cerca && /^##/ { dentro = ($0 == alvo); next } dentro' "$1"; }
+diz() { # <rótulo> <texto> <padrão> <o que falta>
+  grep -qiE -- "$3" <<< "$2" || falha "$1 não diz $4"
+}
+if [ -f "$SEG" ]; then
+  t="$(secao "$SEG" 'Dinheiro e saldo' | corrida)"
+  onde="docs/security.md: 'Dinheiro e saldo'"
+  # mata: valor como número no JSON; saldo sem a abertura; pendente somada; moedas misturadas; perna apagada sozinha
+  diz "$onde" "$t" '(valor|dinheiro|quantia)[^.]{0,60}texto' 'que o valor viaja como texto'
+  diz "$onde" "$t" 'saldo[^.]{0,160}abertura' 'que o saldo parte do saldo de abertura'
+  diz "$onde" "$t" '(pendente|futur)[^.]{0,120}(não (entra|conta|muda|move|mexe)|fora do saldo)|(não (entra|conta)|fora do saldo)[^.]{0,120}(pendente|futur)' \
+    'que o lançamento pendente fica fora do saldo'
+  diz "$onde" "$t" 'mesma moeda' 'que a transferência é entre contas da mesma moeda'
+  diz "$onde" "$t" '(apag|exclu)[^.]{0,80}perna[^.]{0,80}(duas|outra|par)' 'que apagar uma perna da transferência apaga as duas'
+
+  t="$(secao "$SEG" 'Recorrências e parcelas' | corrida)"
+  onde="docs/security.md: 'Recorrências e parcelas'"
+  # mata: sobra na última; efetivação na hora; fuso omitido; datas perdidas descartadas; edição retroativa
+  diz "$onde" "$t" '(sobra|resto|diferença)[^.]{0,60}primeira|primeira[^.]{0,60}(sobra|resto|diferença)' 'que a sobra da divisão vai na primeira parcela'
+  diz "$onde" "$t" 'hora em hora|a cada hora' 'que o job roda de hora em hora'
+  diz "$onde" "$t" 'fuso' 'em que fuso o dia é contado'
+  diz "$onde" "$t" '(perdid|atrasad|que faltaram)' 'o que acontece com as datas perdidas numa parada'
+  diz "$onde" "$t" '(não (muda|mexe|altera|apaga|toca)|continua)[^.]{0,120}já (foi |foram )?(criad|lançad|gerad)|já (foi |foram )?(criad|lançad|gerad)[^.]{0,120}(não (muda|some)|continua|fica)' \
+    'que editar ou excluir a recorrência não mexe no que já foi criado'
+
+  t="$(secao "$SEG" 'Comprovantes' | corrida)"
+  onde="docs/security.md: 'Comprovantes'"
+  # mata: onde os arquivos ficam omitido; antivírus ou cópia de segurança prometidos; download em linha; tipo pelo nome
+  diz "$onde" "$t" 'attachments-data' 'o volume onde os arquivos ficam (attachments-data)'
+  diz "$onde" "$t" 'FINTRACK_ATTACHMENTS_DIR' 'a variável da pasta (FINTRACK_ATTACHMENTS_DIR)'
+  diz "$onde" "$t" '(não há|sem|nenhum)[^.]{0,30}antivírus' 'que não há antivírus'
+  diz "$onde" "$t" '(não há|sem|nenhum|não tem)[^.]{0,30}(backup|cópia de segurança)' 'que o volume não tem cópia de segurança'
+  diz "$onde" "$t" 'PDF[^.]{0,20}PNG[^.]{0,20}JPEG' 'os tipos aceitos'
+  diz "$onde" "$t" '(pelos|nos) (próprios )?bytes|conteúdo do arquivo' 'que o tipo sai dos bytes'
+  diz "$onde" "$t" 'Content-Disposition: attachment' 'que o download sai como anexo'
+  diz "$onde" "$t" '(dono|próprio usuário|de outr[ao] (pessoa|usuário))[^.]{0,120}|404' 'quem pode baixar'
+
+  # o alcance da LGPD: os dados da Fase 2 nomeados nos dois lados. mata: tabela nova esquecida num deles
+  lgpd_export="$(subsecao "$SEG" 'Exportação dos dados' | corrida)"
+  lgpd_expurgo="$(subsecao "$SEG" 'Exclusão da conta' | corrida)"
+  for dado in contas 'transações' categorias regras tags 'recorrências' comprovantes; do
+    diz "docs/security.md: 'Exportação dos dados'" "$lgpd_export" "$dado" "que leva: $dado"
+    diz "docs/security.md: 'Exclusão da conta'" "$lgpd_expurgo" "$dado" "que o expurgo apaga: $dado"
+  done
+  diz "docs/security.md: 'Exportação dos dados'" "$lgpd_export" 'sem os (arquivos|bytes)|não (leva|inclui|traz) os (arquivos|bytes)' \
+    'que os arquivos dos comprovantes não vão'
+  diz "docs/security.md: 'Exportação dos dados'" "$lgpd_export" '(inclusive|também)[^.]{0,60}(excluíd|apagad)|(excluíd|apagad)[^.]{0,60}(também|entram|vão)' \
+    'que o que foi excluído e ainda está guardado também vai'
+  diz "docs/security.md: 'Exclusão da conta'" "$lgpd_expurgo" '(apag)[^.]{0,120}arquivos|arquivos[^.]{0,80}apag' 'que os arquivos são apagados'
+  diz "docs/security.md: 'Exclusão da conta'" "$lgpd_expurgo" 'arquivo[^.]{0,160}log|log[^.]{0,160}arquivo' \
+    'o que acontece com o arquivo que não sai do disco (fica, com registro no log)'
+fi
+if [ -f "$README" ]; then
+  t="$(secao "$README" "$RESUMO" | corrida)"
+  onde="README.md: '$RESUMO'"
+  # mata: README que não conta saldo, parcela, recorrência ou os limites do volume, ou não leva à explicação
+  diz "$onde" "$t" 'saldo' 'como o saldo anda'
+  diz "$onde" "$t" 'parcela' 'as parcelas'
+  diz "$onde" "$t" 'recorrência' 'as recorrências'
+  diz "$onde" "$t" 'attachments-data' 'o volume dos comprovantes'
+  diz "$onde" "$t" 'antivírus' 'que não há antivírus'
+  diz "$onde" "$t" 'backup|cópia de segurança' 'que não há cópia de segurança'
+  diz "$onde" "$t" '\]\(docs/security\.md' 'onde está o detalhe (link para docs/security.md)'
+fi
 
 # --- 8. cookie de refresh ---------------------------------------------------------------------------------------------
 # mata: atributo do cookie descrito diferente do código (SameSite=Lax, outro nome ou Path), ou omitido; e o valor errado num

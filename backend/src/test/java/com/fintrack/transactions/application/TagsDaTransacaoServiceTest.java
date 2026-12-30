@@ -40,7 +40,8 @@ class TagsDaTransacaoServiceTest {
 
     private Transaction lancado(String... tags) {
         return servico.create(new CreateTransaction.Command(ANA, MENOR, Money.of("10.00", "BRL"), Direction.DEBIT,
-                Instant.parse("2026-03-02T15:00:00Z"), "Teste", null, null, null, false, List.of(tags), null, IP));
+                Instant.parse("2026-03-02T15:00:00Z"), "Teste", null, null, null, false, List.of(tags),
+                        null, null, IP));
     }
 
     private static UpdateTransaction.Command edicao(Transaction t, long versao, String nota, List<String> tags) {

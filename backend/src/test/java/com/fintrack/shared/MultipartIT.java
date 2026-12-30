@@ -32,7 +32,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * M-0041: nenhuma rota recebe upload, então a aplicação não lê corpo {@code multipart/*}. O pedido é respondido como
  * qualquer outro de formato não aceito (415 na rota JSON, 404 no que não existe, 405 no método errado, 401 sem token),
  * esteja o corpo inteiro, truncado, malformado ou grande. Nunca 500, e nada do corpo no log. Socket cru, porque o
- * cliente HTTP do JDK não corta o corpo no meio. Quando uma ficha abrir upload, estes casos mudam junto com ela.
+ * cliente HTTP do JDK não corta o corpo no meio.
+ *
+ * <p>M-0057: o envio de comprovante religa o multipart só na rota dele ({@code AnexosE2E}). Estes casos valem para as
+ * outras; só muda o da rota que lê parâmetro, em que o Tomcat lê o corpo e responde 400.
  */
 @IntegrationTest
 @Tag("contrato-http")
@@ -168,10 +171,11 @@ class MultipartIT {
         exige(enviar("PATCH", ME, MULTIPART, CAMPO), 401, "unauthenticated", ME);
     }
 
-    // prova: a rota com parâmetro de consulta responde sem olhar o corpo · mata: spring.servlet.multipart.resolve-lazily
-    // no lugar de desligar (o @RequestParam procura o nome entre as partes, analisa o corpo e dá 500)
+    // M-0057: com o multipart religado para o comprovante, o próprio Tomcat lê o corpo quando a rota pede um parâmetro
+    // prova: corpo quebrado ali é erro do cliente, nunca 500 · mata: MultipartException sem tratador (500 internal com
+    // ERROR), como fica com o resolvedor de leitura tardia em todas as rotas
     @Test
-    void deve_responder_200_quando_o_multipart_truncado_chega_numa_rota_com_parametro(CapturedOutput saida)
+    void deve_responder_400_quando_o_multipart_truncado_chega_numa_rota_com_parametro(CapturedOutput saida)
             throws Exception {
         String email = cadastrar();
         jdbc.update("update users set roles = array['USER','ADMIN']::text[] where email::text = ?", email);
@@ -182,7 +186,7 @@ class MultipartIT {
             Resposta r = enviar("GET", "/api/v1/admin/users?size=1", MULTIPART, CAMPO,
                     "Authorization: Bearer " + admin);
 
-            assertThat(r.status()).as("status (corpo: %s)", r.corpo()).isEqualTo(200);
+            exige(r, 400, "request-rejected", "/api/v1/admin/users");
             semRastro(saida.getAll().substring(antes));
         } finally {
             jdbc.update("update users set roles = array['USER']::text[] where email::text = ?", email);

@@ -52,7 +52,7 @@ class TransacaoServiceTest {
     private static CreateTransaction.Command lancamento(UUID conta, Money valor, Direction direcao, Instant quando,
             UUID categoria) {
         return new CreateTransaction.Command(ANA, conta, valor, direcao, quando, "Teste Compra", "Teste Loja",
-                categoria, "test-nota-reservada", false, List.of(), null, IP);
+                categoria, "test-nota-reservada", false, List.of(), null, null, IP);
     }
 
     private Transaction lancado(UUID conta, String valor, Direction direcao, UUID categoria) {
@@ -85,7 +85,7 @@ class TransacaoServiceTest {
 
         assertThat(criada).isEqualTo(new Transaction(criada.id(), MENOR, brl("30.00"), direcao,
                 Transaction.Status.POSTED, ONTEM, "Teste Compra", "Teste Loja", null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of(), null, null));
+                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of(), null, null, null));
         assertThat(livro.linhas).containsOnly(java.util.Map.entry(criada.id(), criada));
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo(saldo);
         assertThat(livro.passos).containsSubsequence("linha", "saldo:" + MENOR)

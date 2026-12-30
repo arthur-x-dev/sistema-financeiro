@@ -52,7 +52,9 @@ record TransactionResponse(
         @Schema(description = "openapi.transacoes.installmentNumber") @JsonInclude(JsonInclude.Include.NON_NULL)
         Integer installmentNumber,
         @Schema(description = "openapi.transacoes.installmentTotal") @JsonInclude(JsonInclude.Include.NON_NULL)
-        Integer installmentTotal) {
+        Integer installmentTotal,
+        @Schema(description = "openapi.transacoes.recurrenceId") @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID recurrenceId) {
 
     TransactionResponse {
         tags = List.copyOf(tags);
@@ -64,7 +66,8 @@ record TransactionResponse(
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
                 t.international(), t.version(), t.createdAt(), t.tags(),
                 t.transferGroupId(), parcela == null ? null : parcela.groupId(),
-                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total());
+                parcela == null ? null : parcela.number(), parcela == null ? null : parcela.total(),
+                t.occurrence() == null ? null : t.occurrence().recurrenceId());
     }
 
     @Override

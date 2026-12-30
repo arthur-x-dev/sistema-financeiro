@@ -106,7 +106,7 @@
   `E` (a ficha não previu a consulta que o Tomcat não decodifica: 500, com o texto buscado no log).
 - [x] **M-0041** (upload truncado): fechada CONFORME no 1º confronto em 2026-12-29. O multipart fica desligado até haver rota que receba
   arquivo (nota no ADR-0004); o pedido recebe a resposta da rota, e não 500.
-- [ ] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
+- [x] **Religar o multipart na ficha do upload** (M-0041, Fase 3): com tratador da `MultipartException` (400 `request-rejected`), mantido o
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
@@ -116,10 +116,16 @@
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
-- [ ] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: na V16, com a M-0056.
-- [ ] `transactions.transfer_group_id` sem índice: apagar uma transferência percorre as transações da pessoa. Criar na próxima migration de `transactions`.
-- [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
-- [ ] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
+- [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
+- [x] **M-0056** (recorrências): DIVERGE no 1º confronto (exemplo do contrato com data passada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
+- [x] **M-0058** (documentação e fecho da Fase 2): DIVERGE nos dois primeiros confrontos (frases que não batiam com o código), corrigida, e CONFORME no 3º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
+- [x] No job `smoke` do PR da M-0058, «baixar depois de recriar o app: 200, bytes iguais» (contêiner não-root com o volume): conferido em 2026-12-30.
+- [ ] **Expurgo que não termina de apagar os arquivos** (LGPD, achado no confronto da M-0058): `DiskAttachmentStorage.deleteAll` para no primeiro arquivo que falha e deixa os seguintes, não há nova tentativa, e uma queda entre o commit e a remoção não deixa registro. Continuar após a falha e varrer as pastas sem dono.
+- [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
+- [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
+- [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
+- [x] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
+- [x] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
 - [x] **M-0059** (portas do conector, estados e cofre; a primeira da Fase 3): fechada CONFORME no 1º confronto em 2026-12-30. As lacunas para as próximas estão na seção 8 de `docs/fases/fase-3.md`.
 - [x] **M-0061** (relay do outbox e filas do RabbitMQ): DIVERGE no 1º confronto (desligamento podia mandar mensagem boa à DLQ; erro de um evento segurava os outros), consertada, e CONFORME no 2º em 2026-12-30, com ressalva para a primeira ficha com consumidor (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a

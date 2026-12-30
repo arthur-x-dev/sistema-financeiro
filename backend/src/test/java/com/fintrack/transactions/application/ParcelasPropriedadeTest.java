@@ -58,7 +58,7 @@ class ParcelasPropriedadeTest {
         Money total = new Money(BigDecimal.valueOf(centavos, 2), new CurrencyCode("BRL"));
 
         servico.create(new CreateTransaction.Command(ANA, MENOR, total, Direction.DEBIT, comeco.toInstant(), "Teste",
-                null, null, null, false, List.of(), n, "203.0.113.7"));
+                null, null, null, false, List.of(), n, null, "203.0.113.7"));
 
         List<Transaction> parcelas = livro.linhas.values().stream()
                 .sorted(Comparator.comparing((Transaction t) -> t.installment().number())).toList();

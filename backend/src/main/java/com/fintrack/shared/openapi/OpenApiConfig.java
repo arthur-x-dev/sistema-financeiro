@@ -39,7 +39,7 @@ public class OpenApiConfig {
     private static final Locale LOCALE = Locale.forLanguageTag("pt-BR");
     private static final Map<Integer, String> CODIGO_POR_STATUS = Map.of(
             400, "validation", 401, "unauthenticated", 403, "forbidden", 404, "not-found", 409, "conflict",
-            429, "rate-limited", 503, "provider-unavailable");
+            413, "content-too-large", 429, "rate-limited", 503, "provider-unavailable");
 
     /** Rotas em que o mesmo status tem um segundo código: o cliente precisa saber distinguir os dois. */
     private static final Map<String, String> SEGUNDO_CODIGO = Map.of("/api/v1/auth/refresh 401", "token-reused");

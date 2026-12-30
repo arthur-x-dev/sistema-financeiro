@@ -6,11 +6,13 @@ import com.fintrack.testsupport.Mensagens;
 import com.fintrack.testsupport.Repo;
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -46,6 +48,10 @@ class ContratoPublicadoTest {
             // M-0055: só a parcela os traz
             "TransactionResponse.installmentGroupId", "TransactionResponse.installmentNumber",
             "TransactionResponse.installmentTotal",
+            // M-0056: só a ocorrência diz de qual recorrência veio
+            "TransactionResponse.recurrenceId",
+            "RecurrenceResponse.merchantName", "RecurrenceResponse.categoryId", "RecurrenceResponse.nextDate",
+            "RecurrenceResponse.endDate",
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
@@ -60,6 +66,20 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_publicar_no_cadastro_de_recorrencia_uma_primeira_data_que_a_rota_aceita() {
+        // prova (M-0056): o exemplo do POST é aceito pela própria rota · mata: startDate no passado. O piso é o dia da
+        // entrega, e o teto, cinco anos depois do relógio dos testes, com que o exemplo é enviado nos E2E.
+        Object no = OpenApiSnapshotIT.lerYaml(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml")));
+        for (String chave : List.of("paths", "/api/v1/recurrences", "post", "requestBody", "content",
+                "application/json", "examples", "criacao", "value", "startDate")) {
+            no = mapa(no).get(chave);
+        }
+
+        assertThat(LocalDate.parse(String.valueOf(no))).isBetween(LocalDate.parse("2026-12-30"),
+                LocalDate.parse("2031-01-15"));
+    }
 
     @Test
     void deve_dar_a_cada_operacao_um_nome_proprio_sem_o_sufixo_de_colisao() {
@@ -323,6 +343,37 @@ class ContratoPublicadoTest {
     }
 
     @Test
+    void deve_dizer_no_par_que_o_grupo_liga_as_pernas_sem_falar_em_ausencia() {
+        // prova (M-0058): no TransferResponse o campo é obrigatório, e o texto dele não o chama de ausente · mata: a
+        // chave da transação reaproveitada no par; a descrição apagada; o «ausente» tirado também da transação, onde vale
+        String noPar = descricaoDoCampo("TransferResponse", "transferGroupId");
+
+        assertThat(noPar).containsIgnoringCase("perna").doesNotContainIgnoringCase("ausente");
+        assertThat(descricaoDoCampo("TransactionResponse", "transferGroupId")).containsIgnoringCase("ausente");
+    }
+
+    @Test
+    void deve_dizer_na_correcao_quando_a_proxima_nao_nasce_com_a_categoria_escolhida() {
+        // prova (M-0058): a promessa «as próximas nascem com a escolhida» sai com as três exceções do código · mata:
+        // o texto sem a exceção, sem a regra da pessoa que também casa, sem o mínimo de 3 ou sem o sentido oposto
+        String texto = String.valueOf(operacoes().get("PUT /api/v1/transactions/{id}/category").get("description"))
+                .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+
+        assertThat(texto).containsPattern("não nasce|não nascem|não (a )?recebe|exceto|salvo|a não ser");
+        assertThat(texto).containsPattern("regra[^.;]{0,60}(casa|casar|vale|vence|combina)");
+        assertThat(texto).containsPattern("(menos de (3|três)|(3|três) caracteres)");
+        assertThat(texto).containsPattern("(sentido|direção)[^.;]{0,40}(opost|contrári)|(opost|contrári)[^.;]{0,40}(sentido|direção)");
+        // mata: o texto sem a exceção da correção anterior pelo outro campo
+        assertThat(texto).containsPattern("outra correção[^.;]{0,120}(mais longo|vence|prevalece)");
+        // o que o texto já prometia continua
+        assertThat(texto).contains("if-match").contains("saldo").containsPattern("anteriores não mudam");
+    }
+
+    private String descricaoDoCampo(String esquema, String campo) {
+        return String.valueOf(mapa(mapa(esquema(esquema).get("properties")).get(campo)).get("description"));
+    }
+
+    @Test
     void deve_publicar_o_tipo_que_a_pessoa_cria_o_limite_do_nome_e_o_if_match_das_categorias() {
         // prova (M-0048): o cliente gerado sabe o que pode mandar · mata: TRANSFER no pedido; nome sem limite; kind da
         // resposta sem TRANSFER; If-Match fora do contrato
@@ -384,6 +435,43 @@ class ContratoPublicadoTest {
         assertThat(mapa(mapa(mapa(operacao.get("responses")).get("200")).get("headers"))).containsKey("ETag");
     }
 
+    @Test
+    void deve_publicar_as_recorrencias_com_os_campos_e_as_respostas_de_cada_rota() {
+        // prova (M-0056): o cliente gerado sabe o que mandar e o que vem · mata: operationId repetido ou trocado;
+        // data sem formato; obrigatório como opcional; If-Match fora; 404 ou 409 sem documentar; campo da transação
+        // sem tipo
+        Map.of("GET /api/v1/recurrences", "listarRecorrencias", "POST /api/v1/recurrences", "criarRecorrencia",
+                "PATCH /api/v1/recurrences/{id}", "editarRecorrencia", "DELETE /api/v1/recurrences/{id}",
+                "excluirRecorrencia").forEach((rota, nome) -> assertThat(operacoes().get(rota)).as(rota).isNotNull()
+                        .containsEntry("operationId", nome));
+        Map<String, Object> criacao = esquema("CreateRecurrenceRequest");
+        assertThat((List<?>) criacao.get("required")).map(String::valueOf).containsExactlyInAnyOrder("accountId",
+                "amount", "direction", "description", "frequency", "startDate");
+        Map<String, Object> campos = mapa(criacao.get("properties"));
+        assertThat(campos).containsOnlyKeys("accountId", "amount", "direction", "description", "merchantName",
+                "categoryId", "frequency", "startDate", "endDate");
+        assertThat(mapa(campos.get("startDate"))).containsEntry("format", "date");
+        assertThat((List<?>) mapa(campos.get("frequency")).get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("WEEKLY", "MONTHLY", "YEARLY");
+        assertThat((List<?>) esquema("RecurrenceResponse").get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("id", "accountId", "amount", "direction", "description", "frequency",
+                        "version", "createdAt");
+        assertThat(mapa(esquema("UpdateRecurrenceRequest").get("properties"))).containsOnlyKeys("accountId",
+                "amount", "direction", "description", "merchantName", "categoryId", "frequency", "endDate");
+        assertThat(mapa(mapa(esquema("TransactionResponse").get("properties")).get("recurrenceId")))
+                .containsEntry("format", "uuid");
+
+        Map<String, Object> editar = operacoes().get("PATCH /api/v1/recurrences/{id}");
+        assertThat((List<?>) editar.get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+        assertThat(mapa(editar.get("responses")).keySet())
+                .containsExactlyInAnyOrder("200", "400", "401", "404", "409");
+        assertThat(mapa(operacoes().get("POST /api/v1/recurrences").get("responses")).keySet())
+                .containsExactlyInAnyOrder("201", "400", "401");
+        assertThat(mapa(operacoes().get("DELETE /api/v1/recurrences/{id}").get("responses")).keySet())
+                .containsExactlyInAnyOrder("204", "400", "401", "404");
+    }
+
     // ---- leitura do contrato ----------------------------------------------------------------------------------
 
     private List<Exemplo> exemplosDeErro() {
@@ -420,10 +508,15 @@ class ContratoPublicadoTest {
             parametros.forEach(p -> entradas.add(String.valueOf(mapa(p).get("name"))));
         }
         if (op.get("requestBody") != null) {
-            Map<String, Object> midia = mapa(mapa(mapa(op.get("requestBody")).get("content")).get("application/json"));
+            Map<String, Object> conteudo = mapa(mapa(op.get("requestBody")).get("content"));
+            // M-0057: o envio de arquivo é multipart; os campos dele são as partes, e não há «body» JSON
+            boolean envio = conteudo.containsKey("multipart/form-data");
+            Map<String, Object> midia = mapa(conteudo.get(envio ? "multipart/form-data" : "application/json"));
             String ref = String.valueOf(mapa(midia.get("schema")).get("$ref"));
             entradas.addAll(mapa(esquema(ref.substring(ref.lastIndexOf('/') + 1)).get("properties")).keySet());
-            entradas.add("body");
+            if (!envio) {
+                entradas.add("body");
+            }
         }
         return entradas;
     }

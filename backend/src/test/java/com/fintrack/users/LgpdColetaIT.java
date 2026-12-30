@@ -47,11 +47,18 @@ class LgpdColetaIT {
             Map.entry("accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
                     "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
                     "created_at", "updated_at", "created_by", "version", "deleted_at")),
+            // M-0057: a lista dos anexos, não os bytes (D6); o sha256 é bytea e não sai
+            Map.entry("attachments", Set.of("id", "user_id", "transaction_id", "storage_key", "file_name",
+                    "content_type",
+                    "size_bytes", "created_at", "updated_at", "created_by", "version", "deleted_at")),
             Map.entry("transactions", Set.of("id", "user_id", "account_id", "amount", "currency", "direction", "status",
                     "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
                     "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                     "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at")),
+                    "deleted_at", "recurrence_id", "occurrence_date")),
+            Map.entry("recurrences", Set.of("id", "user_id", "account_id", "amount", "currency", "direction",
+                    "description", "merchant_name", "category_id", "rrule", "next_occurrence", "end_date",
+                    "created_at", "updated_at", "created_by", "version", "deleted_at")),
             Map.entry("tags", Set.of("id", "user_id", "name", "created_at", "updated_at", "created_by", "version",
                     "deleted_at")),
             Map.entry("transaction_tags", Set.of("transaction_id", "tag_id", "user_id")));
@@ -112,6 +119,10 @@ class LgpdColetaIT {
                 + "1, 'BRL', now(), now(), now(), 1, now())", conta, dono);
         jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
                 + "values (?, ?, 'Teste Categoria', 'EXPENSE', now(), now(), 0)", categoria, dono);
+        UUID recorrencia = UUID.randomUUID();
+        jdbc.update("insert into recurrences (id, user_id, account_id, amount, currency, direction, description, "
+                + "rrule, next_occurrence, created_at, updated_at, version) values (?, ?, ?, 1, 'BRL', 'DEBIT', "
+                + "'Teste', 'FREQ=WEEKLY', '2026-01-15', now(), now(), 0)", recorrencia, dono, conta);
         UUID transacao = UUID.randomUUID();
         jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
                 + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
@@ -121,6 +132,10 @@ class LgpdColetaIT {
                 + "values (?, ?, 'Teste Tag', now(), now(), 0)", tag, dono);
         jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) values (?, ?, ?)", transacao, tag,
                 dono);
+        UUID anexo = UUID.randomUUID();
+        jdbc.update("insert into attachments (id, user_id, transaction_id, storage_key, file_name, content_type, "
+                + "size_bytes, sha256, created_at, updated_at, version) values (?, ?, ?, ?, 'teste.pdf', "
+                + "'application/pdf', 1, sha256(''), now(), now(), 0)", anexo, dono, transacao, "test-" + anexo);
         jdbc.update("insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, "
                 + "priority, source, hit_count, created_at, updated_at, version) values (?, ?, ?, 'MERCHANT', "
                 + "'EQUALS', 'teste padaria', 100, 'LEARNED', 0, now(), now(), 0)", regra, dono, categoria);
@@ -130,7 +145,8 @@ class LgpdColetaIT {
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
-                        transacao.toString(), regra.toString(), tag.toString()),
+                        transacao.toString(), regra.toString(), tag.toString(), anexo.toString(),
+                        recorrencia.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }

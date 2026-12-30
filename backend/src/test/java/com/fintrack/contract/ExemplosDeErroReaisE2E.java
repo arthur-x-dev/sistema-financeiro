@@ -7,6 +7,7 @@ import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.security.PreparosDaMatriz;
 import com.fintrack.security.PreparosDaMatriz.Recurso;
 import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.BytesDeAnexo;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.Repo;
@@ -26,7 +27,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.yaml.snakeyaml.Yaml;
 
 /**
  * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
@@ -125,6 +125,11 @@ class ExemplosDeErroReaisE2E {
                         instance = conflitosDeEstado.get(o.toString()).apply(api, token);
                         Pedido base = pedido(o, Recurso.NENHUM);
                         tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo());
+                    } else if (status.equals("413")) {
+                        // M-0057: o tamanho recusa antes de achar a transação
+                        Pedido base = pedido(o, Recurso.NENHUM);
+                        tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(),
+                                BytesDeAnexo.pdfDe(10 * 1024 * 1024 + 1));
                     } else {
                         // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
                         Pedido base = pedido(o, Recurso.NENHUM);
@@ -230,14 +235,20 @@ class ExemplosDeErroReaisE2E {
                 Map<String, Object> cabecalhos = new LinkedHashMap<>(base.cabecalhos());
                 String caminho = base.caminho();
                 switch (String.valueOf(p.get("in"))) {
-                    case "path" -> caminho = concreto(o.caminho(), campo, valor == AUSENTE ? "x" : String.valueOf(valor));
+                    // só o parâmetro estragado muda: os outros do caminho ficam com o valor do recurso prévio
+                    case "path" -> caminho = comOutroValor(o.caminho(), caminho, campo,
+                            valor == AUSENTE ? "x" : String.valueOf(valor));
                     case "query" -> trocar(consulta, campo, valor);
                     default -> trocar(cabecalhos, campo, valor);
                 }
                 tentativas.add(new Pedido(caminho, consulta, cabecalhos, base.corpo()));
             }
         }
-        if (base.corpo() != null) {
+        if (base.corpo() instanceof byte[] && campo.equals("file")) {
+            for (byte[] valor : new byte[][] {null, new byte[0], BytesDeAnexo.texto("<svg/>")}) {
+                tentativas.add(new Pedido(base.caminho(), base.consulta(), base.cabecalhos(), valor));
+            }
+        } else if (base.corpo() != null && !(base.corpo() instanceof byte[])) {
             Map<String, Object> corpo = mapa(base.corpo());
             if (campo.equals("body")) {
                 tentativas.add(new Pedido(base.caminho(), base.consulta(), base.cabecalhos(), Map.of()));
@@ -296,7 +307,9 @@ class ExemplosDeErroReaisE2E {
             }
         }
         Object corpo = null;
-        if (o.op().get("requestBody") != null) {
+        if (ehUpload(o)) {
+            corpo = BytesDeAnexo.pdf();
+        } else if (o.op().get("requestBody") != null) {
             Map<String, Object> midia = mapa(mapa(mapa(o.op().get("requestBody")).get("content"))
                     .get("application/json"));
             corpo = mapa(mapa(midia.get("examples")).values().iterator().next()).get("value");
@@ -304,8 +317,23 @@ class ExemplosDeErroReaisE2E {
         return new Pedido(caminho, consulta, cabecalhos, corpo);
     }
 
+    /** M-0057: o único corpo que não é JSON. */
+    private static boolean ehUpload(Operacao o) {
+        return o.op().get("requestBody") != null
+                && mapa(mapa(o.op().get("requestBody")).get("content")).containsKey("multipart/form-data");
+    }
+
     private static String concreto(String caminho, String nome, String valor) {
         return caminho.replace("{" + nome + "}", valor);
+    }
+
+    /** Troca, no caminho já preenchido, o segmento que o molde reserva ao parâmetro. */
+    private static String comOutroValor(String molde, String preenchido, String nome, String valor) {
+        String[] partes = preenchido.split("/");
+        int posicao = List.of(molde.split("/")).indexOf("{" + nome + "}");
+        assertThat(posicao).as("%s no caminho %s", nome, molde).isNotNegative();
+        partes[posicao] = valor;
+        return String.join("/", partes);
     }
 
     private static Response enviar(ApiClient api, Operacao o, String token, Pedido pedido) {
@@ -314,7 +342,9 @@ class ExemplosDeErroReaisE2E {
         if (token != null) {
             r = r.header("Authorization", "Bearer " + token);
         }
-        if (pedido.corpo() != null) {
+        if (pedido.corpo() instanceof byte[] arquivo) {
+            r = r.multiPart("file", "teste.pdf", arquivo, "application/pdf");
+        } else if (pedido.corpo() != null) {
             r = r.contentType("application/json").body(pedido.corpo() instanceof Map<?, ?> m
                     ? Cadastros.json(mapa(m)) : String.valueOf(pedido.corpo()));
         }
@@ -342,8 +372,9 @@ class ExemplosDeErroReaisE2E {
 
     // ---- leitura do contrato ----------------------------------------------------------------------------------
 
+    /** Dia e instante como texto: o exemplo vira corpo de pedido, e um {@code Date} mandaria um instante no dia. */
     private static Map<String, Object> contrato() {
-        return mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+        return OpenApiSnapshotIT.lerYaml(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml")));
     }
 
     private static List<Operacao> operacoes() {

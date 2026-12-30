@@ -22,6 +22,13 @@ import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.application.port.out.TagSearch;
 import com.fintrack.transactions.application.port.out.TransactionSearch;
 import com.fintrack.transactions.application.port.out.TransactionStore;
+import com.fintrack.transactions.application.RecurrenceService;
+import com.fintrack.transactions.application.port.in.CreateRecurrence;
+import com.fintrack.transactions.application.port.in.DeleteRecurrence;
+import com.fintrack.transactions.application.port.in.GenerateDueTransactions;
+import com.fintrack.transactions.application.port.in.ListRecurrences;
+import com.fintrack.transactions.application.port.in.UpdateRecurrence;
+import com.fintrack.transactions.application.port.out.RecurrenceStore;
 import com.fintrack.users.application.port.in.FindProfile;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -60,6 +67,25 @@ class TransactionsConfig {
         }
 
         @Bean
+        RecurrenceStore recurrenceStore(JdbcTemplate jdbc) {
+            return new RecurrenceStoreJdbc(jdbc);
+        }
+
+        /** Uma instância para as cinco portas de recorrência. */
+        @Bean
+        RecurrenceService recurrenceService(RecurrenceStore recorrencias, FindAccount contas, MoveBalance saldos,
+                LockCategory categorias, FindProfile perfis, CreateTransaction lancamento, TrilhaDeAuditoria trilha,
+                Clock clock, PlatformTransactionManager gerente) {
+            return new RecurrenceService(recorrencias, contas, saldos, categorias, perfis, lancamento, trilha, clock,
+                    new TransactionTemplate(gerente));
+        }
+
+        @Bean
+        GeracaoDeRecorrencias geracaoDeRecorrencias(GenerateDueTransactions geracao) {
+            return new GeracaoDeRecorrencias(geracao);
+        }
+
+        @Bean
         TransactionSearch transactionSearch(JdbcTemplate jdbc) {
             return new TransactionSearchJdbc(jdbc);
         }
@@ -81,8 +107,9 @@ class TransactionsConfig {
         }
 
         @Bean
-        OuvintesDasTransacoesJdbc ouvintesDasTransacoes(TransactionStore transacoes, Clock clock) {
-            return new OuvintesDasTransacoesJdbc(transacoes, clock);
+        OuvintesDasTransacoesJdbc ouvintesDasTransacoes(TransactionStore transacoes,
+                RecurrenceStore recorrencias, Clock clock) {
+            return new OuvintesDasTransacoesJdbc(transacoes, recorrencias, clock);
         }
     }
 
@@ -144,6 +171,34 @@ class TransactionsConfig {
 
         @Bean
         DeleteTransaction deleteTransaction() {
+            return (usuario, id, ip) -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        CreateRecurrence createRecurrence() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        ListRecurrences listRecurrences() {
+            return (usuario, pagina) -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        UpdateRecurrence updateRecurrence() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        DeleteRecurrence deleteRecurrence() {
             return (usuario, id, ip) -> {
                 throw new UnsupportedOperationException(SEM_BANCO);
             };

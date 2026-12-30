@@ -58,6 +58,19 @@ A conta de exemplo é criada no modo aberto, e nenhuma conta desse modo é admin
 fica sem administrador. Para ter um é preciso um banco ainda sem contas; a ordem está em
 [Compose, imagem, CI e scans](#compose-imagem-ci-e-scans).
 
+## Contas, lançamentos e comprovantes
+
+Com o token do roteiro, a pessoa cria contas, lança e categoriza transações, transfere entre as próprias contas e anexa
+comprovantes. As rotas e os corpos estão no contrato, em `docs/artifacts/api.yml`.
+
+- O saldo parte do saldo de abertura e acompanha os lançamentos efetivados. O lançamento com data futura só entra no dia.
+- Um lançamento pode ser dividido em parcelas mensais.
+- A recorrência (semanal, mensal ou anual) é lançada pelo próprio sistema, no dia dela.
+- Os comprovantes ficam no volume `attachments-data`. Não há antivírus nem cópia de segurança desse volume.
+
+As regras, os limites e o que a exportação e a exclusão da conta fazem com esses dados estão em
+[docs/security.md](docs/security.md#dinheiro-e-saldo).
+
 ## Build e testes
 
 Todos os comandos rodam na raiz do repositório.
@@ -106,6 +119,9 @@ O access token é um JWT ES256. `FINTRACK_JWT_PRIVATE_KEY` (o PEM PKCS#8 inteiro
 `FINTRACK_JWT_KEY_ID` (o `kid` do cabeçalho) não têm valor padrão: sem eles a aplicação não sobe, inclusive no
 `task dev`. O `task up` gera os dois no `.env` (usa o `openssl`) e nunca os regrava. No compose o cadastro fica aberto
 (`FINTRACK_SIGNUP_MODE=OPEN`, sobrescrevível).
+
+Os comprovantes das transações são gravados na pasta `FINTRACK_ATTACHMENTS_DIR` (fora do contêiner, o padrão é
+`target/anexos`). No compose ela é um volume nomeado (`attachments-data`), que o `task down` preserva como o do Postgres.
 
 Cada IP pode fazer 30 logins por minuto (`FINTRACK_LOGIN_LIMIT_PER_IP`) e 10 cadastros por hora
 (`FINTRACK_SIGNUP_LIMIT_PER_IP`); acima disso a resposta é 429 com `Retry-After`, e zero ou negativo impede a partida.

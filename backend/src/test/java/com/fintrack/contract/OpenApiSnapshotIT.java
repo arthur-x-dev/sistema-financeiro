@@ -12,13 +12,18 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
+import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.representer.Representer;
+import org.yaml.snakeyaml.resolver.Resolver;
 
 /**
  * ADR-0002 B7: o OpenAPI que a aplicação gera é IGUAL ao versionado em {@code docs/artifacts/api.yml}. O
@@ -68,17 +73,36 @@ class OpenApiSnapshotIT {
         return lerYaml(r.body());
     }
 
+    /**
+     * Dia e instante saem como o texto escrito. O leitor padrão faz dos dois um {@code Date}, cujo {@code toString()}
+     * depende do fuso da JVM (M-0013) e que não distingue {@code 2026-02-10} de {@code 2026-02-10T00:00:00Z} (M-0056);
+     * no documento gerado o mesmo valor é texto entre aspas.
+     */
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> lerYaml(String texto) {
-        return (Map<String, Object>) new Yaml().load(texto);
+    static Map<String, Object> lerYaml(String texto) {
+        Resolver semDatas = new Resolver() {
+            @Override
+            public void addImplicitResolver(org.yaml.snakeyaml.nodes.Tag tag, Pattern regexp, String first, int limit) {
+                if (!org.yaml.snakeyaml.nodes.Tag.TIMESTAMP.equals(tag)) {
+                    super.addImplicitResolver(tag, regexp, first, limit);
+                }
+            }
+        };
+        LoaderOptions leitura = new LoaderOptions();
+        DumperOptions escrita = new DumperOptions();
+        return (Map<String, Object>) new Yaml(new SafeConstructor(leitura), new Representer(escrita), escrita, leitura,
+                semDatas).load(texto);
     }
 
-    /**
-     * Um instante sem aspas no YAML versionado vira {@link Date}, cujo {@code toString()} depende do fuso da JVM; no
-     * documento gerado o mesmo valor é texto (M-0013, o primeiro exemplo com data e hora).
-     */
-    private static String texto(Object valor) {
-        return valor instanceof Date d ? d.toInstant().toString() : String.valueOf(valor);
+    @Test
+    void deve_distinguir_o_dia_do_instante_a_meia_noite_quando_o_yaml_vem_sem_aspas() {
+        // prova: M-0056, o exemplo de dia bate com o texto gerado · mata: dia lido como instante; data ignorada
+        Map<String, Object> versionado = lerYaml("quando: 2026-02-10");
+
+        assertThat(diferencas("", versionado, Map.of("quando", "2026-02-10"))).isEmpty();
+        assertThat(diferencas("", versionado, Map.of("quando", "2026-02-10T00:00:00Z"))).hasSize(1);
+        assertThat(diferencas("", versionado, Map.of("quando", "2026-02-11"))).hasSize(1);
+        assertThat(diferencas("", lerYaml("quando: 2026-02-10T00:00:00Z"), Map.of("quando", "2026-02-10"))).hasSize(1);
     }
 
     @Test
@@ -114,7 +138,7 @@ class OpenApiSnapshotIT {
                     d.addAll(diferencas(caminho + "[" + i + "]", le.get(i), lo.get(i)));
                 }
             }
-        } else if (!texto(esperado).equals(texto(obtido))) {
+        } else if (!String.valueOf(esperado).equals(String.valueOf(obtido))) {
             d.add(caminho + ": snapshot=" + esperado + " gerado=" + obtido);
         }
         return d;

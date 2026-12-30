@@ -38,7 +38,7 @@ class EfetivacaoServiceTest {
 
     private Transaction criar(UUID dono, UUID conta, String valor, Instant quando, Integer parcelas) {
         return servico.create(new CreateTransaction.Command(dono, conta, Money.of(valor, "BRL"), Direction.DEBIT,
-                quando, "test-descricao-reservada", null, null, null, false, List.of(), parcelas, "203.0.113.7"));
+                quando, "test-descricao-reservada", null, null, null, false, List.of(), parcelas, null, "203.0.113.7"));
     }
 
     private Transaction criar(UUID conta, String valor, String quando) {
@@ -232,7 +232,7 @@ class EfetivacaoServiceTest {
             Transaction a = livro.linhas.get(id);
             livro.linhas.put(id, new Transaction(a.id(), a.accountId(), Money.of("50.00", "BRL"), a.direction(),
                     a.status(), a.bookedAt(), a.description(), a.merchantName(), a.categoryId(), a.categorySource(),
-                    a.origin(), a.notes(), a.international(), a.createdAt(), 1, a.tags(), null, null));
+                    a.origin(), a.notes(), a.international(), a.createdAt(), 1, a.tags(), null, null, null));
         };
 
         assertThat(servico.postDue()).isEqualTo(1);
@@ -275,7 +275,7 @@ class EfetivacaoServiceTest {
                 livro.linhas.put(id, new Transaction(a.id(), a.accountId(), a.amount(), a.direction(), a.status(),
                         Instant.parse("2027-01-01T12:00:00Z"), a.description(), a.merchantName(), a.categoryId(),
                         a.categorySource(), a.origin(), a.notes(), a.international(), a.createdAt(), 1, a.tags(),
-                        null, null));
+                        null, null, null));
             }
         };
         livro.auditados.clear();
