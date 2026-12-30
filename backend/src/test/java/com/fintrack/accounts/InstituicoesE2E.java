@@ -31,5 +31,13 @@ class InstituicoesE2E {
                 "C6 Bank", "Caixa", "Inter", "Itaú", "Nubank", "Santander");
         List<Map<String, Object>> itens = r.jsonPath().getList("content");
         assertThat(itens).allSatisfy(i -> assertThat(i).containsOnlyKeys("id", "name"));
+
+        // prova: a ordem pedida e o deslocamento da página · mata: desc ignorado; offset fixo em zero
+        Response segunda = api.requisicao().header("Authorization", "Bearer " + token)
+                .get("/api/v1/institutions?sort=name,desc&size=3&page=1");
+
+        assertThat(segunda.jsonPath().getList("content.name", String.class)).containsExactly("Inter", "Caixa",
+                "C6 Bank");
+        assertThat(segunda.jsonPath().getInt("page.totalElements")).isEqualTo(8);
     }
 }

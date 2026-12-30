@@ -152,7 +152,8 @@ class ContaConcorrenteIT {
 
     @Test
     void deve_responder_404_a_edicao_que_perde_para_a_exclusao() throws Exception {
-        // prova: PATCH contra DELETE · mata: update sem «deleted_at is null» (200 numa conta excluída); 409
+        // prova: PATCH contra DELETE · mata: 409 para a conta excluída no meio
+        // a falta de «deleted_at is null» quem acusa é o ContaNaPortaIT: aqui a exclusão sobe a versão antes
         String access = entrar();
         String id = contaDe(access);
         String rota = "/api/v1/accounts/" + id;

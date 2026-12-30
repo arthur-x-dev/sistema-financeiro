@@ -89,10 +89,11 @@ class LgpdColetaIT {
         jdbc.update("insert into data_exports (id, user_id, status, content, requested_at, completed_at, expires_at) "
                 + "values (?, ?, 'READY', ?::jsonb, now(), now(), now())", export, dono,
                 "{\"x\":\"" + conteudo + "\"}");
+        // excluída: continua sendo dado da pessoa e sai na exportação
         UUID conta = UUID.randomUUID();
         jdbc.update("insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
-                + "balance_updated_at, created_at, updated_at, version) values (?, ?, 'CASH', 'Teste', 1, 1, 'BRL', "
-                + "now(), now(), now(), 0)", conta, dono);
+                + "balance_updated_at, created_at, updated_at, version, deleted_at) values (?, ?, 'CASH', 'Teste', 1, "
+                + "1, 'BRL', now(), now(), now(), 1, now())", conta, dono);
         jdbc.update("insert into audit_log (actor_user_id, action, entity_type, entity_id, occurred_at, "
                 + "correlation_id, ip_hash, details) values (?, 'TESTE_ACAO', 'teste', ?, now(), 'test-correlacao', "
                 + "convert_to(?, 'UTF8'), '{\"purpose\":\"TERMS\"}')", dono, entidade, ip);

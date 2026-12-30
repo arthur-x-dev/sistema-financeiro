@@ -227,6 +227,7 @@ class ContasE2E {
         assertThat(ids(ler(api, s, ROTA))).containsExactly(a, bes.get(0), bes.get(1), c);
         assertThat(ids(ler(api, s, ROTA + "?sort=name,desc"))).containsExactly(c, bes.get(0), bes.get(1), a);
         assertThat(ids(ler(api, s, ROTA + "?sort=createdAt,desc"))).containsExactly(b1, a, c, b2);
+        assertThat(ids(ler(api, s, ROTA + "?sort=createdAt,asc"))).containsExactly(b2, c, a, b1);
         Response pagina = ler(api, s, ROTA + "?type=CHECKING&size=2&page=1");
         assertThat(ids(pagina)).containsExactly(c);
         assertThat(pagina.jsonPath().getInt("page.totalElements")).isEqualTo(3);

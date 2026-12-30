@@ -141,6 +141,29 @@ class ContaNaPortaIT {
     }
 
     @Test
+    void deve_gravar_o_valor_novo_de_cada_opcional_e_limpar_um_por_um() {
+        // prova: cada coluna do PATCH recebe o seu parâmetro · mata: coalesce invertido (o gravado vence o novo);
+        // fechamento e vencimento trocados; null de limite ou de vencimento ignorado
+        UUID dono = usuario();
+        AccountView nova = conta(dono);
+        List<UUID> bancos = jdbc.queryForList("select id from institutions order by id limit 2", UUID.class);
+        jdbc.update("update accounts set institution_id = ? where id = ?", bancos.get(0), nova.id());
+
+        AccountView editada = contas.update(new UpdateAccountCommand(dono, nova.id(), 0, null, null, bancos.get(1),
+                "9876", Money.of("700.00", "BRL"), 3, 9, Set.of(), null), DEPOIS).orElseThrow();
+
+        assertThat(editada).isEqualTo(new AccountView(nova.id(), nova.type(), "Teste", bancos.get(1), "9876",
+                nova.openingBalance(), nova.balance(), Money.of("700.00", "BRL"), 3, 9, CRIADA, 1));
+        assertThat(contas.find(dono, nova.id())).contains(editada);
+
+        AccountView limpa = contas.update(mudanca(dono, nova.id(), 1, null, null, Set.of("creditLimit", "dueDay")),
+                DEPOIS).orElseThrow();
+
+        assertThat(limpa).isEqualTo(new AccountView(nova.id(), nova.type(), "Teste", bancos.get(1), "9876",
+                nova.openingBalance(), nova.balance(), null, 3, null, CRIADA, 2));
+    }
+
+    @Test
     void deve_marcar_a_hora_do_saldo_quando_a_abertura_o_desloca() {
         // prova: balance_updated_at acompanha o saldo · mata: coluna esquecida no update
         UUID dono = usuario();
