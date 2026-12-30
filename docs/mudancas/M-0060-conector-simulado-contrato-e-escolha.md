@@ -5,6 +5,7 @@ origem: docs/fases/fase-3.md, seção «M-0060», com a decisão D1 (aprovada pe
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 3c1483d
+ultimo_commit: ad069e1
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/infrastructure/aggregator/**
   - backend/src/main/java/com/fintrack/integrations/infrastructure/IntegrationsConfig.java
@@ -29,7 +30,13 @@ testes:
   - backend/src/test/java/com/fintrack/integrations/infrastructure/EscolhaDoConectorIT.java
   - backend/src/test/java/com/fintrack/build/SimuladoForaDoPadraoTest.java
   - backend/src/test/java/com/fintrack/architecture/AssinaturaEmTempoConstanteTest.java
-  - backend/src/test/resources/wiremock/aggregator/**
+  - backend/src/test/resources/wiremock/aggregator/mappings/accounts.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/connections-criar.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/connections-estado.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/connections-revogar.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/token.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/transactions-pagina-1.json
+  - backend/src/test/resources/wiremock/aggregator/mappings/transactions-pagina-2.json
 artefatos: []
 regras: [7]
 ---
