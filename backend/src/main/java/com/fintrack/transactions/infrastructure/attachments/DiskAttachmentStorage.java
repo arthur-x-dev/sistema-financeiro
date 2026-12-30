@@ -97,7 +97,7 @@ public final class DiskAttachmentStorage implements AttachmentStorage {
         return donos;
     }
 
-    /** Tenta todos; a primeira falha sobe depois, e a pasta fica. */
+    /** Tenta todos; a última falha sobe depois, e a pasta fica. */
     private static void apagarArquivos(Path pasta) throws IOException {
         IOException falha = null;
         try (DirectoryStream<Path> arquivos = Files.newDirectoryStream(pasta)) {
