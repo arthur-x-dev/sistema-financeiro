@@ -276,7 +276,7 @@ public final class TransactionService
         return new Transaction(UuidCreator.getTimeOrderedEpoch(agora), conta, comando.amount(), sentido,
                 Transaction.Status.POSTED, instante(comando.bookedAt()), comando.description(), null,
                 CATEGORIA_DE_TRANSFERENCIA, Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false,
-                agora, 0, List.of(), grupo, null);
+                agora, 0, List.of(), grupo, null, null);
     }
 
     private void mover(UUID dono, Transaction perna, String campo) {
@@ -315,7 +315,9 @@ public final class TransactionService
                 : novas.stream()
                         .map(t -> t.withTags(transacoes.replaceTags(comando.userId(), t.id(), comando.tags())))
                         .toList();
-        criadas.forEach(t -> registrar(comando.userId(), "TRANSACTION_CREATED", t.id(), comando.ip(), null));
+        // a ocorrência quem cria é o sistema
+        UUID ator = comando.occurrence() == null ? comando.userId() : null;
+        criadas.forEach(t -> registrar(ator, "TRANSACTION_CREATED", t.id(), comando.ip(), null));
         return criadas.get(0);
     }
 
@@ -346,7 +348,8 @@ public final class TransactionService
                     valores.get(i), comando.direction(), calendario.estadoEm(quando), quando, comando.description(),
                     comando.merchantName(), categoria, origemDaCategoria, Transaction.Origin.MANUAL, comando.notes(),
                     comando.international(), agora, 0, List.of(), null,
-                    grupo == null ? null : new Transaction.Installment(grupo, i + 1, valores.size()));
+                    grupo == null ? null : new Transaction.Installment(grupo, i + 1, valores.size()),
+                    comando.occurrence());
             transacoes.insert(comando.userId(), nova);
             novas.add(nova);
         }
@@ -380,7 +383,8 @@ public final class TransactionService
         Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
                 atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
                 Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
-                atual.createdAt(), atual.version(), atual.tags(), atual.transferGroupId(), atual.installment());
+                atual.createdAt(), atual.version(), atual.tags(), atual.transferGroupId(), atual.installment(),
+                atual.occurrence());
         Transaction gravada = transacoes.update(dono, corrigida, comando.expectedVersion(), agora())
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
@@ -517,7 +521,7 @@ public final class TransactionService
         }
     }
 
-    private static void exigirCombinacao(Category categoria, Direction sentido, String campo) {
+    static void exigirCombinacao(Category categoria, Direction sentido, String campo) {
         boolean combina = switch (categoria.kind()) {
             case EXPENSE -> sentido == Direction.DEBIT;
             case INCOME -> sentido == Direction.CREDIT;
@@ -528,17 +532,17 @@ public final class TransactionService
         }
     }
 
-    private static void exigirPositivo(Money valor) {
+    static void exigirPositivo(Money valor) {
         if (valor.amount().signum() <= 0) {
             throw new CampoInvalidoException("amount", "validation.valor-positivo");
         }
     }
 
-    private static CampoInvalidoException contaDesconhecida() {
+    static CampoInvalidoException contaDesconhecida() {
         return new CampoInvalidoException("accountId", "validation.conta");
     }
 
-    private static CampoInvalidoException categoriaDesconhecida() {
+    static CampoInvalidoException categoriaDesconhecida() {
         return new CampoInvalidoException("categoryId", "validation.categoria");
     }
 
@@ -578,7 +582,7 @@ public final class TransactionService
                 categoria, origemDaCategoria, atual.origin(),
                 c.cleared().contains("notes") ? null : ou(c.notes(), atual.notes()),
                 ou(c.international(), atual.international()), atual.createdAt(), atual.version(), atual.tags(),
-                atual.transferGroupId(), atual.installment());
+                atual.transferGroupId(), atual.installment(), atual.occurrence());
     }
 
     private static <T> T ou(T novo, T atual) {

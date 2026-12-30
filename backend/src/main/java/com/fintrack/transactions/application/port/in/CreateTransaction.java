@@ -14,6 +14,8 @@ import java.util.UUID;
  * <p>Recusa no campo, com {@code CampoInvalidoException}, a conta e a categoria que a pessoa não vê, o valor que não é
  * positivo, está em outra moeda ou não dá a menor unidade a cada parcela, a data fora do intervalo de 1900 a cinco anos
  * depois de hoje e a categoria que não combina com o sentido.
+ *
+ * <p>Com {@code occurrence}, é o lançamento de uma recorrência: a trilha não tem ator.
  */
 public interface CreateTransaction {
 
@@ -21,7 +23,8 @@ public interface CreateTransaction {
 
     record Command(UUID userId, UUID accountId, Money amount, Direction direction, Instant bookedAt,
             String description, String merchantName, UUID categoryId, String notes, boolean international,
-            List<String> tags, Integer installments, String ip) {
+            List<String> tags, Integer installments,
+            Transaction.Occurrence occurrence, String ip) {
 
         public Command {
             tags = List.copyOf(tags);

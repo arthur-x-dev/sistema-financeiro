@@ -1,11 +1,11 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V14 (M-0053, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V16 (M-0056, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
-# as regras de categoria (V13) e as tags (V14).
-versao_do_esquema: 14
+# as regras de categoria (V13), as tags (V14) e as recorrências (V16; a V15 é da M-0057).
+versao_do_esquema: 16
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -35,6 +35,8 @@ migrations:
     arquivo: V13__regras_de_categoria.sql
   - versao: 14
     arquivo: V14__tags.sql
+  - versao: 16
+    arquivo: V16__recorrencias.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -356,6 +358,8 @@ tabelas:
       created_by: {tipo: uuid, nulo: true}
       version: {tipo: bigint, nulo: false}
       deleted_at: {tipo: timestamptz, nulo: true}
+      recurrence_id: {tipo: uuid, nulo: true, referencia: recurrences.id}
+      occurrence_date: {tipo: date, nulo: true}
     chave_primaria: [id]
     indices:
       - nome: ix_transactions_user_booked
@@ -368,6 +372,49 @@ tabelas:
         colunas: [category_id]
       - nome: ix_transactions_duplicate
         colunas: [duplicate_of_id]
+      - nome: ux_transactions_occurrence
+        colunas: [recurrence_id, occurrence_date]
+        unico: true
+      - nome: ix_transactions_pending
+        colunas: [booked_at, id]
+        parcial: status = 'PENDING' AND deleted_at IS NULL
+      - nome: ix_transactions_transfer_group
+        colunas: [transfer_group_id]
+    restricoes:
+      - nome: ck_transactions_occurrence
+        regra: recurrence_id e occurrence_date vêm os dois ou nenhum
+  recurrences:
+    descricao: >-
+      Lançamentos que se repetem. rrule guarda a frequência e a âncora (o dia do mês e, na anual, o mês); next_occurrence é
+      a próxima data por criar, e passada de end_date, que é inclusivo, a linha está encerrada. A exclusão é lógica
+      (deleted_at); o expurgo da conta apaga as linhas da pessoa, depois das transações. A ocorrência criada aparece em
+      transactions, com recurrence_id e occurrence_date. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      account_id: {tipo: uuid, nulo: false, referencia: accounts.id}
+      amount: {tipo: "numeric(19,4)", nulo: false}
+      currency: {tipo: char(3), nulo: false}
+      direction: {tipo: text, nulo: false}
+      description: {tipo: text, nulo: false}
+      merchant_name: {tipo: text, nulo: true}
+      category_id: {tipo: uuid, nulo: true, referencia: categories.id}
+      rrule: {tipo: text, nulo: false}
+      next_occurrence: {tipo: date, nulo: false}
+      end_date: {tipo: date, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_recurrences_user
+        colunas: [user_id]
+      - nome: ix_recurrences_account
+        colunas: [account_id]
+      - nome: ix_recurrences_category
+        colunas: [category_id]
   tags:
     descricao: >-
       Tags de cada pessoa, com a grafia do primeiro uso. A que nenhuma transação usa continua gravada; só o expurgo da
