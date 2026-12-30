@@ -1,0 +1,184 @@
+package com.fintrack.integrations.infrastructure.statement;
+
+import static com.fintrack.integrations.infrastructure.statement.Extratos.PADRAO;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.SGML;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.conta;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.contexto;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.csv;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.ofx;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.trn;
+import static com.fintrack.integrations.infrastructure.statement.Extratos.utf8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fintrack.integrations.domain.port.ExternalTransaction;
+import com.fintrack.integrations.domain.port.InvalidPayloadException;
+import com.fintrack.integrations.domain.statement.Statement;
+import com.fintrack.integrations.domain.statement.StatementParser;
+import java.io.ByteArrayOutputStream;
+import java.time.Duration;
+import java.util.List;
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.Combinators;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+/**
+ * M-0062, ADR-0002 4.1: qualquer entrada termina em resultado ou {@code InvalidPayloadException}, em menos de 1 s; e
+ * o dado do extrato não sai em log, exceção nem {@code toString()}.
+ */
+@Tag("propriedade")
+class ParsersPropriedadeTest {
+
+    private static final byte[] OFX = ofx(trn("test-fit-1") + trn("20261202", "1,00", "test-fit-2", "Pão &amp; Mel"));
+    private static final byte[] CSV = csv("01/12/2026;-12,50;\"Pão; Mel\"\n02/12/2026;1.000,00;x\n");
+    private static final List<String> PEDACOS = List.of("<", ">", "</", "\"", "\"\"", ";", "&", "&#", "\n", "\r",
+            "<STMTTRN>", "</STMTTRN>", "</OFX>", "<STMTRS>", "<CURDEF>", "<!DOCTYPE", "<![CDATA[", "]]>", "<!--",
+            "<?", "[", "-", ",", ".", "999999999999999999", "\u0000", "Ã");
+
+    private record Mutacao(int posicao, int apagar, String enxerto) {
+    }
+
+    @Provide
+    Arbitrary<List<Mutacao>> mutacoes() {
+        Arbitrary<String> enxerto = Arbitraries.oneOf(Arbitraries.of(PEDACOS), Arbitraries.of(""),
+                Arbitraries.strings().all().ofMaxLength(8));
+        return Combinators.combine(Arbitraries.integers().between(0, 5_000), Arbitraries.integers().between(0, 80),
+                enxerto).as(Mutacao::new).list().ofMinSize(1).ofMaxSize(6);
+    }
+
+    private static byte[] mutar(byte[] original, List<Mutacao> mutacoes) {
+        byte[] atual = original;
+        for (Mutacao m : mutacoes) {
+            int em = atual.length == 0 ? 0 : m.posicao() % atual.length;
+            ByteArrayOutputStream saida = new ByteArrayOutputStream();
+            saida.write(atual, 0, em);
+            saida.writeBytes(utf8(m.enxerto()));
+            int resto = Math.min(atual.length, em + m.apagar());
+            saida.write(atual, resto, atual.length - resto);
+            atual = saida.toByteArray();
+        }
+        return atual;
+    }
+
+    private static void terminaBem(StatementParser leitor, byte[] arquivo) {
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            Statement lido;
+            try {
+                lido = leitor.parse(arquivo, contexto(PADRAO));
+            } catch (InvalidPayloadException recusado) {
+                assertThat(recusado.reason()).isNotNull();
+                return;
+            }
+            assertThat(lido.items()).allSatisfy(t -> {
+                assertThat(t.amount().amount()).isPositive();
+                assertThat(t.externalId()).matches("[0-9a-f]{64}");
+                assertThat(t.description()).isNotBlank().hasSizeLessThanOrEqualTo(100);
+                assertThat(t.description().codePoints()).noneMatch(c -> Character.isISOControl(c)
+                        || c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE);
+            });
+            assertThat(lido.errors()).allSatisfy(e -> assertThat(e.line()).isPositive());
+            assertThat(leitor.parse(arquivo, contexto(PADRAO))).isEqualTo(lido);
+        });
+    }
+
+    @Property
+    void deve_terminar_em_resultado_ou_recusa_com_ofx_mutado(@ForAll("mutacoes") List<Mutacao> mutacoes) {
+        // prova: entrada quase válida não escapa · mata: índice fora, número ou data sem tratamento
+        terminaBem(new OfxParser(), mutar(OFX, mutacoes));
+    }
+
+    @Property
+    void deve_terminar_em_resultado_ou_recusa_com_csv_mutado(@ForAll("mutacoes") List<Mutacao> mutacoes) {
+        // prova: idem · mata: coluna inexistente, aspas no fim, valor ou data sem tratamento
+        terminaBem(new CsvParser(), mutar(CSV, mutacoes));
+    }
+
+    @Property
+    void deve_terminar_em_resultado_ou_recusa_com_bytes_quaisquer(@ForAll byte[] bytes) {
+        // prova: lixo binário, com e sem cara de OFX · mata: decodificador estrito sem tratamento
+        ByteArrayOutputStream comCara = new ByteArrayOutputStream();
+        comCara.writeBytes(utf8(SGML + "<OFX>"));
+        comCara.writeBytes(bytes);
+
+        terminaBem(new OfxParser(), bytes);
+        terminaBem(new OfxParser(), comCara.toByteArray());
+        terminaBem(new CsvParser(), bytes);
+    }
+
+    @Test
+    void deve_terminar_logo_com_entrada_adversaria_do_tamanho_do_teto() {
+        // prova: nenhuma leitura quadrática nem expressão regular que exploda · mata: busca do fechamento a cada marca
+        // ou entidade; concatenação em laço; regex com repetição aninhada
+        int quase = 5 * 1024 * 1024 - 2_000;
+        for (String unidade : List.of("<", "<a", "&", "&#1", "<!--", "<![CDATA[", "<STMTTRN>", "[", "\n", "> ")) {
+            byte[] arquivo = utf8(SGML + "<OFX>" + unidade.repeat(quase / unidade.length()));
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), arquivo), unidade);
+        }
+        for (String unidade : List.of("&", "&#1", "[", ".")) {
+            String lixo = unidade.repeat(quase / unidade.length());
+            for (String campo : List.of(trn("20261201", lixo, "1", "x"), trn(lixo, "1", "1", "x"),
+                    trn("20261201", "1", "1", lixo))) {
+                byte[] arquivo = utf8(SGML + conta(campo));
+                assertTimeoutPreemptively(Duration.ofSeconds(2),
+                        () -> catchInvalido(new OfxParser(), arquivo), unidade);
+            }
+        }
+        for (String unidade : List.of("\"", "\"\"", "\"\n\"", ";", "1.000", "a", " ")) {
+            byte[] arquivo = utf8("Data;Valor;Descrição\n01/12/2026;" + unidade.repeat(quase / unidade.length()));
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new CsvParser(), arquivo), unidade);
+        }
+    }
+
+    private static void catchInvalido(StatementParser leitor, byte[] arquivo) {
+        Throwable falha = catchThrowable(() -> leitor.parse(arquivo, contexto(PADRAO)));
+        if (falha != null) {
+            assertThat(falha).isInstanceOf(InvalidPayloadException.class);
+        }
+    }
+
+    @Test
+    void nao_deve_levar_dado_do_extrato_a_log_excecao_nem_texto() {
+        // prova: descrição, conta, valor e conteúdo de linha recusada não saem · mata: a linha no LineError ou na
+        // mensagem; causa com o trecho; log de depuração do conteúdo
+        String canario = "test-canario";
+        byte[] bom = ofx(trn("20261201", "-98765.43", "test-canario-fit", "test-canario-memo")
+                + trn("test-canario-data", "-1.00", "x", "test-canario-memo"));
+        byte[] ruim = utf8(SGML + conta(trn("test-canario-fit")).replace("</OFX>", ""));
+        byte[] planilha = csv("01/12/2026;-98765,43;test-canario-csv\ntest-canario-data;-1,00;x\n");
+        byte[] aberta = csv("01/12/2026;-1,00;\"test-canario-aberta\n");
+        Logger raiz = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Level nivel = raiz.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        raiz.addAppender(log);
+        raiz.setLevel(Level.TRACE);
+        try {
+            for (Statement lido : List.of(new OfxParser().parse(bom, contexto()),
+                    new CsvParser().parse(planilha, contexto(PADRAO)))) {
+                assertThat(lido.items()).extracting(ExternalTransaction::amount).hasSize(1);
+                assertThat(lido.errors()).hasSize(1);
+                assertThat(lido.toString()).doesNotContain(canario, "98765");
+            }
+            for (Throwable falha : List.of(catchThrowable(() -> new OfxParser().parse(ruim, contexto())),
+                    catchThrowable(() -> new CsvParser().parse(aberta, contexto(PADRAO))))) {
+                assertThat(falha).isInstanceOf(InvalidPayloadException.class).hasNoCause().hasNoSuppressedExceptions();
+                assertThat(falha.toString()).doesNotContain(canario);
+            }
+        } finally {
+            raiz.detachAppender(log);
+            raiz.setLevel(nivel);
+        }
+        assertThat(log.list).extracting(ILoggingEvent::getFormattedMessage).noneMatch(m -> m.contains(canario));
+    }
+}

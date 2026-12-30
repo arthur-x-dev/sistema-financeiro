@@ -1,0 +1,154 @@
+---
+id: M-0062
+titulo: Ler extratos OFX e CSV em transações normalizadas e erros por linha
+origem: docs/fases/fase-3.md, seção «M-0062», com a D7 e a seção 5.2; ADR-0001, seção 5 e nota da D2
+status: expectativa
+# expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
+expectativa_commit:
+ultimo_commit:
+arquivos:
+  - backend/src/main/java/com/fintrack/integrations/domain/statement/**
+  - backend/src/main/java/com/fintrack/integrations/infrastructure/statement/**
+  - backend/src/main/java/com/fintrack/integrations/domain/port/InvalidPayloadException.java   # só o motivo da recusa
+fora_do_escopo:
+  - "Rota, banco, fila, `api.yml`, `messages*.properties` e o texto de cada código para a pessoa: M-0071"
+  - "`categories.domain.TextNormalizer`: não muda de lugar aqui (M-0066, decisão 12)"
+  - "`pom.xml` e `Taskfile.yml`: o PIT já mede `integrations` inteiro (M-0059); nenhuma dependência nova, só o JDK"
+  - "Bean Spring dos leitores: quem os instancia é a M-0071"
+testes:
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/statement/Extratos.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/statement/OfxParserTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/statement/CsvParserTest.java
+  - backend/src/test/java/com/fintrack/integrations/infrastructure/statement/ParsersPropriedadeTest.java
+artefatos: []
+regras: []
+---
+
+## O quê
+Os bytes de um extrato OFX ou CSV viram a moeda, as transações no modelo único, com o mesmo id externo a cada leitura, e os erros
+por linha (número e código, sem texto). O que não dá para ler por inteiro é recusado com um motivo. Sem rota, banco nem fila.
+
+## Por quê
+A importação (M-0071) e a ingestão (M-0066) dependem destes leitores (Fase 3, «M-0062»). Hoje não há porta `StatementParser` nem
+leitor. Os bytes vêm de fora: entrada hostil, codificação errada e dado de pessoa.
+
+Não há extrato real: os exemplos dos testes são **inventados**, na forma em que os bancos brasileiros costumam exportar, sem dado
+de pessoa. Um extrato real por banco, sem dado pessoal, segue pedido ao Arthur.
+
+## Como
+### Tipos (Java puro, `domain.statement`)
+- `StatementParser`: `boolean recognizes(byte[])` e `Statement parse(byte[], StatementContext)`.
+- `StatementContext(accountId, currency, zone, csv)`: conta local, moeda dela, fuso da pessoa e o layout (nulo no OFX).
+- `Statement(currency, items, errors)`, com `items` de `ExternalTransaction` (`externalAccountId` = `accountId` local, `POSTED`,
+  na ordem do arquivo) e `LineError(line, code)`.
+- `CsvLayout(separator, skipLines, dateColumn, dateFormat, descriptionColumn, decimalSeparator, amounts)`: `SEMICOLON`, `COMMA`
+  ou `TAB`; 0 a 50 linhas puladas; colunas de 1 a 50, distintas; `DMY` (`dd/MM/yyyy`) ou `YMD` (`yyyy-MM-dd`); decimal `COMMA`
+  ou `DOT`; `amounts` é `Signed(column, sign)`, com `NEGATIVE_IS_DEBIT` ou `NEGATIVE_IS_CREDIT`, ou
+  `DebitCredit(debitColumn, creditColumn)`. Layout incoerente: `IllegalArgumentException`.
+- `LineError.Code`: `LINE_TOO_LONG`, `MISSING_COLUMN`, `EXTRA_COLUMN`, `MALFORMED_QUOTE`, `INVALID_DATE`, `INVALID_AMOUNT`,
+  `ZERO_AMOUNT`, `MISSING_DESCRIPTION`, `MISSING_ID`, `REPEATED_ID`, `FOREIGN_CURRENCY`.
+- O arquivo inteiro cai com `InvalidPayloadException(Reason)`, sem causa: `TOO_LARGE`, `TOO_MANY_LINES`, `UNRECOGNIZED_FORMAT`,
+  `TRUNCATED`, `FORBIDDEN_MARKUP`, `MISSING_ACCOUNT`, `MULTIPLE_ACCOUNTS`, `INVALID_CURRENCY`, `UNCLOSED_QUOTE`,
+  `MISSING_LAYOUT`. O construtor sem argumento continua.
+
+### Comum (`infrastructure.statement`, `OfxParser` e `CsvParser`)
+- **Codificação:** bytes que são UTF-8 válido são UTF-8; o resto é windows-1252. O declarado no arquivo não decide. BOM sai.
+- **Texto:** controle (com U+0000), surrogate, inversor de escrita e espaço de qualquer tipo viram um espaço só; apara; corta em
+  100, sem partir par (a regra do `@NomeDeExibicao`). Sem nada visível, não há texto.
+- **Valor:** nunca arredonda; casa além das da moeda só se for zero; até 15 dígitos inteiros (`numeric(19,4)`); zero é erro.
+- **Data:** resolução estrita, ano de 1900 em diante. Data sem hora é o meio-dia no fuso da pessoa.
+- **Tetos:** 5 MiB (5 242 880 bytes); 20 000 linhas; 4 096 caracteres por linha. Uma passada, sem expressão regular com repetição
+  aninhada e sem recursão.
+- Nada de log no leitor.
+
+### OFX
+- Leitor próprio de marcas, o mesmo para SGML (1.x) e XML (2.x): **nenhum analisador XML**. `<!DOCTYPE` ou `<!ENTITY` recusa o
+  arquivo. Só as cinco entidades do XML e as numéricas, uma vez; CDATA e comentário são aceitos.
+- `recognizes`: `OFXHEADER` ou `<OFX>` no começo. Sem `</OFX>`, `TRUNCATED`; sem `STMTRS` nem `CCSTMTRS`, `UNRECOGNIZED_FORMAT`.
+- Conta: `BANKID` (vazio no cartão) e `ACCTID` só de `BANKACCTFROM`/`CCACCTFROM`. Vários extratos da mesma conta e moeda se
+  juntam. Saldo (`LEDGERBAL`) não é lido.
+- Moeda: `CURDEF`. Transação com `CURRENCY` é `FOREIGN_CURRENCY`; `ORIGCURRENCY` é aceita (já convertida).
+- Transação: `DTPOSTED` (`AAAAMMDD[HHMMSS[.xxx]][[fuso:nome]]`; o número do fuso vale, e fora da faixa é data inválida, com ou sem hora; hora sem fuso é a da pessoa), `TRNAMT`
+  (vírgula ou ponto, sem milhar; o sinal dá o sentido, `TRNTYPE` é ignorado), `FITID`, `MEMO` (descrição) e `NAME` ou
+  `PAYEE/NAME` (estabelecimento, e descrição se não houver `MEMO`).
+- «Linha» no OFX: o teto de 20 000 conta `STMTTRN`, o de 4 096 vale para cada `STMTTRN` (não para a linha física, que no SGML
+  minificado é o arquivo), e `line` é a linha física em que ele abre.
+- Id: SHA-256 em hexadecimal de `"ofx" \0 BANKID \0 ACCTID \0 FITID`. `FITID` repetido no arquivo com outro conteúdo (data, valor,
+  textos) ganha `\0 n` (2, 3…, na ordem); repetido idêntico é `REPEATED_ID`.
+
+### CSV
+- `recognizes`: o que não é OFX. Sem layout, `MISSING_LAYOUT`. A moeda é a da conta.
+- Aspas da RFC 4180, só no começo do campo; `""`; quebra de linha dentro delas. Texto depois de fechar: `MALFORMED_QUOTE`; aspas
+  sem fim: `UNCLOSED_QUOTE`. Fim de linha `\r\n`, `\n` ou `\r`. `line` é a linha física em que o registro começa.
+- `skipLines` conta linhas físicas. Registro vazio ou só de separadores é ignorado (e não conta no teto).
+- Menos campos que a maior coluna usada: `MISSING_COLUMN`. Com linha pulada, a última é o cabeçalho, e campo **não vazio** além
+  dele é `EXTRA_COLUMN`.
+- Valor: sinal antes ou depois de `R$` opcional; milhar em grupos de três, com o separador que não é o decimal. Em débito/crédito,
+  exatamente um dos dois (zero vale por vazio); o menos é tolerado no débito e é erro no crédito.
+- Id: SHA-256 de `"csv" \0 accountId \0 AAAA-MM-DD (o dia escrito) \0 valor com as casas da moeda, sem sinal \0 DEBIT|CREDIT \0
+  descrição normalizada \0 n`, com `n` = 1, 2… entre as linhas aceitas iguais nessa chave. A normalização parte da descrição já
+  limpa e cortada: NFD, sem marca não espaçadora, minúsculas com `Locale.ROOT`, espaços reduzidos.
+
+### Como a pessoa descobre o formato (D7)
+Nada é adivinhado. O layout é o contrato: a M-0071 o documenta no `api.yml`, a tela mostra as primeiras linhas e pergunta, e um
+layout errado volta como erro em toda linha, sem nada importado.
+
+### O que as próximas fichas herdam
+- **M-0066:** `FITID` reaproveitado em **outro** arquivo dá o mesmo id (é o hash do ADR): para arquivo, id existente não deve
+  atualizar valor nem data. O texto do agregador precisa da mesma limpeza. Ao mover o `TextNormalizer`, o id do CSV **não** passa a
+  depender dele sem conferir que nenhum id muda.
+- **M-0071:** validar o layout na entrada (400); comparar a moeda; cortar os erros em 500; o teto de 5 MiB já é conferido aqui.
+
+**Referência de implementação:** parcial, num clone descartado, só do OFX (codificação, SGML, propriedade), o risco que o vermelho
+não mostra.
+
+## Decisões para o gate
+| # | Decisão | Recomendada (é a que os testes fixam) | Alternativa |
+|---|---|---|---|
+| 1 | Recusa do arquivo | a `InvalidPayloadException` da porta (o nome do ADR-0002 4.1) ganha `Reason` | exceção própria do leitor; ou a atual, sem motivo para o relatório |
+| 2 | Codificação contra os bytes | os bytes: UTF-8 válido ou windows-1252 | confiar no cabeçalho |
+| 3 | `TRNTYPE` contra o sinal | o sinal | o tipo, por lista |
+| 4 | Data sem hora; hora sem fuso | meio-dia e hora no fuso da pessoa | meia-noite; GMT, como diz a especificação do OFX |
+| 5 | `FITID` ausente | erro de linha | id derivado do conteúdo, fora do ADR |
+| 6 | `FITID` repetido com outro conteúdo (IOF com o id da compra) | entra, com a ordem no hash; o idêntico é erro. **Estende** o hash do ADR só nas repetições | erro de linha em toda repetição: o ADR ao pé da letra, e o gasto fica de fora |
+| 7 | Contas diferentes no mesmo arquivo | recusa o arquivo | ler só a primeira |
+| 8 | Moeda ausente no OFX | recusa | presumir a da conta |
+| 9 | «Linha» e tetos no OFX | por `STMTTRN`, em caracteres | linha física, que recusaria o SGML minificado |
+| 10 | Colunas do CSV (D7) | por posição, com linhas a pular: serve sem cabeçalho e com preâmbulo | pelo nome no cabeçalho |
+| 11 | Decimal e sinal (D7) | informados no layout; assim «1.234» é 1234 com vírgula decimal e erro com ponto | só o formato brasileiro |
+| 12 | Normalização do id do CSV | própria e congelada no leitor, porque o id é persistido; `integrations` não pode usar `categories.domain` | mover já o `TextNormalizer` para `shared.text` (mais `categories/**`, PIT e `Taskfile.yml`) |
+| 13 | Quem limpa e corta o texto | este leitor, antes do id | a M-0066, e o id usaria o texto sujo |
+| 14 | Sem descrição | erro de linha | texto de preenchimento |
+| 15 | Saldo do arquivo | não é lido: a M-0071 não o usa | levar no `Statement` |
+
+**Gate de 2026-12-30:** a decisão 6 foi aprovada pelo Arthur, com nota no ADR-0001. As demais seguiram as recomendadas, sob a
+autorização geral dele.
+
+## Pronto quando
+- [ ] os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [ ] o mesmo arquivo lido duas vezes dá os mesmos ids, e nenhuma entrada gerada escapa dos dois desfechos, em menos de 1 s
+- [ ] `task test` e `task lint` verdes; `task mutation:diff` passa dos 70%
+
+### Vermelho
+`task test:filtro` sobre os testes novos: a compilação falha, porque `integrations.domain.statement`, os dois leitores e
+`InvalidPayloadException.Reason` não existem. Os casos adversários têm prazo de 2 s (são 5 MiB), e os gerados, de 1 s.
+
+### Varredura do raio
+| Comando (na raiz) | Achou |
+|---|---|
+| `grep -rn "InvalidPayloadException"` em `backend/src`, `docs` | `BankConnectorException` (permits), `PortasDoConectorTest` (tipos e ausência de causa: o construtor novo cumpre) e `docs/integrations.md` (o uso do adaptador, que não muda) |
+| `grep -rn "StatementParser\|domain\.statement\|infrastructure\.statement"` em `backend`, `Taskfile.yml`, `README.md`, `docs/security.md` | nada: pacotes novos |
+| `grep -rn "resposta invalida do provedor" backend/src` | só a própria classe; nenhum teste compara o texto, que não muda |
+| Regras que alcançam classe nova | ArchUnit (R1, R4, R14) e `SemMensagemSoltaTest` (literal sem acento em `src/main`) |
+
+Nenhum comportamento antigo muda.
+
+## Confronto
+_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+- `task confrontar`: CONFORME | DIVERGE (colar o relatório)
+- Suíte: `<comando>` → verde? o que ficou vermelho?
+- O diff faz o **O quê**? Só isso? O que entrou a mais, o que ficou de fora:
+- **Veredito: CONFORME | DIVERGE**
+- **Causa** (uma por item, com a evidência)
+- Commits: `<hash>` …
