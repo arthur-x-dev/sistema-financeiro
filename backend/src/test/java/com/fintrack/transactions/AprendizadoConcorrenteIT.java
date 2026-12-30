@@ -524,6 +524,57 @@ class AprendizadoConcorrenteIT {
         assertThat(categoriaDe(idDe(r.get(0)))).isNull();
     }
 
+    // ---- a regra que muda de categoria enquanto a antiga é excluída --------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deve_ficar_com_a_regra_na_nova_quando_a_antiga_e_excluida_durante_a_troca(boolean correcaoPrimeiro)
+            throws Exception {
+        // prova: a transação corrigida está fora da categoria excluída, e as duas se cruzam só na linha da regra, nas
+        // duas ordens · mata: exclusão que leva a regra já trocada; troca gravada na regra que a exclusão apaga; 409 ou
+        // 500 da chave única
+        String access = entrar();
+        String conta = conta(access);
+        String loja = estabelecimento();
+        String antiga = categoria(access);
+        String nova = categoria(access);
+        String id = transacao(access, conta, loja);
+        String ensina = transacao(access, conta, loja);
+        assertThat(corrigir(access, ensina, antiga).enviar().statusCode()).isEqualTo(200);
+        Pedido correcao = corrigir(access, id, nova);
+        Pedido exclusao = excluirCategoria(access, antiga);
+
+        List<HttpResponse<String>> r = emFila("after update", "category_rules",
+                correcaoPrimeiro ? correcao : exclusao, correcaoPrimeiro ? exclusao : correcao);
+
+        assertThat(status(r)).as(r.get(0).body() + r.get(1).body())
+                .containsExactlyElementsOf(correcaoPrimeiro ? List.of(200, 204) : List.of(204, 200));
+        assertThat(regrasVivas(loja)).containsExactly(nova);
+        assertThat(categoriaDe(id)).isEqualTo(nova);
+        assertThat(categoriaDe(ensina)).isNull();
+    }
+
+    // ---- contra a edição da mesma transação --------------------------------------------------------------------------
+
+    @Test
+    void nao_deve_ensinar_quando_a_edicao_da_mesma_transacao_chega_primeiro() throws Exception {
+        // prova: a correção que perde a versão na escrita não ensina · mata: aprender antes de a escrita pegar, fora da
+        // transação de banco; correção que sobrescreve a edição
+        String access = entrar();
+        String conta = conta(access);
+        String loja = estabelecimento();
+        String categoria = categoria(access);
+        String id = transacao(access, conta, loja);
+        Pedido edicao = () -> pedir("PATCH", TRANSACOES + "/" + id, "{\"notes\":\"Teste\"}", access, "\"0\"");
+
+        List<HttpResponse<String>> r = emFila("before update", "transactions", edicao,
+                corrigir(access, id, categoria));
+
+        assertThat(status(r)).as(r.get(1).body()).containsExactly(200, 409);
+        assertThat(categoriaDe(id)).isNull();
+        assertThat(regrasVivas(loja)).isEmpty();
+    }
+
     // ---- 20 threads × 5 (B9) ----------------------------------------------------------------------------------------
 
     @RepeatedTest(5)

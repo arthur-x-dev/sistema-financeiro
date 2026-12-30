@@ -205,6 +205,19 @@ class CategorizacaoServiceTest {
     }
 
     @Test
+    void deve_recusar_na_ordem_o_que_nao_existe_e_a_versao_velha_antes_de_olhar_a_categoria() {
+        // prova: a ordem das recusas, 404, depois 409, depois a categoria · mata: categoria conferida antes da
+        // transação ou antes da versão (400 no lugar de 404 ou de 409)
+        Transaction criada = lancado(Direction.DEBIT, null, "Teste Loja");
+        corrigir(criada, GASTO);
+        UUID desconhecida = UUID.randomUUID();
+
+        assertThatThrownBy(() -> corrigir(criada, desconhecida)).isInstanceOf(ConflitoException.class);
+        assertThatThrownBy(() -> servico.categorize(new CategorizeTransaction.Command(ANA, UUID.randomUUID(), 0,
+                desconhecida, IP))).isInstanceOf(RecursoNaoEncontradoException.class);
+    }
+
+    @Test
     void deve_manter_o_comando_sem_texto_no_to_string() {
         // prova: o comando não leva texto da pessoa · mata: campo de texto acrescentado ao record
         assertThat(new CategorizeTransaction.Command(ANA, ANA, 0, GASTO, IP).toString())
