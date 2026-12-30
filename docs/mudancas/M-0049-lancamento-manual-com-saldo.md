@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0049», com as regras da seção 1, as
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c6e6791
-ultimo_commit: 8813c17
+ultimo_commit: 70c57f4
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/java/com/fintrack/accounts/application/**      # porta que move o saldo
@@ -231,3 +231,80 @@ Nenhuma muda ADR.
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### Veredito
+
+**DIVERGE**: `bookedAt` com ano extremo responde 500, onde a ficha pede 400 em `bookedAt`. Saldo, travas, corridas,
+isolamento e expurgo conferem.
+
+**Janela:** `c6e6791..8813c17`. `task confrontar`: CONFORME (mecânico), 32 arquivos no escopo, nenhum fora. O único teste
+alterado depois da expectativa é a emenda declarada do `ExemplosDeErroReaisE2E`; nada foi afrouxado para passar.
+
+**Suíte:** `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` rodados pelo loop principal sobre
+o commit em confronto, antes das linhas de teste que este confronto acrescentou.
+
+### O que precisa mudar
+
+**1. Data fora do que o dia local representa dá 500** (`POST` e, pelo mesmo caminho, `PATCH`). Medido na rota com
+`+999999999-12-31T23:59:59-18:00` e `-999999999-01-01T00:00:00+18:00`: `500 internal`. `exigirData` chama
+`LocalDate.ofInstant` antes de recusar, e o `DateTimeException` escapa. Fere o G1 («futuro é 400», piso de 1900).
+**Causa proposta `I`** (`TransactionService.exigirData`); os casos da expectativa paravam em 1899 e no dia seguinte.
+**Conserto sugerido:** recusar pelo `Instant`, com folga de fuso, antes de converter (abaixo de `1899-12-30T00:00:00Z` ou
+acima de `clock.instant()` mais 2 dias é `validation.data-lancamento`), e só então comparar o dia. Vermelho à espera:
+duas linhas novas em `TransacaoServiceTest.deve_aceitar_ate_o_fim_de_hoje_no_fuso_da_pessoa_e_recusar_o_dia_seguinte`.
+
+### Mutantes
+
+Num clone, aplicados e restaurados por script de troca exata, com o `sha256` conferido em cada restauração.
+
+| Mutante | Resultado | Quem matou |
+|---|---|---|
+| sem `for share` na categoria | morto | categoria sendo excluída (2), categoria antes da transação |
+| conta antiga sempre primeiro; conta nova sempre primeiro | mortos | ordem das contas, 20 trocas cruzadas |
+| zero linhas no saldo ignorado | morto | conta sendo excluída (lançar e trocar de conta) |
+| `DELETE` desfaz o que leu antes | morto | exclusão atrás da edição |
+| saldo lido e somado em Java | morto | 15 casos, com a invariante |
+| `update` sem `version = ?` | morto | duas e vinte edições com a mesma `ETag` |
+| evento `AccountDeleted` antes do `softDelete` | morto | exclusão atrás do lançamento |
+| sem o ouvinte de `AccountDeleted` | morto | corridas e `TransacoesE2E` |
+| expurgo sem `@Order` | morto | `LgpdExpurgoIT` |
+| leitura e exclusão sem `user_id` (item (d)) | mortos | `MatrizDeAutorizacaoE2E` |
+| só a edição sem `user_id` (item (d)) | morto pela porta; a matriz não vê, porque a leitura anterior filtra | `TransacaoNaPortaIT` |
+| `find`, `update`, `softDelete`, `existsInAccount`, `uncategorize` e `purge` sem cada filtro de dono, `deleted_at`, versão, conta ou categoria; `version` parada; `category_source` mantida | mortos, salvo o da última linha | `TransacaoNaPortaIT` |
+| `MOVE` sem `deleted_at`; `MOVE` subindo `version` | mortos | corridas da conta; `TransacoesE2E` |
+| `share` sem dono; `share` sem `deleted_at` | mortos | `TransacoesE2E`, categoria sendo excluída |
+| qualquer erro do banco vira 409 | morto | falha do saldo que tem de ser 500 |
+| entrada de `conflitosDeEstado` retirada | morto | `ExemplosDeErroReaisE2E` |
+| `update` que não grava a categoria trocada ou limpa | **sobreviveu** a 90 casos; morto depois da emenda | `deve_gravar_na_edicao_toda_coluna_que_muda` |
+| `update` que não grava `international` | **sobreviveu** a 90 casos; morto depois da emenda | o mesmo |
+| `MOVE` sem `user_id` | **sobreviveu**; morto depois da emenda | `deve_mover_o_saldo_e_entregar_a_categoria_so_ao_dono_do_que_esta_vivo` |
+| `uncategorize` sem `deleted_at` | **sobrevive** (só muda linha excluída, que nenhuma rota lê; sairia na exportação sem a categoria) | ninguém |
+
+### Análise
+
+- **Invariante:** não achei sequência que a quebre. O efeito antigo vem de valores que a versão garante; a troca de conta
+  desfaz numa e aplica na outra na mesma transação de banco; zero linhas e estouro desfazem tudo.
+- **Corridas que faltavam:** excluir a conta contra lançar nela e duas exclusões já tinham caso. Editar a descrição contra
+  excluir a categoria não tinha: o código responde 409 e a transação fica sem categoria; o caso entrou.
+- **22003:** só `accounts` traduz, e só esse `SQLSTATE`.
+- **Emenda do `ExemplosDeErroReaisE2E`:** estreita (409, sem `If-Match`, id genérico e operação na tabela; entrada sem
+  operação reprova). Como os demais, confere status e código, não o texto. O 409 do `POST`, sem parâmetro no caminho,
+  fica fora dela; quem o provoca é o `TransacoesE2E`.
+- **Contrato:** rotas, campos, obrigatórios, `null` nos três e status batem com o código; `schema.yml`, `README.md` e as
+  quatro linhas da matriz conferem; no `AccountController` mudou só a declaração do 409.
+
+### Emenda dos testes neste confronto
+
+`TransacaoNaPortaIT` (dois casos), `SaldoConcorrenteIT` (um) e `TransacaoServiceTest` (duas linhas). Contra o código
+atual, os dois primeiros passam (6/6 e 43/43) e o terceiro fica vermelho só nas duas linhas do item 1 (35 de 37).
+`task lint` verde com eles.
+
+### Ressalvas, sem reprovar
+
+- `notes` vazia ou só de espaços é gravada como veio, e controle ou marca de direção passam. A ficha só limita o tamanho:
+  aceito por ela; se não for o desejado, é decisão de gate.
+- `"international": null` no `POST` vale `false`, embora o esquema publique `boolean`.
+- O 409 do `PATCH /accounts/{id}` no contrato só fala de versão, e agora também é estouro (`openapi.contas.editar.409`):
+  uma frase, a corrigir junto do item 1.
+- Sem caso próprio: fusos `Pacific/Kiritimati` e `Pacific/Pago_Pago` e horário de verão (o código usa a regra do fuso, e
+  Tóquio e Honolulu já matam o fuso fixo); ouvintes e SQL seguem fora do gate de mutação.
