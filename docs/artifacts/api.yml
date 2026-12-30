@@ -2311,8 +2311,8 @@ paths:
                     instance: /api/v1/accounts/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "409":
-          description: A conta mudou depois da versão do If-Match; nada foi gravado.
-            Leia de novo e repita.
+          description: "A conta mudou depois da versão do If-Match, ou o saldo passaria\
+            \ do limite; nada foi gravado."
           content:
             application/problem+json:
               schema:
