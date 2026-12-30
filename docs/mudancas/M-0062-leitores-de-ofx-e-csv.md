@@ -227,3 +227,28 @@ continuam lidos, e os ids fixados pelos testes não mudaram.
 
 **Lacuna:** o teto de 255 conta unidades UTF-16, e um caractere fora do plano básico vale dois.
 
+### Terceiro confronto
+
+Confronto de 2026-12-30 sobre o conserto `cc73e41`.
+
+- **Veredito: DIVERGE**, por outro defeito que vem de `9c54e7c` e que os dois confrontos anteriores não viram. A colisão de hash
+  está consertada, e o caso dela passa.
+- Suíte: `task test:filtro -- OfxParserTest,CsvParserTest,ParsersPropriedadeTest,ArchitectureRulesTest`, com um vermelho, o abaixo.
+
+**Divergência** (causa proposta: **I**)
+
+- **Valor com milhares de casas zeradas torna o tempo quadrático em cada linha.** `Leitura.valor` chama `stripTrailingZeros()` sobre
+  a fração como veio, e o JDK divide por dez um zero de cada vez. Com «1.» e 3 900 zeros por linha, até 5 MiB: 7,0 s no OFX e 6,8 s no
+  CSV (cerca de 5 ms por linha). Contraria o «menos de 1 s». Caso:
+  `ParsersPropriedadeTest.deve_terminar_logo_com_valores_de_milhares_de_casas_zeradas`.
+
+**Colisão de hash:** com 20 000 itens, em `MEMO`, `NAME`, `FITID` e descrição do CSV, de 92 a 458 ms.
+
+**Chave em texto:** equivalente ao record. Nenhum texto limpo tem U+0000 nem é vazio, data e valor têm uma escrita só, e a ordem da
+repetição não mudou. Os quatro mutantes (chave sem a data, o valor, a descrição ou o nome) morrem; o do valor só morria depois de
+`deve_comparar_a_repeticao_campo_a_campo`.
+
+**Varredura de custo mais que linear:** buscas de marca, comentário, CDATA e `<?`; entidades; acúmulo e aparo de campo; conta de
+linhas; mapas e conjuntos; hash do id; data e fuso; limpeza e normalização do texto; registros, aspas, milhar e valor do CSV. Fora o
+valor, nada estourou nem pela leitura do código nem pelas sondas.
+

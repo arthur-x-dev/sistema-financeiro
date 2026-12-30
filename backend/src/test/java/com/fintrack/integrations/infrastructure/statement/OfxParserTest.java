@@ -578,4 +578,37 @@ class OfxParserTest {
                 campo.equals("FITID") ? "3" + marca + "a&#9;" : "3");
         assertThat(ids(parse(arquivo))).isEqualTo(ids(parse(identificado("1", "2", "3"))));
     }
+
+    @Test
+    void deve_comparar_a_repeticao_campo_a_campo() {
+        // prova: cada campo conta sozinho, e texto não passa de um para o outro · mata: chave sem o valor, o sinal ou
+        // a descrição; campos juntados sem separador; nome ausente igual ao nome que é a descrição
+        String base = trn("20261201", "-1.00", "test-fit-1", "a b\n<NAME>c");
+        List<String> outras = List.of(
+                trn("20261201", "-2.00", "test-fit-1", "a b\n<NAME>c"),
+                trn("20261201", "1.00", "test-fit-1", "a b\n<NAME>c"),
+                trn("20261201", "-1.00", "test-fit-1", "a\n<NAME>c"),
+                trn("20261201", "-1.00", "test-fit-1", "a\n<NAME>b c"),
+                trn("20261201", "-1.00", "test-fit-1", "a bc"),
+                trn("20261201", "-1.00", "test-fit-1", "a b"),
+                trn("20261201", "-1.00", "test-fit-1", "c"),
+                trn("20261201", "-1.00", "test-fit-1", null).replace("</STMTTRN>", "<NAME>c\n</STMTTRN>"));
+
+        Statement lido = ler(base + String.join("", outras));
+
+        assertThat(lido.errors()).isEmpty();
+        assertThat(ids(lido)).hasSize(outras.size() + 1).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void deve_tomar_por_identico_o_mesmo_instante_escrito_em_outro_fuso() {
+        // prova: compara-se o que se entrega, não o texto do arquivo · mata: chave com o DTPOSTED ou o TRNAMT crus
+        byte[] arquivo = ofx(trn("20261201100000[-3:BRT]", "-1.00", "test-fit-1", "x")
+                + trn("20261201130000[0:GMT]", "-1,0", "test-fit-1", "x"));
+
+        Statement lido = parse(arquivo);
+
+        assertThat(lido.items()).hasSize(1);
+        assertThat(lido.errors()).containsExactly(erro(linhaDe(arquivo, "<STMTTRN>", 2), Code.REPEATED_ID));
+    }
 }

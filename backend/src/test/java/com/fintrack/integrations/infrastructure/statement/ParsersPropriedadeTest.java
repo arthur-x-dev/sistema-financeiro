@@ -172,6 +172,21 @@ class ParsersPropriedadeTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), arquivo));
     }
 
+    @Test
+    void deve_terminar_logo_com_valores_de_milhares_de_casas_zeradas() {
+        // prova: o tempo não cresce com o quadrado das casas do valor · mata: stripTrailingZeros sobre a fração como
+        // veio, que divide por dez um zero de cada vez
+        String valor = "1." + "0".repeat(3_900);
+        String transacao = "<STMTTRN><DTPOSTED>20261201<TRNAMT>" + valor + "<FITID>1<MEMO>x</STMTTRN>\n";
+        String linha = "01/12/2026;" + valor.replace('.', ',') + ";x\n";
+        int quase = 5 * 1024 * 1024 - 2_000;
+        byte[] ofx = ofx(transacao.repeat(quase / transacao.length()));
+        byte[] planilha = csv(linha.repeat(quase / linha.length()));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new OfxParser(), ofx), "ofx");
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> catchInvalido(new CsvParser(), planilha), "csv");
+    }
+
     private static void catchInvalido(StatementParser leitor, byte[] arquivo) {
         Throwable falha = catchThrowable(() -> leitor.parse(arquivo, contexto(PADRAO)));
         if (falha != null) {
