@@ -116,6 +116,7 @@
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
+- [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
 - [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
 - [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
 - [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.

@@ -266,3 +266,18 @@ rodada seguinte, e o `PATCH` que a regravaria perde pela versão; `POST` e troca
 - o desempate por `id` e a ordem descendente da listagem não têm caso;
 - na ordem por `nextDate`, a encerrada entra pela data guardada, que a resposta omite;
 - `cover`, `lint`, `api:check` e `mutation:diff` completos não foram rodados neste confronto.
+
+### Segundo confronto
+
+**2026-12-30, `qa-tester`, sobre `4148212`: CONFORME.** O commit só troca os dias de exemplo (`startDate` e os três
+`nextDate`) para `2030-02-10`, no `RecurrenceController` e no `api.yml`. O caso que estava vermelho passa (17 de 17 em
+`ContratoPublicadoTest`), e o `OpenApiSnapshotIT` confirma o `api.yml` igual ao gerado (4 de 4).
+
+Os mutantes e as lacunas do primeiro confronto continuam valendo; nem uns nem as suítes completas foram repetidos aqui.
+
+**Casos a mais, para o portão de cobertura** (`transactions.domain` em 0,92 de linhas, mínimo 0,95), todos verdes: a ida e
+volta de `parse` e `rrule()` e a recusa do que não é regra nossa; a excluída entre a lista e a leitura; a encerrada editada
+que continua encerrada; a categoria pedida que não existe e a que sumiu no meio; o `PATCH` que perde para o `DELETE` (404);
+o segundo lote do job no banco; e a listagem descendente com desempate por `id`. Fecham a lacuna da ordem, conferida com o
+mutante sem o desempate (morto). Fica de fora o `default` da ordem, que a borda não deixa alcançar. `parse` aceita
+`FREQ=MONTHLY` e `FREQ=YEARLY` sem dia; só o `CHECK` da V16 impede que isso chegue a ele.
