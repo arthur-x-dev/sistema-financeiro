@@ -179,3 +179,21 @@ porta é a 8080; `/tmp` é o único disco gravável. O `--no-request-journal` n�
   cliente que estiver ali vai para o simulador. Rever quando houver provedor real.
 - A frase do `README.md` «as rotas para conectar uma conta ainda não existem» envelhece com a M-0064.
 - Commits: os casos e este confronto, a commitar por quem pediu.
+
+### Segundo confronto, 2026-12-30 (conserto `a4d60a9`): **CONFORME**, com o contêiner condicionado
+
+- O 6c passa. Nas formas que só o compose lê (`export`, recuo, espaço no `=`, dois-pontos, primeira linha com BOM, e a chave
+  do JWT com `export`), o `up` para com `ERRO:` e o nome, o arquivo fica byte a byte igual, nada é impresso e o compose não é
+  chamado.
+- Casos novos em `simulado.sh`: uma forma por vez, para nenhuma se esconder atrás da primeira recusa; vazia com CRLF, `""` e
+  `''`; kid ativo com comentário ou de 33 caracteres; e o arquivo de antes desta ficha, com LF e CRLF, linhas comentadas e
+  `export` numa variável que o `up` não gera: segue, o que havia não muda e só entram os cinco segredos da fase.
+- Mutantes, um por vez, todos mortos: sem a checagem das formas; checagem dentro do laço, depois da primeira escrita; linha
+  comentada contando; BOM de fora; vazia com CRLF tida como preenchida; kid sem conferência.
+- `task test:filtro` com `ScriptsDeComposeTest`, `ScriptsDeInfraTest`, `ComposeEstaticoTest`, `ImagensSincronizadasTest` e
+  `PortasDoComposeTest`: 29 casos, todos verdes.
+- Muda o comportamento para quem já tinha um dos nove nomes numa dessas formas: o `task up` passa a parar, com a instrução.
+- A recusa do kid acontece no meio do laço: as variáveis anteriores que faltavam já foram acrescentadas. Nada existente muda.
+- Das observações do primeiro confronto, a vazia com CRLF ou aspas e o kid com comentário ficaram resolvidas; as outras duas
+  seguem. O contêiner e o `smoke.sh` continuam condicionados ao `task smoke` do CI do PR.
+- Commits: os casos e este bloco, a commitar por quem pediu.

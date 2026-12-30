@@ -6,7 +6,9 @@
 # Mata: chave fixa ou de outro tamanho; chave regenerada numa segunda subida ou por cima de uma que existe; linha vazia do
 #       .env.example tida como preenchida (ou repetida); kid ativo inventado quando há chave; escolher um kid entre dois;
 #       .env sem quebra de linha no fim colando linhas; valor impresso; chave fora do formato aceita ou impressa na recusa;
-#       segredo escrito com `export`, recuo ou espaço no `=` (o compose o lê) coberto por um novo; `up:simulado` sem o profile, sem o provedor, sem a
+#       segredo escrito com `export`, recuo, espaço no `=`, dois-pontos ou depois de BOM (o compose o lê) coberto por um novo,
+#       ou recusado depois de o .env já ter mudado; vazia com CRLF ou aspas tida como preenchida; chave com kid inválido;
+#       linha comentada ou .env antigo que passa a parar; `up:simulado` sem o profile, sem o provedor, sem a
 #       permissão ou com outro endereço; simulado gravado no .env (o `task up` seguinte ligaria); `task up` que liga o
 #       agregador; stubs que o contêiner sem root não lê; `down` que deixa o simulador de pé; `smoke` sem o simulador.
 # Roda por `task test` (ScriptsDeComposeTest) e à mão: `bash tests/taskfile/simulado.sh`. O `docker` é de mentira e o .env
@@ -170,20 +172,61 @@ for chaves in "$k" ":$k" "um:dois:$k" "um:"; do
   [ -z "$(sobe_tudo)" ] || falha "'$forma': task up subiu o compose depois da recusa"
 done
 
-# 6c. o compose também lê `export NOME=`, a linha recuada e `NOME = valor`, e vale a última definição: acrescentar outra
-#     linha troca o segredo que existia
-nova_copia
-{
-  echo "export FINTRACK_CRYPTO_KEYS=k1:$(nova_chave)"
-  echo "export FINTRACK_CRYPTO_ACTIVE_KEY_ID=k1"
-  echo "  FINTRACK_AGGREGATOR_CLIENT_ID=test-cliente-que-ja-existe"
-  echo "FINTRACK_AGGREGATOR_CLIENT_SECRET = test-segredo-do-cliente-que-ja-existe-0000"
-  echo "export FINTRACK_WEBHOOK_SECRET_SIMULADO=test-segredo-do-webhook-que-ja-existe-000"
-} > "$raiz/.env"
-roda up > /dev/null
-for nome in "${segredos[@]}"; do
-  [ "$(grep -c -E "^[[:space:]]*(export[[:space:]]+)?$nome[[:space:]]*[=:]" "$raiz/.env")" = "1" ] \
-    || falha "task up cobriu com um valor novo o $nome que existia (export, recuo ou espaço no =)"
+# 6c. o compose também lê `export NOME=`, a linha recuada, `NOME = valor`, `NOME: valor` e a primeira linha com BOM, e
+#     vale a última definição: nessas formas o task up para antes de escrever, subir ou imprimir (M-0063, confronto)
+segredo=test-segredo-que-ja-existe-000000000000
+recusa_a_forma() { # <rótulo> <NOME> <linha>: falta também POSTGRES_APP_PASSWORD, que seria a primeira escrita
+  nova_copia; : > "$tmp/docker.log"
+  printf 'POSTGRES_DB=fintrack\n%s\n' "$3" > "$raiz/.env"
+  [ "$1" = "BOM" ] && printf '\357\273\277%s\n' "$3" > "$raiz/.env"
+  antes="$(sha256sum "$raiz/.env")"
+  if saida="$(roda up)"; then falha "$1: task up seguiu com $2 numa forma que só o compose lê"; else ok "$1: task up para"; fi
+  printf '%s\n' "$saida" | grep -q "^ERRO:.*$2 " || falha "$1: a recusa não diz o nome da variável"
+  printf '%s' "$saida" | grep -qF -- "$segredo" && falha "$1: a recusa imprimiu o valor"
+  [ "$(sha256sum "$raiz/.env")" = "$antes" ] || falha "$1: a recusa mudou o .env"
+  [ ! -s "$tmp/docker.log" ] || falha "$1: task up chamou o compose depois da recusa"
+}
+recusa_a_forma export FINTRACK_CRYPTO_KEYS "export FINTRACK_CRYPTO_KEYS=k1:$segredo"
+recusa_a_forma recuo FINTRACK_AGGREGATOR_CLIENT_ID "  FINTRACK_AGGREGATOR_CLIENT_ID=$segredo"
+recusa_a_forma "espaço no =" FINTRACK_AGGREGATOR_CLIENT_SECRET "FINTRACK_AGGREGATOR_CLIENT_SECRET = $segredo"
+recusa_a_forma dois-pontos FINTRACK_WEBHOOK_SECRET_SIMULADO "FINTRACK_WEBHOOK_SECRET_SIMULADO: $segredo"
+recusa_a_forma BOM FINTRACK_CRYPTO_ACTIVE_KEY_ID "FINTRACK_CRYPTO_ACTIVE_KEY_ID=$segredo"
+recusa_a_forma "variável antiga" FINTRACK_JWT_PRIVATE_KEY "export FINTRACK_JWT_PRIVATE_KEY=$segredo"
+
+# 6d. vazia com CRLF, "" ou '' é linha que falta: gera, e fica uma definição só
+for vazio in '\r' '""' "''"; do
+  nova_copia
+  for nome in "${segredos[@]}"; do printf "%s=$vazio\n" "$nome"; done > "$raiz/.env"
+  saida="$(roda up)" || falha "task up falhou com as linhas vazias ($vazio)"
+  confere_gerados "up com as linhas vazias ($vazio)" "$saida"
+done
+
+# 6e. kid ativo que não serve e nenhuma chave: não se gera chave com ele
+for kid in 'minha # a atual' 'abcdefghijklmnopqrstuvwxyz0123456'; do
+  nova_copia; : > "$tmp/docker.log"
+  echo "FINTRACK_CRYPTO_ACTIVE_KEY_ID=$kid" > "$raiz/.env"
+  if saida="$(roda up)"; then falha "task up seguiu com o kid ativo '$kid'"; else ok "kid ativo '$kid': task up para"; fi
+  printf '%s\n' "$saida" | grep -q '^ERRO:.*FINTRACK_CRYPTO_ACTIVE_KEY_ID ' || falha "'$kid': a recusa não diz o nome da variável"
+  [ "$(linhas FINTRACK_CRYPTO_KEYS)" = "0" ] && [ "$(valor FINTRACK_CRYPTO_ACTIVE_KEY_ID)" = "$kid" ] \
+    || falha "'$kid': gerou chave com o kid que não serve, ou mexeu nele"
+  [ -z "$(sobe_tudo)" ] || falha "'$kid': task up subiu o compose depois da recusa"
+done
+
+# 6f. o .env de quem já usa o projeto (antes da M-0063), com comentários e linhas comentadas em qualquer forma: sobe, e
+#     nada do que havia muda; o mesmo arquivo com CRLF
+for fim in '' $'\r'; do
+  nova_copia
+  printf "%s$fim\n" POSTGRES_DB=fintrack POSTGRES_USER=fintrack POSTGRES_PASSWORD=test-senha-do-dono \
+    REDIS_PASSWORD=test-senha-redis RABBITMQ_USER=fintrack RABBITMQ_PASSWORD=test-senha-rabbit GRAFANA_ADMIN_USER=admin \
+    GRAFANA_ADMIN_PASSWORD=test-senha-grafana POSTGRES_APP_PASSWORD=test-senha-do-app \
+    FINTRACK_AUDIT_IP_HMAC_KEY=test-chave-hmac FINTRACK_JWT_PRIVATE_KEY=dGVzdA== FINTRACK_JWT_KEY_ID=test-kid '' \
+    '# FINTRACK_CRYPTO_KEYS=exemplo' '  # export FINTRACK_CRYPTO_ACTIVE_KEY_ID = exemplo' \
+    '#export FINTRACK_JWT_PRIVATE_KEY: exemplo' APP_PORT=18080 'export MGMT_PORT=18081' > "$raiz/.env"
+  cp "$raiz/.env" "$tmp/antigo"
+  if roda up > /dev/null; then ok ".env antigo${fim:+ com CRLF}: task up segue"; else falha "task up parou num .env antigo${fim:+ com CRLF}"; fi
+  head -c "$(wc -c < "$tmp/antigo")" "$raiz/.env" | cmp -s - "$tmp/antigo" || falha "task up mexeu no que havia no .env antigo"
+  [ "$(tail -n +"$(($(wc -l < "$tmp/antigo") + 1))" "$raiz/.env" | cut -d= -f1 | tr '\n' ' ')" = "${segredos[*]} " ] \
+    || falha "no .env antigo, o task up não acrescentou só os segredos da fase"
 done
 
 # 7. task up:simulado, com um checkout de umask 077
