@@ -2,7 +2,7 @@
 id: M-0052
 titulo: Categorizar o lançamento criado sem categoria e aprender com a correção da pessoa
 origem: docs/fases/fase-2.md, seção «M-0052», com a seção «M-0051», as seções 1, 4.2 e 4.5 e as decisões D9 e D10 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 0a89707
 ultimo_commit: 9ea2620
@@ -157,10 +157,71 @@ Nenhuma muda ADR.
 para ele rever.
 
 ## Pronto quando
-- [ ] os testes declarados passam (vermelhos em `expectativa_commit`)
-- [ ] corrigir uma transação faz a próxima do mesmo estabelecimento nascer com a categoria corrigida
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] os testes declarados passam (vermelhos em `expectativa_commit`)
+- [x] corrigir uma transação faz a próxima do mesmo estabelecimento nascer com a categoria corrigida
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+Confronto de 2026-12-30, `0a89707..9ea2620`, por um `qa-tester` que não escreveu os testes nem o código.
+
+**Mecânico.** `task confrontar`: 18 arquivos, todos dentro do escopo; CONFORME (mecânico). Nenhum teste mudou entre
+`expectativa_commit` e `ultimo_commit`.
+
+**Suíte.** `task test` (2347), `lint` e `api:check` verdes, rodados pelo implementador; `cover`, `mutation:diff`, `lint` e
+`api:check` rodados pelo loop principal, que os confere antes de fechar. Aqui: `AprendizadoConcorrenteIT` 21/21 e
+`CategorizacaoServiceTest` 19/19, já com a emenda abaixo, e `task lint` verde com ela. `task test` inteiro não foi
+repetido depois da emenda.
+
+**Análise.** O diff faz o pedido. A mais, só a frase na descrição da criação («Sem categoryId, a categoria vem das suas
+regras, quando alguma serve»): a ficha não a pedia, mas descreve o comportamento novo da rota, está em `arquivos:` e
+cabe. Ordem das recusas, ordem de trava, `share` no motor, aprendizado na transação de quem chama (a trilha entra nela),
+`toString()` sem texto, artefatos e `regras: []` conferem.
+
+**Mutantes**, num clone, agrupados só quando o caso que mata cada um é distinguível. Depois de cada rodada,
+`sha256sum -c` voltou OK nos arquivos mutados (`LearnCategory.java` conferido com o da árvore).
+
+| Mutante | Quem matou |
+|---|---|
+| upsert sem `source = 'LEARNED'` | `CategorizadorNaPortaIT.nao_deve_alterar_a_regra_que_a_pessoa_escreveu...` |
+| upsert sem comparar a categoria | `CategorizadorNaPortaIT.deve_trocar_a_categoria...` |
+| upsert sem subir a versão | idem |
+| upsert com alvo sem `where deleted_at is null` | `CategorizadorNaPortaIT`, três casos (SQL recusado) |
+| origem gravada como `USER` | `CategorizadorNaPortaIT.deve_trocar_a_categoria...` |
+| ouvinte das transações sem `@Order` | `AprendizadoConcorrenteIT`: deadlock (500) e ordem na exclusão |
+| motor sem trava (`find`) | `CategorizadorTest` e `...nascer_com_a_regra_seguinte...` |
+| motor com `lock` | `CategorizadorTest.deve_segurar_a_categoria_com_a_trava_compartilhada...` |
+| motor para na primeira regra que casa | `CategorizadorTest`, `CategorizadorNaPortaIT` e `AprendizadoConcorrenteIT` |
+| `LockCategory` com `for update` | `AprendizadoConcorrenteIT.nao_deve_esperar_quem_tambem_so_usa_a_categoria` |
+| aprender antes de gravar a transação | `...travar_a_transacao_antes_da_regra`, deadlock e `CategorizacaoServiceTest` |
+| aprender fora da transação | `...desfazer_a_correcao...` e `CategorizacaoServiceTest` |
+| falha do aprendizado engolida | `...desfazer_a_correcao...` |
+| categoria conferida antes de achar a transação | `CategorizacaoServiceTest` (404 virava 400) |
+| categoria conferida antes da versão | **só o caso novo** (`...deve_recusar_na_ordem...`) |
+| mínimo em UTF-16 | `AprendizadoDeRegraTest` |
+| leitura da transação sem o dono | `MatrizDeAutorizacaoE2E` e `AprendizadoE2E` |
+| regras do motor sem o dono | `AprendizadoE2E.nao_deve_dar_a_categoria_pela_regra_de_outra_pessoa` |
+| `toString()` com o estabelecimento | `DadosForaDoToStringTest` |
+
+**Lacunas achadas e fechadas** (casos acrescentados, em arquivos de `testes:`; nenhum alterado; o código passa neles):
+- a ordem 409 antes do 400 da categoria não tinha caso: `CategorizacaoServiceTest`, um caso;
+- a regra que muda de A para B enquanto A é excluída só era testada com a transação corrigida dentro de A, em que as
+  duas se serializam antes da regra: `AprendizadoConcorrenteIT`, transação fora de A, nas duas ordens;
+- correção contra edição da mesma transação (`PATCH` primeiro: 200, 409, nada ensinado): `AprendizadoConcorrenteIT`.
+
+**Sem cobertura.** Nem todo `mata:` foi aplicado: ficaram de fora os de aplicação e de fatia que o `mutation:diff` mede ou
+que o unitário fixa (aprender na criação ou no `PATCH`, descrição como reserva do estabelecimento curto, trilha, contrato). O
+`updated_at` da regra trocada não é lido por teste nenhum (visto na leitura, sem mutante). Falha da trilha da regra não
+é injetada: desfaz tudo por estar na mesma transação.
+
+**Observação, não é divergência.** A descrição de `categorizarTransacao` promete que as próximas «nascem com a
+escolhida»; não nascem quando uma regra escrita pela pessoa também casa (D10), quando o texto tem menos de 3 caracteres
+(G3) ou quando o sentido é o oposto (G4). Só o texto do contrato generaliza; o comportamento é o da ficha. Se for
+ajustar, é uma frase em `openapi.transacoes.categorizar.descricao`.
+
+**Loop principal,** antes da emenda: `task cover` (2347 de unidade e 874 de integração e E2E), `task lint` e `task api:check`
+verdes; `task mutation:diff` com 428 de 483 (89%). Depois da emenda, `task cover` e `task lint` de novo, antes do PR.
+
+**Veredito: CONFORME.**
