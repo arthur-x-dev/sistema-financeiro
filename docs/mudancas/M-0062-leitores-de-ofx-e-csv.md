@@ -2,7 +2,7 @@
 id: M-0062
 titulo: Ler extratos OFX e CSV em transações normalizadas e erros por linha
 origem: docs/fases/fase-3.md, seção «M-0062», com a D7 e a seção 5.2; ADR-0001, seção 5 e nota da D2
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8ea5996
 ultimo_commit: 89828f1
@@ -131,9 +131,9 @@ das entidades. `FITID` fora disso é `MISSING_ID`, erro da linha. `BANKID` ou `A
 recusado. `BANKID` ausente continua valendo. Sem motivo novo: o campo que não serve conta como ausente.
 
 ## Pronto quando
-- [ ] os testes de `testes:` passam (vermelhos em `expectativa_commit`)
-- [ ] o mesmo arquivo lido duas vezes dá os mesmos ids, e nenhuma entrada gerada escapa dos dois desfechos, em menos de 1 s
-- [ ] `task test` e `task lint` verdes; `task mutation:diff` passa dos 70%
+- [x] os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [x] o mesmo arquivo lido duas vezes dá os mesmos ids, e nenhuma entrada gerada escapa dos dois desfechos, em menos de 1 s
+- [x] `task test` e `task lint` verdes; `task mutation:diff` passa dos 70%
 
 ### Vermelho
 `task test:filtro` sobre os testes novos: a compilação falha, porque `integrations.domain.statement`, os dois leitores e
@@ -264,3 +264,5 @@ Confronto de 2026-12-30 sobre o conserto `89828f1`.
 - **Mutantes, todos mortos:** fração sem aparar, inteiros sem aparar (só morria com os casos novos), 16 no lugar de 15 e `>=` no
   lugar de `>` nas casas.
 
+**Suíte completa, loop principal (2026-12-30):** `task lint`, `task cover` (2800 testes de unidade e 978 de integração e E2E),
+`task api:check` e `task mutation:diff` (279 de 299, 93%) verdes; `gitleaks` sobre o histórico, sem achado.
