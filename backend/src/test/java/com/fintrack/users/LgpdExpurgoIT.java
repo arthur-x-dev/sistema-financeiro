@@ -51,6 +51,15 @@ class LgpdExpurgoIT {
     private final JdbcTemplate dono = new JdbcTemplate(DoisPapeis.comoDono());
 
     private final Map<String, Consumer<UUID>> semeaduras = Map.of(
+            // M-0047: uma conta viva e uma excluída, as duas com instituição (a FK para users e institutions)
+            "accounts", id -> {
+                String insert = "insert into accounts (id, user_id, institution_id, type, name, opening_balance, "
+                        + "balance, balance_currency, balance_updated_at, created_at, updated_at, version, deleted_at) "
+                        + "values (?, ?, (select id from institutions where name = 'Nubank'), 'CHECKING', 'Teste', 1, "
+                        + "1, 'BRL', now(), now(), now(), 0, ";
+                dono.update(insert + "null)", UUID.randomUUID(), id);
+                dono.update(insert + "now())", UUID.randomUUID(), id);
+            },
             "consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, granted_at, "
                     + "created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
                     UUID.randomUUID(), id),

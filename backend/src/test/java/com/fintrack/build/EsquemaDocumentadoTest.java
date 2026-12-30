@@ -191,4 +191,20 @@ class EsquemaDocumentadoTest {
         List<Map<String, Object>> indices = (List<Map<String, Object>>) tabela.get("indices");
         assertThat(indices).extracting(i -> String.valueOf(i.get("colunas"))).containsExactly("[expires_at]");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_institutions_e_accounts_quando_a_v10_existe() {
+        // prova: M-0047, o artefato mostra as tabelas novas · mata: migration sem o schema.yml
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKeys("institutions", "accounts");
+        Map<String, Object> contas = (Map<String, Object>) tabelas.get("accounts");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) contas.get("colunas");
+        assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "institution_id", "type", "name",
+                "number_masked", "opening_balance", "balance", "balance_currency", "balance_updated_at",
+                "credit_limit", "closing_day", "due_day", "created_at", "updated_at", "created_by", "version",
+                "deleted_at");
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+        assertThat(colunas.get("institution_id")).containsEntry("referencia", "institutions.id");
+    }
 }

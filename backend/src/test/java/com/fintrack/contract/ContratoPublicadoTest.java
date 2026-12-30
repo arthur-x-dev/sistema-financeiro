@@ -39,7 +39,10 @@ class ContratoPublicadoTest {
     private static final Set<String> OMITIVEIS = Set.of(
             "ConsentResponse.policyVersion", "ConsentResponse.grantedAt", "ConsentResponse.revokedAt",
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
-            "Problema.errors");
+            "Problema.errors",
+            // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
+            "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
+            "AccountResponse.closingDay", "AccountResponse.dueDay");
 
     private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
             Map<String, Object> corpo) {
