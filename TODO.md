@@ -146,6 +146,11 @@
 
 - **`spring-boot-starter-data-jpa` sem uso de JPA** (nota D1 da Fase 2, ADR-0001): retirá-lo pede ficha própria. O
   `ManipuladorDeProblemas` importa exceções de JPA, e o `JdbcTemplate` e as transações podem vir por ele (não medido).
+- **Respostas do Arthur para as fases 3 a 5, em 2026-12-29** (Q1 a Q4 do ADR-0001; o `tech-lead` as leva a cada decomposição):
+  - **Q1, agregador:** simulado, atrás da porta, pronto para trocar pelo de produção, com um guia de como implementar o conector real.
+  - **Q3, e-mail:** pode ser o Gmail, por SMTP configurado em variável de ambiente.
+  - **Q4, notificação:** delegada. Escolhida a recomendada do ADR: webhook de saída assinado na v1, Web Push depois.
+  - **Q2, hospedagem:** back e front em plataformas open source, por enquanto. Falta dizer qual e em que servidor, antes da Fase 5.
 - **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
