@@ -22,6 +22,8 @@ import com.fintrack.transactions.domain.Direction;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Set;
 import java.util.UUID;
@@ -158,6 +160,8 @@ class TransacaoServiceTest {
         "America/Sao_Paulo, 2026-03-04T02:59:59Z, true", "America/Sao_Paulo, 2026-03-04T03:00:00Z, false",
         "Asia/Tokyo, 2026-03-04T14:59:59Z, true", "Asia/Tokyo, 2026-03-04T15:00:00Z, false",
         "Pacific/Honolulu, 2026-03-04T02:00:00Z, true", "Pacific/Honolulu, 2026-03-04T10:00:00Z, false",
+        "Pacific/Kiritimati, 2026-03-04T09:59:59Z, true", "Pacific/Kiritimati, 2026-03-04T10:00:00Z, false",
+        "Pacific/Pago_Pago, 2026-03-04T10:59:59Z, true", "Pacific/Pago_Pago, 2026-03-04T11:00:00Z, false",
         "America/Sao_Paulo, 1900-01-01T12:00:00Z, true", "America/Sao_Paulo, 1899-12-30T12:00:00Z, false",
         // M-0049, confronto: anos que o JSON aceita e o dia local não representa (hoje 500) · mata: converter para o
         // dia antes de recusar o que está fora do intervalo
@@ -176,6 +180,21 @@ class TransacaoServiceTest {
                     "bookedAt");
             nadaGravado();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Pacific/Kiritimati", "Pacific/Pago_Pago", "Asia/Tokyo"})
+    void deve_comecar_o_piso_no_primeiro_instante_de_1900_no_fuso_da_pessoa(String fuso) {
+        // prova: o piso é o dia local, e a guarda anterior à conversão não o estreita · mata: piso em UTC; guarda sem
+        // folga de fuso
+        livro.fuso = fuso;
+        Instant piso = LocalDate.of(1900, 1, 1).atStartOfDay(ZoneId.of(fuso)).toInstant();
+
+        recusaNoCampo(() -> servico.create(lancamento(MENOR, brl("1.00"), Direction.DEBIT, piso.minusSeconds(1),
+                null)), "bookedAt");
+        nadaGravado();
+        assertThat(servico.create(lancamento(MENOR, brl("1.00"), Direction.DEBIT, piso, null)).bookedAt())
+                .isEqualTo(piso);
     }
 
     @Test
