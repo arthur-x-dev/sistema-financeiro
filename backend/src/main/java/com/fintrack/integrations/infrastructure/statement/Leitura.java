@@ -28,8 +28,8 @@ final class Leitura {
     private static final int MAXIMO_DE_TEXTO = 100;
     private static final int PRIMEIRO_ANO = 1900;
     private static final LocalTime MEIO_DIA = LocalTime.NOON;
-    /** O que cabe em {@code numeric(19,4)}: 15 dígitos inteiros. */
-    private static final BigDecimal LIMITE_DE_VALOR = BigDecimal.ONE.movePointRight(15);
+    /** O que cabe em {@code numeric(19,4)}. */
+    private static final int MAXIMO_DE_INTEIROS = 15;
     private static final Charset WINDOWS_1252 = Charset.forName("windows-1252");
 
     /** As duas listas repetem as do {@code @NomeDeExibicao}: inversores de escrita e letras que se desenham em branco. */
@@ -122,14 +122,25 @@ final class Leitura {
 
     /**
      * Valor nas casas da moeda, sem arredondar: casa além delas só se for zero. Os dois textos chegam só com dígitos, já
-     * conferidos por quem chama.
+     * conferidos por quem chama. Tudo se decide no texto, em tempo linear, e o {@link BigDecimal} já nasce curto: criar
+     * um de um texto longo, ou tirar os zeros dele, custa o quadrado do tamanho.
      */
     static BigDecimal valor(boolean negativo, String inteiros, String fracao, CurrencyCode moeda) {
-        BigDecimal lido = new BigDecimal(fracao == null ? inteiros : inteiros + "." + fracao);
-        if (lido.compareTo(LIMITE_DE_VALOR) >= 0 || lido.stripTrailingZeros().scale() > moeda.decimalPlaces()) {
+        int inicio = 0;
+        while (inicio < inteiros.length() && inteiros.charAt(inicio) == '0') {
+            inicio++;
+        }
+        String casas = fracao == null ? "" : fracao;
+        int fim = casas.length();
+        while (fim > 0 && casas.charAt(fim - 1) == '0') {
+            fim--;
+        }
+        if (inteiros.length() - inicio > MAXIMO_DE_INTEIROS || fim > moeda.decimalPlaces()) {
             throw new LinhaRecusada(LineError.Code.INVALID_AMOUNT);
         }
-        BigDecimal nasCasas = lido.setScale(moeda.decimalPlaces());
+        // o zero na frente cobre a parte inteira que era só zeros
+        BigDecimal nasCasas = new BigDecimal("0" + inteiros.substring(inicio) + "." + casas.substring(0, fim))
+                .setScale(moeda.decimalPlaces());
         return negativo ? nasCasas.negate() : nasCasas;
     }
 
