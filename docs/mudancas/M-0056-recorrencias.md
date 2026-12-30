@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0056», com as seções 1, 4.2 e 4.5 e
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c255eb8
-ultimo_commit: 9b6472e
+ultimo_commit: 4148212
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
   - backend/src/main/resources/db/migration/V16__*.sql
@@ -224,4 +224,45 @@ ocorrência para esta ficha: `occurrence_date`.
 - [ ] `api.yml` e `schema.yml` no mesmo commit
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+**2026-12-30, `qa-tester`, sobre `c255eb8..9b6472e`: DIVERGE.** Causa proposta, a confirmar pelo Arthur: `I`, com `E`
+secundária (a ficha não dizia que o exemplo tem de valer no dia da entrega).
+
+**Defeito.** O exemplo do `POST /api/v1/recurrences` no `api.yml` tem `startDate: 2026-02-10`, passado no dia da entrega: a
+própria rota o recusa (400 em `startDate`). Os E2E não veem porque enviam o exemplo com o relógio em 2026-01-15. Vermelho em
+`ContratoPublicadoTest.deve_publicar_no_cadastro_de_recorrencia_uma_primeira_data_que_a_rota_aceita`. Basta trocar o dia no
+`EXEMPLO_CRIACAO` (e, por coerência, o `nextDate` das respostas) por um entre a entrega e 2031-01-15 e exportar o `api.yml`.
+
+**Emenda.** Os três relatos conferem: a lista de colunas ganhou as duas da V16 (e um caso para `recurrences`), e o `api.yml`
+passou a ser lido sem resolver data, nos dois leitores. Dia e instante à meia-noite UTC continuam distintos, com caso.
+
+**Conferido** (leitura e testes): âncora do dia 31 e de 29 de fevereiro, fim inclusivo, retomada, fusos extremos; uma
+transação por ocorrência, `Error` e `RuntimeException`, teto, posição por `id`; ordem de trava (as travas de categoria de quem
+usa são compartilhadas, inclusive a do motor, e não achei ciclo); o job que pula a categoria sumida sai do laço e a relê na
+rodada seguinte, e o `PATCH` que a regravaria perde pela versão; `POST` e troca de conta travam a conta; ordem das recusas,
+`null`, `ETag`, isolamento; V16, expurgo, exportação; valor e texto fora de log, trilha e `toString()`.
+
+**Casos acrescentados** (verdes): na edição, cada campo e o `null` chegam ao banco; a próxima data da retomada é gravada; o
+`PATCH` da excluída é 404; e o da exclusão de categoria exige que não haja `WARN`.
+
+**Mutantes manuais, um por vez num clone:**
+
+| Mutante | Resultado |
+|---|---|
+| avanço sem a versão | morto (`deve_ordenar_a_edicao_e_o_job`) |
+| `findDue` sem `deleted_at` | vivo, equivalente: a leitura e o avanço também filtram |
+| único da ocorrência parcial pelas vivas | morto (`IndicesERestricoesIT`) |
+| recorrência travada antes da categoria | só o unitário matava: na IT, a vítima do deadlock era o job; agora ela também mata |
+| `existsInAccount` sem o dono | vivo, equivalente: a conta já foi conferida como da pessoa |
+| `existsInAccount` só a que ainda tem data | morto |
+| `end_date`, `rrule` ou `next_occurrence` fora do `UPDATE` | os três sobreviviam; mortos pelos casos novos |
+| leitura sem `deleted_at` | sobrevivia; morto pelo caso do 404 |
+| exclusão sem o dono; lista sem `deleted_at`; contagem sem o dono | mortos (`RecorrenciasE2E`) |
+| categoria solta sem subir a versão | morto |
+| expurgo com as recorrências antes das transações | morto (`LgpdExpurgoIT`) |
+| `POST` ou troca de conta sem travar a conta | mortos |
+
+**Lacunas**, além das de «Sem cobertura»:
+- os `mata:` de `domain`, `application` e da borda não foram aplicados um a um: ficam com o `task mutation:diff` e os casos;
+- o desempate por `id` e a ordem descendente da listagem não têm caso;
+- na ordem por `nextDate`, a encerrada entra pela data guardada, que a resposta omite;
+- `cover`, `lint`, `api:check` e `mutation:diff` completos não foram rodados neste confronto.
