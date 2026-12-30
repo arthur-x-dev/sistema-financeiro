@@ -154,7 +154,8 @@ Engine 28.0 ou mais novo; os anteriores deixam uma brecha para o mesmo segmento 
 
 Para ligar o agregador simulado, rode `task up:simulado`. Ele sobe um contêiner WireMock, sem porta no host. Os dados que
 ele devolve são fictícios. Para voltar, rode `task up`: o app sobe sem agregador. O contêiner do simulador fica de pé, sem
-uso, até o `task down`. As rotas para conectar uma conta ainda não existem.
+uso, até o `task down`. Uma conexão começa em
+`POST /api/v1/bank-connections`, com o consentimento `BANK_SHARING`; trazer contas e transações ainda não existe.
 
 O `task up` gera no `.env` a chave do cofre (`FINTRACK_CRYPTO_KEYS`), que cifra as credenciais de conexão. **Não apague nem
 troque essa chave**: o que foi gravado com ela deixa de abrir.
