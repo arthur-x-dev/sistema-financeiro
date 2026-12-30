@@ -20,7 +20,7 @@ com regra e aprendizado, tags, transferências, parcelas, recorrências e compro
 | C1 | `task test:e2e` | E2E 6 estendido: B não lê, não altera nem lista conta, transação, categoria, regra, recorrência ou anexo de A; `MatrizDeAutorizacaoE2E` completa |
 | C2 | `task cover` | ≥ 95% de linhas e ≥ 85% de ramos em `shared.money` e `transactions.domain`; geral ≥ 85% e 75% |
 | C3 | `task mutation` | ≥ 70%, com os módulos novos no alcance (D3) |
-| C4 | `task test:it` | migrations e índices (B4, B5), corridas de saldo (B9), LGPD com as tabelas novas (B16), listagem em até 3 comandos SQL (B18) |
+| C4 | `task test:it` | migrations e índices (B4, B5), corridas de saldo (B9), LGPD com as tabelas novas (B16), listagem em até 3 comandos SQL, sem contar os da autenticação (B18) |
 | C5 | `task test` | propriedades de `Money`, parcelas, normalização e recorrência (4.1); ArchUnit com `failOnEmptyShould=true`; documentação conferida contra o código |
 | C6 | `task smoke` | cadastro → login → conta → transação → saldo certo, contra o compose |
 | C7 | `task api:check` e `task lint` | snapshot igual, sem quebra no `oasdiff`, 0 violação |
@@ -196,7 +196,8 @@ ainda não mergeada troca de número. A V16 altera tabela existente, e com ela n
   `description`; padrão `bookedAt,desc`; desempate por `id`. Intervalo invertido é 400. Transações futuras aparecem.
 - **Testes:** `TransacoesBuscaE2E` (cada filtro, os pares e as bordas do dia), `ConsultasPorListagemIT` (B18), `q` com `%`, `_`,
   `'`, U+0000 e `%zz`.
-- **Pronto quando:** uma página de 50 com categoria usa até 3 comandos SQL.
+- **Pronto quando:** uma página de 50 com categoria usa até 3 comandos SQL, sem contar os da autenticação, e o mesmo número que uma
+  página de 1 (nota do teto do B18, ADR-0002).
 - **Depende de:** M-0049, D3 e D5. **Paralelo:** M-0051.
 - **Riscos:** filtros opcionais num SQL de constantes: o SpotBugs acusa concatenação (M-0016); `offset` profundo é lento, e o
   teste de carga é da Fase 5.

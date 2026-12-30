@@ -70,7 +70,7 @@ alvos no `README.md`. «PR» = estágio do CI da seção 9; «check» = `task ch
 | B1 | Unidade de domínio e casos de uso | Regras de `Money`, parcelas, orçamento, categorização, estados de conexão, rotação de token | JUnit 5 + AssertJ + Mockito (só portas de saída) | `*Test` no pacote da classe | hook, check, PR | `task test` | 100% verde; cobertura na seção 5 | 0 |
 | B2 | Propriedade | Invariantes sobre entradas geradas (lista em 4.1) | jqwik | `*Test` + `@Tag("propriedade")` | check, PR (200 tentativas); noturno (10 000) | `task test`; `task test:noturno` | Contraexemplo = vermelho; semente no relatório | 0 (infra), 2 (`Money`) |
 | B3 | Arquitetura | R1–R8 (ADR-0001) + R9–R12 (seção 7) | ArchUnit | `com/fintrack/architecture/*Test` | hook, check, PR | `task test` | 0 violação | 0 |
-| B4 | Persistência | Repositórios, consultas com filtro/paginação/ordenação, `@SQLRestriction` do soft delete, lock otimista | Testcontainers Postgres 16 | `*IT` em `<módulo>.infrastructure` | PR | `task test:it` | 100% verde | 1 |
+| B4 | Persistência | Repositórios, consultas com filtro/paginação/ordenação, `@SQLRestriction` do soft delete (sem JPA: ver nota de 2026-12-29, D1 da Fase 2, no ADR-0001), lock otimista | Testcontainers Postgres 16 | `*IT` em `<módulo>.infrastructure` | PR | `task test:it` | 100% verde | 1 |
 | B5 | Migrations | Aplicar do zero; aplicar sobre dados da versão anterior; `ddl-auto=validate` sobe; cada índice/restrição da tabela do ADR-0001 §3 existe; migration aplicada não muda | Flyway + Testcontainers; `git diff` | `com/fintrack/migration/*IT` + `src/test/resources/db/dados/V<n>__*.sql`; checagem em `task db:check` | PR | `task test:it`, `task db:check` | Arquivo `V*` existente alterado ou removido = falha | 0 |
 | B6 | Contrato externo | `PluggyConnector` contra o contrato simulado: sucesso, timeout, 429, 500, payload inválido, consentimento expirado/revogado, paginação por cursor | WireMock (contêiner do módulo Testcontainers ou `wiremock-standalone`, decidido na ficha da Fase 0) | `*IT` + `@Tag("contrato")`; stubs em `src/test/resources/wiremock/aggregator/` | PR | `task test:it` | Cada erro tipado da porta (ADR-0001 §5) tem caso | 3 |
 | B7 | Contrato da API | OpenAPI gerado = versionado; nenhuma quebra não autorizada; toda resposta de E2E obedece ao esquema; toda operação tem exemplo e respostas de erro documentadas | springdoc + snapshot em `docs/artifacts/api.yml` + `oasdiff` (contêiner) + `swagger-request-validator-restassured` como filtro global do E2E | `com/fintrack/contract/OpenApiSnapshotIT`, `OpenApiCompletudeIT` | PR | `task api:check` | Diff do snapshot = falha; quebra detectada pelo `oasdiff` contra a `main` = falha, salvo rótulo `api-breaking` posto pelo Arthur | 0 |
@@ -84,7 +84,7 @@ alvos no `README.md`. «PR» = estágio do CI da seção 9; «check» = `task ch
 | B15 | Observabilidade | `X-Correlation-Id` atravessa HTTP → MDC → `ProblemDetail` → header AMQP → log do worker → `audit_log`; mascaramento de e-mail, CPF, conta/cartão, tokens, `Authorization`, inclusive em mensagem de exceção; actuator só na porta de gestão; métricas de negócio presentes | `OutputCaptureExtension` + log JSON parseado; Actuator | `*IT` + `@Tag("observabilidade")` | PR | `task test:it` | Valor sensível nunca aparece na saída capturada | 0 (correlation-id, mascaramento, actuator), 5 (métricas) |
 | B16 | LGPD | Exportação contém **toda** tabela com coluna `user_id` (enumerada de `information_schema`); exclusão, após a carência no `TestClock`, deixa 0 linhas do usuário nessas tabelas, apaga anexos do storage e chaves do Redis, preserva `audit_log` sem dado pessoal; consentimento `BANK_SHARING` revogado para o polling | Testcontainers | `com/fintrack/users/**/Lgpd*IT` + `@Tag("lgpd")` | PR | `task test:it` | Tabela nova com `user_id` sem tratamento = falha | 1 |
 | B17 | Mutação | Provar que os testes dos módulos críticos mordem | PIT + `pitest-junit5-plugin` | config no `pom.xml` | PR: só classes alteradas; noturno: completo | `task mutation:diff`; `task mutation` | ≥ 70% nos pacotes da seção 5 | 1 |
-| B18 | Desempenho de consulta | Sem N+1 nas listagens: página de 50 transações com categoria e tags | Hibernate `Statistics` | `*IT` + `@Tag("desempenho")` | PR | `task test:it` | ≤ 3 comandos SQL por requisição de listagem | 2 |
+| B18 | Desempenho de consulta | Sem N+1 nas listagens: página de 50 transações com categoria e tags | Hibernate `Statistics` (trocado: ver nota de 2026-12-29, D3 da Fase 2, na seção 5) | `*IT` + `@Tag("desempenho")` | PR | `task test:it` | ≤ 3 comandos SQL por requisição de listagem (só os da listagem, sem os da autenticação: ver nota de 2026-12-29, teto do B18, na seção 5) | 2 |
 | B19 | Relatórios e exportação | Valores do dashboard e relatórios contra dados semeados; CSV com separador, escape, UTF-8 e injeção de fórmula neutralizada; PDF com texto extraído conferido | Testcontainers; leitor de texto do OpenPDF | `reports/**/*IT` | PR | `task test:it` | 100% verde | 4 |
 | B20 | i18n do backend | Toda chave de `messages.properties` existe em `messages_pt_BR` (e em `messages_en`, se houver) e vice-versa; nenhuma mensagem ao usuário sem chave | JUnit | `com/fintrack/shared/I18nCompletudeTest` | PR | `task test` | Chave órfã = falha | 1 |
 
@@ -206,7 +206,7 @@ tentativas, não espera segundos.
 | JaCoCo, críticos | ≥ 95% linhas, ≥ 85% ramos (ramos: proposta deste ADR) | `com.fintrack.auth..`, `com.fintrack.shared.money..`, `com.fintrack.transactions.domain..`, `com.fintrack.budgets.domain..` |
 | JaCoCo, exclusões | Só `FintrackApplication`, implementações geradas pelo MapStruct e `record`s de configuração; nunca classe de `domain` | lista explícita no `pom.xml` |
 | Vitest v8 | ≥ 80% linhas, ≥ 70% ramos; ≥ 90% em `features/auth` e `shared/lib` (dinheiro e data) | front |
-| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9); ampliado na nota de 2026-12-29, abaixo da tabela |
+| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9); ampliado nas duas notas de 2026-12-29, abaixo da tabela |
 | ArchUnit, Checkstyle, SpotBugs, ESLint, `tsc` | 0 | — |
 | Trivy | 0 HIGH/CRITICAL com correção disponível; exceção em `.trivyignore` com justificativa e validade ≤ 90 dias | — |
 | axe | 0 violação WCAG 2.1 A/AA | toda rota |
@@ -228,6 +228,36 @@ os adaptadores `*Jdbc*` e a fiação desses pacotes (`UsersConfig` e `*Config` d
   (616 de 737) e `users`, 85% (172 de 203).
 - **Alternativas recusadas:** medir tudo, sem exclusão (70,17% no total antes dos reforços: um adaptador novo deixaria o
   noturno vermelho, e mudar um adaptador reprovaria o PR); pôr os quatro pacotes só no noturno.
+
+**Nota de 2026-12-29 (Arthur; origem: [Fase 2](../fases/fase-2.md), D3).** Duas mudanças na forma de medir a Fase 2. Os limiares
+não mudam.
+
+- **PIT:** passa a alcançar também `com.fintrack.accounts..`, `com.fintrack.categories..` e `com.fintrack.transactions..` inteiros,
+  com os mesmos 70%, no PR (só classes alteradas) e no noturno (completo). Ficam fora só os adaptadores `*Jdbc*` e a fiação
+  `*Config` desses módulos, provados pelos `*IT`, que o PIT não roda. É o critério da nota da M-0037. A lista do JaCoCo crítico
+  não muda: segue só com `transactions.domain` entre os três.
+- **B18:** o número de comandos SQL da listagem é contado no `DataSource` do teste, e não pelo `Statistics` do Hibernate. A
+  persistência é `JdbcTemplate` (nota D1 da Fase 2, no [ADR-0001](0001-fintrack-stack-e-arquitetura.md), seção 1), e o Hibernate
+  não vê esses comandos: contaria zero, e o teste passaria sempre. O contador existe só em `src/test`. O teto segue em 3.
+- **Alternativas recusadas:** PIT só em `transactions.domain`, que deixaria sem mutação os casos de uso que mexem no saldo; manter
+  o `Statistics`, que só mediria algo com JPA.
+
+**Nota de 2026-12-29 (Arthur; origem: [Fase 2](../fases/fase-2.md), M-0050): teto do B18.** O teto de 3 comandos SQL conta só os
+da listagem, sem os da autenticação.
+
+- **Conta:** a página, a contagem do total e tudo o mais que a listagem consultar, inclusive o fuso do usuário e as tags, em
+  qualquer camada, do controller ao adaptador.
+- **Não conta:** as duas consultas da autenticação, que são a revogação do token (`revoked_access_tokens`) e a carga do usuário ativo.
+- **Por quê:** a autenticação faz essas consultas em todo pedido autenticado, com 1 ou com 50 itens na página. Contadas, elas mais a
+  página e a contagem já dariam 4, sem N+1 nenhum.
+- **Como o teste separa:** pelo momento, e não pelo texto do SQL. A autenticação consulta o banco no `FiltroDoBearer`, na cadeia de
+  segurança, antes do `DispatcherServlet`. O teste faz o pedido por HTTP, e um `HandlerInterceptor` de `src/test` liga a contagem no
+  `preHandle`, só na thread do pedido, e a desliga no `afterCompletion`. O que o controller e a listagem consultarem entra na conta.
+- **Como o N+1 não escapa:** o teste pede 1 e depois 50 itens dos mesmos dados: mais de 50 transações, cada uma com categoria e tags
+  próprias (tags, a partir da M-0053). O número de comandos tem de ser igual nos dois pedidos, no máximo
+  3 e no mínimo 1: zero quer dizer contador desligado.
+- **Alternativa recusada:** contar o pedido inteiro, com teto maior. O número passaria a depender da autenticação, e uma mudança nela
+  esconderia uma consulta a mais na listagem ou reprovaria uma listagem que não mudou.
 
 ### 6. Pirâmide
 
