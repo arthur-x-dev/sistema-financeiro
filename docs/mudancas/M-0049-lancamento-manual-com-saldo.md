@@ -2,9 +2,9 @@
 id: M-0049
 titulo: Criar, ver, editar e apagar uma transação manual, com o saldo da conta sempre certo
 origem: docs/fases/fase-2.md, seção «M-0049», com as regras da seção 1, as 4.2, 4.4 e 4.5 e as decisões D1 a D9 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: c6e6791
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
