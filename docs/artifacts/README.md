@@ -24,6 +24,9 @@ e, desde a M-0047, `GET /api/v1/institutions`, `GET` e `POST /api/v1/accounts` e
 descreve até a V10 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
 `password_reset_tokens`, `revoked_access_tokens`, `data_exports`, `institutions` e `accounts`).
 
+Desde a M-0048, `GET` e `POST /api/v1/categories` e `PATCH` e `DELETE /api/v1/categories/{id}` estão no `api.yml`, e a
+V11 (`categories`) está no `schema.yml`.
+
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
 

@@ -89,7 +89,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.users.api.ConsentController.class,
     com.fintrack.users.api.DataExportController.class, com.fintrack.users.api.MeController.class,
     com.fintrack.users.api.admin.AdminUsersController.class,
-    com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class})
+    com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class,
+    com.fintrack.categories.api.CategoryController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -166,7 +167,13 @@ class AcceptNaoAtendidoWebTest {
             rota("GET", "/api/v1/accounts/{id}", null, true),
             rota("PATCH", "/api/v1/accounts/{id}", """
                     {"name": "Teste"}""", true),
-            rota("DELETE", "/api/v1/accounts/{id}", null, false));
+            rota("DELETE", "/api/v1/accounts/{id}", null, false),
+            rota("GET", "/api/v1/categories", null, true),
+            rota("POST", "/api/v1/categories", """
+                    {"name": "Teste", "kind": "EXPENSE"}""", true),
+            rota("PATCH", "/api/v1/categories/{id}", """
+                    {"name": "Teste"}""", true),
+            rota("DELETE", "/api/v1/categories/{id}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -199,6 +206,10 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean ListAccounts listarContas;
     @MockitoBean UpdateAccount editarConta;
     @MockitoBean DeleteAccount excluirDeConta;
+    @MockitoBean com.fintrack.categories.application.port.in.ListCategories listarCategorias;
+    @MockitoBean com.fintrack.categories.application.port.in.CreateCategory criarCategoria;
+    @MockitoBean com.fintrack.categories.application.port.in.RenameCategory renomearCategoria;
+    @MockitoBean com.fintrack.categories.application.port.in.DeleteCategory excluirCategoria;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -209,7 +220,7 @@ class AcceptNaoAtendidoWebTest {
         return Stream.of(registrar, limite, login, refresh, logout, pedirRedefinicao, redefinir, trocarSenha,
                         excluirConta, lerPerfil, editarPerfil, listarConsentimentos, conceder, revogar, pedirExportacao,
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
-                        excluirDeConta)
+                        excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

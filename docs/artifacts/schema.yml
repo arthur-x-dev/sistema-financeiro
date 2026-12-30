@@ -1,10 +1,10 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V10 (M-0047, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V11 (M-0048, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
-# exportação dos próprios dados (V9) e as instituições e contas (V10).
-versao_do_esquema: 10
+# exportação dos próprios dados (V9), as instituições e contas (V10) e as categorias (V11).
+versao_do_esquema: 11
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -26,6 +26,8 @@ migrations:
     arquivo: V9__exportacao_de_dados.sql
   - versao: 10
     arquivo: V10__instituicoes_e_contas.sql
+  - versao: 11
+    arquivo: V11__categorias.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -259,3 +261,30 @@ tabelas:
         colunas: [user_id]
       - nome: ix_accounts_institution
         colunas: [institution_id]
+  categories:
+    descricao: >-
+      Categorias de lançamento, com um nível de subcategoria (conferido pela aplicação). user_id nulo é a categoria do
+      sistema: a V11 semeia 17, com id fixo, e só migration as muda. A exclusão é lógica (deleted_at); o expurgo da conta
+      apaga as linhas da pessoa. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: true, referencia: users.id}
+      parent_id: {tipo: uuid, nulo: true, referencia: categories.id}
+      name: {tipo: text, nulo: false}
+      kind: {tipo: text, nulo: false}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_categories_irmaos
+        colunas: [user_id, parent_id, lower(name)]
+        unico: true
+        nulls_not_distinct: true
+        parcial: deleted_at IS NULL
+      - nome: ix_categories_user
+        colunas: [user_id]
+      - nome: ix_categories_parent
+        colunas: [parent_id]

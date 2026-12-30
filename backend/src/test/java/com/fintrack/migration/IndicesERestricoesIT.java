@@ -686,4 +686,90 @@ class IndicesERestricoesIT {
             assertThat(plano.toString()).as(coluna).contains("Index Cond: (" + coluna + " = $1)");
         }
     }
+
+    // ---- M-0048: categories (V11) -------------------------------------------------------------------------------
+
+    private static String categoria(UUID id, UUID dono, UUID pai, String nome, String kind) {
+        return "insert into categories (id, user_id, parent_id, name, kind, created_at, updated_at, version) values ('"
+                + id + "', " + (dono == null ? "null" : "'" + dono + "'") + ", "
+                + (pai == null ? "null" : "'" + pai + "'") + ", '" + nome + "', '" + kind + "', now(), now(), 0)";
+    }
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_categories_e_criada() throws SQLException {
+        // prova: DER mais «aud» e «sd»; user_id nulo é a do sistema · mata: coluna a mais, a menos ou de outro tipo
+        assertThat(colunas("categories", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NULL"),
+                Map.entry("parent_id", "uuid NULL"),
+                Map.entry("name", "text NOT NULL"),
+                Map.entry("kind", "text NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("categories")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_indice_nao_parcial_em_cada_chave_estrangeira_de_categories() throws SQLException {
+        // prova: o expurgo apaga o dono e o pai, inclusive linhas já excluídas · mata: parent_id sem índice; contar com
+        // o índice parcial dos nomes para a FK de user_id
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.categories'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+        assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                + "and a.attnum = i.indkey[0] where i.indrelid = 'public.categories'::regclass and i.indpred is null"))
+                .extracting(l -> l.get("attname")).contains("user_id", "parent_id");
+    }
+
+    @Test
+    void deve_recusar_nome_repetido_entre_irmaos_vivos_sem_olhar_a_caixa() throws SQLException {
+        // prova: índice único parcial com NULLS NOT DISTINCT · mata: sem lower; raízes e linhas do sistema fora (nulos
+        // distintos); kind na chave; índice sem «where deleted_at is null»
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        UUID pai = UUID.randomUUID();
+        executar(categoria(pai, dono, null, "Teste Pai", "EXPENSE"));
+
+        recusado(categoria(UUID.randomUUID(), dono, null, "TESTE PAI", "INCOME"), "23505");
+        recusado(categoria(UUID.randomUUID(), null, null, "mercado", "EXPENSE"), "23505");
+        executar(categoria(UUID.randomUUID(), outro, null, "Teste Pai", "EXPENSE"));
+        executar(categoria(UUID.randomUUID(), dono, pai, "Teste Pai", "EXPENSE"));
+        recusado(categoria(UUID.randomUUID(), dono, pai, "teste pai", "EXPENSE"), "23505");
+        executar("update categories set deleted_at = now() where id = '" + pai + "'");
+        executar(categoria(UUID.randomUUID(), dono, null, "Teste Pai", "EXPENSE"));
+    }
+
+    @Test
+    void deve_recusar_tipo_dono_e_pai_inexistentes_em_categories() throws SQLException {
+        // prova: CHECK e as duas FKs · mata: restrição ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+
+        recusado(categoria(UUID.randomUUID(), dono, null, "A", "OUTRO"), "23514");
+        recusado(categoria(UUID.randomUUID(), UUID.randomUUID(), null, "B", "EXPENSE"), "23503");
+        recusado(categoria(UUID.randomUUID(), dono, UUID.randomUUID(), "C", "EXPENSE"), "23503");
+    }
+
+    @Test
+    void deve_nascer_com_as_dezessete_categorias_do_sistema_de_id_fixo() throws SQLException {
+        // prova: a lista da D11, igual em todo banco · mata: item a mais ou a menos; kind trocado; id sorteado na
+        // migration (o exemplo de 409 do contrato precisa apontar uma delas)
+        String sql = "select id::text as id, name || ':' || kind as item from categories where user_id is null "
+                + "and parent_id is null and deleted_at is null and version = 0";
+        banco = BancoDescartavel.migradoAte("latest");
+        List<Map<String, String>> primeiro = consulta(sql);
+        banco = BancoDescartavel.migradoAte("latest");
+
+        assertThat(primeiro).extracting(l -> l.get("item")).containsExactlyInAnyOrder("Alimentação:EXPENSE",
+                "Mercado:EXPENSE", "Moradia:EXPENSE", "Transporte:EXPENSE", "Saúde:EXPENSE", "Educação:EXPENSE",
+                "Lazer:EXPENSE", "Compras:EXPENSE", "Assinaturas:EXPENSE", "Impostos e taxas:EXPENSE",
+                "Viagem:EXPENSE", "Outros gastos:EXPENSE", "Salário:INCOME", "Rendimentos:INCOME",
+                "Reembolsos:INCOME", "Outras receitas:INCOME", "Transferência:TRANSFER");
+        assertThat(consulta(sql)).containsExactlyInAnyOrderElementsOf(primeiro);
+    }
 }

@@ -31,7 +31,12 @@ class DadosForaDoToStringTest {
                 new VerifiedUser(ID, List.of(), DADO),
                 new NovoUsuario(ID, DADO, DADO, DADO, List.of(), Instant.EPOCH),
                 new AccountPurging(ID, DADO),
-                new ContaVencida(ID, DADO));
+                new ContaVencida(ID, DADO),
+                new com.fintrack.categories.application.port.in.Category(ID, DADO,
+                        com.fintrack.categories.application.port.in.Category.Kind.EXPENSE, null, false, 0),
+                new com.fintrack.categories.application.port.in.CreateCategory.Command(ID, DADO,
+                        com.fintrack.categories.application.port.in.Category.Kind.EXPENSE, null, DADO),
+                new com.fintrack.categories.application.port.in.RenameCategory.Command(ID, ID, 0, DADO, DADO));
     }
 
     @ParameterizedTest

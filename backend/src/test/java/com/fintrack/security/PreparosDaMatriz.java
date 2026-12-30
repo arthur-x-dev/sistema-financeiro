@@ -65,6 +65,8 @@ public final class PreparosDaMatriz {
     private static final String CONSENTIMENTOS = EU + "/consents";
     private static final String EXPORTACOES = EU + "/data-exports";
 
+    private static final String CATEGORIAS = "/api/v1/categories";
+
     private static final Map<String, Object> CONCESSAO = Map.of("purpose", "BANK_SHARING", "policyVersion", "v1");
     private static final Map<String, Object> SENHA_ATUAL = Map.of("currentPassword", Cadastros.SENHA);
 
@@ -99,7 +101,14 @@ public final class PreparosDaMatriz {
             Map.entry("PATCH " + CONTAS + "/{id}",
                     new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaComEtag, Map.of("name", "Teste Nova"))),
             Map.entry("DELETE " + CONTAS + "/{id}",
-                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaCriada, null)));
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::contaCriada, null)),
+            Map.entry("GET " + CATEGORIAS,
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::categoriaCriada, null)),
+            Map.entry("POST " + CATEGORIAS, proprio(Map.of("name", "Teste Matriz", "kind", "EXPENSE"))),
+            Map.entry("PATCH " + CATEGORIAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
+                    PreparosDaMatriz::categoriaCriada, Map.of("name", "Teste Matriz Nova"))),
+            Map.entry("DELETE " + CATEGORIAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::categoriaCriada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -192,6 +201,16 @@ public final class PreparosDaMatriz {
         String concedidoEm = r.jsonPath().getString("grantedAt");
         assertThat(concedidoEm).isNotBlank();
         return new Recurso(Map.of("purpose", "BANK_SHARING"), Map.of(), null, concedidoEm);
+    }
+
+    /** M-0048: não há GET por id; o dono a vê na lista, que cabe numa página com as do sistema. */
+    private static Recurso categoriaCriada(ApiClient api, String token) {
+        String nome = "test-categoria-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body(Cadastros.json(Map.of("name", nome, "kind", "EXPENSE"))).post(CATEGORIAS);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        return new Recurso(Map.of("id", r.jsonPath().getString("id")),
+                Map.of("If-Match", "\"" + r.jsonPath().getLong("version") + "\""), CATEGORIAS + "?size=100", nome);
     }
 
     /** M-0014: o primeiro recurso com id. */

@@ -210,4 +210,17 @@ class EsquemaDocumentadoTest {
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
         assertThat(colunas.get("institution_id")).containsEntry("referencia", "institutions.id");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_categories_quando_a_v11_existe() {
+        // prova (M-0048): o artefato acompanha a migration · mata: schema.yml sem a tabela ou sem o índice de nomes
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("categories");
+        Map<String, Object> categorias = (Map<String, Object>) tabelas.get("categories");
+        assertThat(((Map<String, Object>) categorias.get("colunas")).keySet()).containsExactlyInAnyOrder("id",
+                "user_id", "parent_id", "name", "kind", "created_at", "updated_at", "created_by", "version",
+                "deleted_at");
+        assertThat(String.valueOf(categorias.get("indices"))).contains("lower(name)", "parent_id", "deleted_at IS NULL");
+    }
 }

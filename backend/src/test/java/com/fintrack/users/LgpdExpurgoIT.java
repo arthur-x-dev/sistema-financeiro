@@ -75,6 +75,16 @@ class LgpdExpurgoIT {
             "password_reset_tokens", id -> dono.update("insert into password_reset_tokens (id, user_id, token_hash, "
                     + "expires_at) values (?, ?, sha256(convert_to(?, 'UTF8')), now())", UUID.randomUUID(), id,
                     "test-reset-" + id),
+            // M-0048: pai, filha e uma excluída; a chave estrangeira de parent_id está em jogo
+            "categories", id -> {
+                UUID pai = UUID.randomUUID();
+                String insert = "insert into categories (id, user_id, parent_id, name, kind, created_at, updated_at, "
+                        + "version, deleted_at) values (?, ?, ?, ?, 'EXPENSE', now(), now(), 0, "
+                        + "case when ? then now() end)";
+                dono.update(insert, pai, id, null, "Teste Pai", false);
+                dono.update(insert, UUID.randomUUID(), id, pai, "Teste Filha", false);
+                dono.update(insert, UUID.randomUUID(), id, null, "Teste Excluida", true);
+            },
             "data_exports", id -> dono.update("insert into data_exports (id, user_id, status, requested_at) "
                     + "values (?, ?, 'PENDING', now())", UUID.randomUUID(), id));
 
@@ -104,6 +114,9 @@ class LgpdExpurgoIT {
 
         job.expurgar();
 
+        // M-0048: as do sistema ficam · mata: «delete ... or user_id is null»
+        assertThat(dono.queryForObject("select count(*) from categories where user_id is null", Integer.class))
+                .isEqualTo(17);
         tabelas.forEach(t -> assertThat(dono.queryForObject("select count(*) from " + t + " where user_id = ?",
                 Integer.class, id)).as(t).isZero());
         assertThat(dono.queryForObject("select count(*) from users where id = ?", Integer.class, id)).isZero();
