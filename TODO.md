@@ -117,9 +117,11 @@
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
 - [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
+- [x] **M-0056** (recorrências): DIVERGE no 1º confronto (exemplo do contrato com data passada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [ ] Na M-0058, conferir envio e download do comprovante com a stack de pé, no contêiner não-root com o volume.
-- [ ] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: na V16, com a M-0056.
-- [ ] `transactions.transfer_group_id` sem índice: apagar uma transferência percorre as transações da pessoa. Criar na próxima migration de `transactions`.
+- [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
+- [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
+- [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
 - [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
 - [ ] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
 - [x] **M-0059** (portas do conector, estados e cofre; a primeira da Fase 3): fechada CONFORME no 1º confronto em 2026-12-30. As lacunas para as próximas estão na seção 8 de `docs/fases/fase-3.md`.

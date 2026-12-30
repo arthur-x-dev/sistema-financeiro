@@ -55,7 +55,10 @@ class LgpdColetaIT {
                     "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
                     "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                     "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at")),
+                    "deleted_at", "recurrence_id", "occurrence_date")),
+            Map.entry("recurrences", Set.of("id", "user_id", "account_id", "amount", "currency", "direction",
+                    "description", "merchant_name", "category_id", "rrule", "next_occurrence", "end_date",
+                    "created_at", "updated_at", "created_by", "version", "deleted_at")),
             Map.entry("tags", Set.of("id", "user_id", "name", "created_at", "updated_at", "created_by", "version",
                     "deleted_at")),
             Map.entry("transaction_tags", Set.of("transaction_id", "tag_id", "user_id")));
@@ -116,6 +119,10 @@ class LgpdColetaIT {
                 + "1, 'BRL', now(), now(), now(), 1, now())", conta, dono);
         jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
                 + "values (?, ?, 'Teste Categoria', 'EXPENSE', now(), now(), 0)", categoria, dono);
+        UUID recorrencia = UUID.randomUUID();
+        jdbc.update("insert into recurrences (id, user_id, account_id, amount, currency, direction, description, "
+                + "rrule, next_occurrence, created_at, updated_at, version) values (?, ?, ?, 1, 'BRL', 'DEBIT', "
+                + "'Teste', 'FREQ=WEEKLY', '2026-01-15', now(), now(), 0)", recorrencia, dono, conta);
         UUID transacao = UUID.randomUUID();
         jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
                 + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
@@ -138,7 +145,8 @@ class LgpdColetaIT {
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
-                        transacao.toString(), regra.toString(), tag.toString(), anexo.toString()),
+                        transacao.toString(), regra.toString(), tag.toString(), anexo.toString(),
+                        recorrencia.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }

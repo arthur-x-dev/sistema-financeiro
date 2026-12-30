@@ -104,7 +104,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.categories.api.CategoryRuleController.class,
     com.fintrack.transactions.api.TagController.class,
     com.fintrack.transactions.api.TransferController.class,
-    com.fintrack.transactions.api.attachments.AttachmentController.class})
+    com.fintrack.transactions.api.attachments.AttachmentController.class,
+    com.fintrack.transactions.api.RecurrenceController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -221,7 +222,15 @@ class AcceptNaoAtendidoWebTest {
             rota("POST", ANEXOS, null, true),
             rota("GET", ANEXOS, null, true),
             rota("GET", ANEXOS + "/{attachmentId}", null, true),
-            rota("DELETE", ANEXOS + "/{attachmentId}", null, false));
+            rota("DELETE", ANEXOS + "/{attachmentId}", null, false),
+            rota("GET", "/api/v1/recurrences", null, true),
+            rota("POST", "/api/v1/recurrences", """
+                    {"accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "amount": {"amount": "1.00",
+                    "currency": "BRL"}, "direction": "DEBIT", "description": "Teste", "frequency": "MONTHLY",
+                    "startDate": "2026-02-10"}""", true),
+            rota("PATCH", "/api/v1/recurrences/{id}", """
+                    {"description": "Teste"}""", true),
+            rota("DELETE", "/api/v1/recurrences/{id}", null, false));
 
     @Autowired
     MockMvc mvc;
@@ -271,6 +280,10 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.transactions.application.port.in.ListTags listarTags;
     @MockitoBean com.fintrack.transactions.application.port.in.CreateTransfer transferir;
     @MockitoBean com.fintrack.transactions.application.attachments.Attachments anexos;
+    @MockitoBean com.fintrack.transactions.application.port.in.ListRecurrences listarRecorrencias;
+    @MockitoBean com.fintrack.transactions.application.port.in.CreateRecurrence criarRecorrencia;
+    @MockitoBean com.fintrack.transactions.application.port.in.UpdateRecurrence editarRecorrencia;
+    @MockitoBean com.fintrack.transactions.application.port.in.DeleteRecurrence excluirRecorrencia;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -284,7 +297,8 @@ class AcceptNaoAtendidoWebTest {
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
                         listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao,
-                        listarTags, transferir, anexos)
+                        listarTags, transferir, listarRecorrencias, criarRecorrencia, editarRecorrencia,
+                        excluirRecorrencia, anexos)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

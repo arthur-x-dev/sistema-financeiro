@@ -801,7 +801,9 @@ class IndicesERestricoesIT {
                 Map.entry("notes", "text NULL"), Map.entry("created_at", instante),
                 Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
                 Map.entry("version", "bigint NOT NULL"),
-                Map.entry("deleted_at", "timestamp with time zone NULL")));
+                Map.entry("deleted_at", "timestamp with time zone NULL"),
+                // M-0056 (V16)
+                Map.entry("recurrence_id", "uuid NULL"), Map.entry("occurrence_date", "date NULL")));
         assertThat(consulta("select numeric_precision || ',' || numeric_scale as forma from "
                 + "information_schema.columns where table_name = 'transactions' and column_name = 'amount'"))
                 .extracting(l -> l.get("forma")).containsExactly("19,4");
@@ -835,7 +837,7 @@ class IndicesERestricoesIT {
         recusado("delete from accounts where id = '" + conta + "'", "23503");
         assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
                 + "and conrelid = 'public.transactions'::regclass"))
-                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r");
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r", "r");
     }
 
     @Test
@@ -849,7 +851,7 @@ class IndicesERestricoesIT {
                 .anySatisfy(d -> assertThat(d).contains("(user_id, category_id, booked_at)"));
         // pelo catálogo, e não pelo plano: o Postgres varre o composto inteiro por uma coluna que não é a primeira e
         // ainda mostra «Index Cond»
-        for (String coluna : List.of("user_id", "account_id", "category_id", "duplicate_of_id")) {
+        for (String coluna : List.of("user_id", "account_id", "category_id", "duplicate_of_id", "recurrence_id")) {
             assertThat(consulta("select 1 as ok from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
                     + "and a.attnum = i.indkey[0] where i.indrelid = 'public.transactions'::regclass "
                     + "and i.indpred is null and a.attname = '" + coluna + "'"))
@@ -1048,5 +1050,100 @@ class IndicesERestricoesIT {
                 + "size_bytes, sha256, created_at, updated_at, version) values ('" + id + "', '" + dono + "', '"
                 + transacao + "', 'test-" + id + "', 'teste', '" + tipo + "', " + tamanho
                 + ", sha256(''), now(), now(), 0)";
+    }
+
+    // ---- M-0056: recurrences e as ocorrências (V16) --------------------------------------------------------------
+
+    private static String recorrencia(UUID id, UUID dono, UUID conta, String colunas, String valores) {
+        return "insert into recurrences (id, user_id, account_id, amount, currency, direction, description, rrule, "
+                + "next_occurrence, created_at, updated_at, version" + colunas + ") values ('" + id + "', '" + dono
+                + "', '" + conta + "', 1, 'BRL', 'DEBIT', 'Teste', 'FREQ=MONTHLY;BYMONTHDAY=31', '2026-01-31', now(), "
+                + "now(), 0" + valores + ")";
+    }
+
+    /** Dono e conta novos, para os casos de recorrência. */
+    private static UUID[] donoComConta() throws SQLException {
+        UUID dono = UUID.randomUUID();
+        UUID conta = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(conta(dono, "", "").replaceFirst("values \\('[^']+'", "values ('" + conta + "'"));
+        return new UUID[] {dono, conta};
+    }
+
+    @Test
+    void deve_ter_as_colunas_de_recurrences_do_der_e_da_d2() throws SQLException {
+        // prova: DER mais a D2, «aud» e «sd», sem coluna nova · mata: coluna a mais (primeira data, notas) ou a menos;
+        // fim ou categoria obrigatórios
+        String instante = "timestamp with time zone NOT NULL";
+        assertThat(colunas("recurrences", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("account_id", "uuid NOT NULL"),
+                Map.entry("amount", "numeric NOT NULL"), Map.entry("currency", "character NOT NULL"),
+                Map.entry("direction", "text NOT NULL"), Map.entry("description", "text NOT NULL"),
+                Map.entry("merchant_name", "text NULL"), Map.entry("category_id", "uuid NULL"),
+                Map.entry("rrule", "text NOT NULL"), Map.entry("next_occurrence", "date NOT NULL"),
+                Map.entry("end_date", "date NULL"), Map.entry("created_at", instante),
+                Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("recurrences")).containsExactly("id");
+    }
+
+    @Test
+    void deve_recusar_no_banco_o_que_a_recorrencia_nao_pode_ter() throws SQLException {
+        // prova: CHECKs e FKs com RESTRICT · mata: sem um dos CHECKs; regra livre; FK ausente
+        UUID[] d = donoComConta();
+        String boa = recorrencia(UUID.randomUUID(), d[0], d[1], "", "");
+        executar(boa);
+        for (String regra : List.of("FREQ=WEEKLY", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29")) {
+            executar(recorrencia(UUID.randomUUID(), d[0], d[1], "", "").replace("FREQ=MONTHLY;BYMONTHDAY=31", regra));
+        }
+        for (String ruim : List.of("FREQ=DAILY", "FREQ=MONTHLY", "FREQ=MONTHLY;BYMONTHDAY=32",
+                "FREQ=YEARLY;BYMONTH=13;BYMONTHDAY=1", "FREQ=WEEKLY;BYMONTHDAY=1")) {
+            recusado(recorrencia(UUID.randomUUID(), d[0], d[1], "", "").replace("FREQ=MONTHLY;BYMONTHDAY=31", ruim),
+                    "23514");
+        }
+        recusado(recorrencia(UUID.randomUUID(), d[0], d[1], "", "").replace(", 1, 'BRL'", ", 0, 'BRL'"), "23514");
+        recusado(recorrencia(UUID.randomUUID(), d[0], d[1], "", "").replace("'BRL'", "'brl'"), "23514");
+        recusado(recorrencia(UUID.randomUUID(), d[0], d[1], "", "").replace("'DEBIT'", "'OUT'"), "23514");
+        recusado(recorrencia(UUID.randomUUID(), UUID.randomUUID(), d[1], "", ""), "23503");
+        recusado(recorrencia(UUID.randomUUID(), d[0], UUID.randomUUID(), "", ""), "23503");
+        recusado(recorrencia(UUID.randomUUID(), d[0], d[1], ", category_id", ", '" + UUID.randomUUID() + "'"),
+                "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.recurrences'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r");
+        for (String coluna : List.of("user_id", "account_id", "category_id")) {
+            assertThat(consulta("select 1 as ok from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                    + "and a.attnum = i.indkey[0] where i.indrelid = 'public.recurrences'::regclass "
+                    + "and i.indpred is null and a.attname = '" + coluna + "'"))
+                    .as("índice não parcial que comece por %s", coluna).isNotEmpty();
+        }
+    }
+
+    @Test
+    void deve_impedir_no_banco_a_mesma_ocorrencia_duas_vezes_mesmo_apagada() throws SQLException {
+        // prova: o único da D2 · mata: sem índice único; único parcial pelas vivas (a apagada voltaria); ocorrência sem
+        // data ou data sem recorrência
+        UUID[] d = donoComConta();
+        UUID id = UUID.randomUUID();
+        executar(recorrencia(id, d[0], d[1], "", ""));
+        String colunas = ", recurrence_id, occurrence_date";
+        executar(transacao(d[0], d[1], colunas + ", deleted_at", ", '" + id + "', '2026-01-31', now()"));
+
+        recusado(transacao(d[0], d[1], colunas, ", '" + id + "', '2026-01-31'"), "23505");
+        executar(transacao(d[0], d[1], colunas, ", '" + id + "', '2026-02-28'"));
+        recusado(transacao(d[0], d[1], ", recurrence_id", ", '" + id + "'"), "23514");
+        recusado(transacao(d[0], d[1], ", occurrence_date", ", '2026-03-31'"), "23514");
+        recusado(transacao(d[0], d[1], colunas, ", '" + UUID.randomUUID() + "', '2026-01-31'"), "23503");
+    }
+
+    @Test
+    void deve_ter_o_indice_das_pendentes_e_o_do_grupo_de_transferencia() throws SQLException {
+        // prova: G10 da M-0055 e o item do TODO · mata: sem o índice; índice das pendentes sem o filtro ou em outra
+        // ordem
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'transactions'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(d -> assertThat(d).contains("(booked_at, id) WHERE", "'PENDING'", "deleted_at IS NULL"))
+                .anySatisfy(d -> assertThat(d).contains("(transfer_group_id)"));
     }
 }

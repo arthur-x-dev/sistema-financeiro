@@ -96,7 +96,12 @@ public final class MatrizDeAutorizacao {
             new Linha("POST", "/api/v1/transactions/{id}/attachments", Nivel.USER),
             new Linha("GET", "/api/v1/transactions/{id}/attachments", Nivel.USER),
             new Linha("GET", "/api/v1/transactions/{id}/attachments/{attachmentId}", Nivel.USER),
-            new Linha("DELETE", "/api/v1/transactions/{id}/attachments/{attachmentId}", Nivel.USER));
+            new Linha("DELETE", "/api/v1/transactions/{id}/attachments/{attachmentId}", Nivel.USER),
+            // M-0056: as recorrências (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/recurrences", Nivel.USER),
+            new Linha("POST", "/api/v1/recurrences", Nivel.USER),
+            new Linha("PATCH", "/api/v1/recurrences/{id}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/recurrences/{id}", Nivel.USER));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

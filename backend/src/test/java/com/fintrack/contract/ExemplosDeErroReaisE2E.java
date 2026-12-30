@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.yaml.snakeyaml.Yaml;
 
 /**
  * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
@@ -373,8 +372,9 @@ class ExemplosDeErroReaisE2E {
 
     // ---- leitura do contrato ----------------------------------------------------------------------------------
 
+    /** Dia e instante como texto: o exemplo vira corpo de pedido, e um {@code Date} mandaria um instante no dia. */
     private static Map<String, Object> contrato() {
-        return mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+        return OpenApiSnapshotIT.lerYaml(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml")));
     }
 
     private static List<Operacao> operacoes() {

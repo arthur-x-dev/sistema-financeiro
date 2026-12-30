@@ -6,6 +6,7 @@ import com.fintrack.testsupport.Mensagens;
 import com.fintrack.testsupport.Repo;
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -46,6 +47,10 @@ class ContratoPublicadoTest {
             // M-0055: só a parcela os traz
             "TransactionResponse.installmentGroupId", "TransactionResponse.installmentNumber",
             "TransactionResponse.installmentTotal",
+            // M-0056: só a ocorrência diz de qual recorrência veio
+            "TransactionResponse.recurrenceId",
+            "RecurrenceResponse.merchantName", "RecurrenceResponse.categoryId", "RecurrenceResponse.nextDate",
+            "RecurrenceResponse.endDate",
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
@@ -60,6 +65,20 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_publicar_no_cadastro_de_recorrencia_uma_primeira_data_que_a_rota_aceita() {
+        // prova (M-0056): o exemplo do POST é aceito pela própria rota · mata: startDate no passado. O piso é o dia da
+        // entrega, e o teto, cinco anos depois do relógio dos testes, com que o exemplo é enviado nos E2E.
+        Object no = OpenApiSnapshotIT.lerYaml(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml")));
+        for (String chave : List.of("paths", "/api/v1/recurrences", "post", "requestBody", "content",
+                "application/json", "examples", "criacao", "value", "startDate")) {
+            no = mapa(no).get(chave);
+        }
+
+        assertThat(LocalDate.parse(String.valueOf(no))).isBetween(LocalDate.parse("2026-12-30"),
+                LocalDate.parse("2031-01-15"));
+    }
 
     @Test
     void deve_dar_a_cada_operacao_um_nome_proprio_sem_o_sufixo_de_colisao() {
@@ -382,6 +401,43 @@ class ContratoPublicadoTest {
         assertThat(mapa(operacao.get("responses")).keySet())
                 .containsExactlyInAnyOrder("200", "400", "401", "404", "409");
         assertThat(mapa(mapa(mapa(operacao.get("responses")).get("200")).get("headers"))).containsKey("ETag");
+    }
+
+    @Test
+    void deve_publicar_as_recorrencias_com_os_campos_e_as_respostas_de_cada_rota() {
+        // prova (M-0056): o cliente gerado sabe o que mandar e o que vem · mata: operationId repetido ou trocado;
+        // data sem formato; obrigatório como opcional; If-Match fora; 404 ou 409 sem documentar; campo da transação
+        // sem tipo
+        Map.of("GET /api/v1/recurrences", "listarRecorrencias", "POST /api/v1/recurrences", "criarRecorrencia",
+                "PATCH /api/v1/recurrences/{id}", "editarRecorrencia", "DELETE /api/v1/recurrences/{id}",
+                "excluirRecorrencia").forEach((rota, nome) -> assertThat(operacoes().get(rota)).as(rota).isNotNull()
+                        .containsEntry("operationId", nome));
+        Map<String, Object> criacao = esquema("CreateRecurrenceRequest");
+        assertThat((List<?>) criacao.get("required")).map(String::valueOf).containsExactlyInAnyOrder("accountId",
+                "amount", "direction", "description", "frequency", "startDate");
+        Map<String, Object> campos = mapa(criacao.get("properties"));
+        assertThat(campos).containsOnlyKeys("accountId", "amount", "direction", "description", "merchantName",
+                "categoryId", "frequency", "startDate", "endDate");
+        assertThat(mapa(campos.get("startDate"))).containsEntry("format", "date");
+        assertThat((List<?>) mapa(campos.get("frequency")).get("enum")).map(String::valueOf)
+                .containsExactlyInAnyOrder("WEEKLY", "MONTHLY", "YEARLY");
+        assertThat((List<?>) esquema("RecurrenceResponse").get("required")).map(String::valueOf)
+                .containsExactlyInAnyOrder("id", "accountId", "amount", "direction", "description", "frequency",
+                        "version", "createdAt");
+        assertThat(mapa(esquema("UpdateRecurrenceRequest").get("properties"))).containsOnlyKeys("accountId",
+                "amount", "direction", "description", "merchantName", "categoryId", "frequency", "endDate");
+        assertThat(mapa(mapa(esquema("TransactionResponse").get("properties")).get("recurrenceId")))
+                .containsEntry("format", "uuid");
+
+        Map<String, Object> editar = operacoes().get("PATCH /api/v1/recurrences/{id}");
+        assertThat((List<?>) editar.get("parameters"))
+                .anySatisfy(p -> assertThat(mapa(p)).containsEntry("name", "If-Match").containsEntry("required", true));
+        assertThat(mapa(editar.get("responses")).keySet())
+                .containsExactlyInAnyOrder("200", "400", "401", "404", "409");
+        assertThat(mapa(operacoes().get("POST /api/v1/recurrences").get("responses")).keySet())
+                .containsExactlyInAnyOrder("201", "400", "401");
+        assertThat(mapa(operacoes().get("DELETE /api/v1/recurrences/{id}").get("responses")).keySet())
+                .containsExactlyInAnyOrder("204", "400", "401", "404");
     }
 
     // ---- leitura do contrato ----------------------------------------------------------------------------------
