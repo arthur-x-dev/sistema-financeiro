@@ -712,6 +712,11 @@ As notas e o contrato simulado estão escritos. O comportamento está nas seçõ
 
 - **M-0059:** duas mudanças que a fase sugere não estão no diagrama. `EXPIRED` com o provedor trocado (3.3) fica `EXPIRED`, só com o
   motivo `PROVIDER_DISABLED`; `PENDING` que o provedor diz vencida (M-0067) vai a `ERROR`.
+- **M-0060** (do confronto da M-0059): `Handoff` aceita `type` nulo e `ProviderUnavailableException`, espera negativa; quem recusa é o
+  adaptador. A suíte de contrato cobra `getCause()` nulo nos erros da porta.
+- **M-0063** (idem): chave do cofre com quebra de linha no fim derruba a partida com «fora de base64»; o guia avisa.
+- **M-0064** (idem): sem as chaves não há bean `CredentialCipher`, e o serviço não pode derrubar a aplicação que hoje sobe sem ele.
+- **M-0069** (idem): a porta do cofre não diz qual é o `kid` ativo, que a rotação precisa para escolher as linhas.
 - **M-0066:** descrição do banco com mais de 100 caracteres é cortada na ingestão, não recusada.
 - **M-0067 e M-0069:** o `/sync` consulta o estado no provedor também em `EXPIRED` e `ERROR`, para confirmar a reconexão.
 - **M-0069:** apagar a conta de uma conexão simulada exclui antes as recorrências dela; sem isso, a M-0056 responde 409.

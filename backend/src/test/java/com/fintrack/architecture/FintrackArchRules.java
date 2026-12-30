@@ -40,7 +40,7 @@ final class FintrackArchRules {
      * um módulo nascer o tira daqui, na expectativa; o {@code ArchitectureRulesTest} cobra a lista nos dois sentidos.
      */
     static final Set<String> NAO_NASCIDOS = Set.of(
-            "budgets", "integrations", "reports");
+            "budgets", "reports");
 
     private static final Set<String> PONTO_FLUTUANTE = Set.of("double", "float", "java.lang.Double", "java.lang.Float");
 
@@ -264,6 +264,57 @@ final class FintrackArchRules {
                 .should().dependOnClassesThat().resideInAPackage(raiz + ".security..")
                 .as("R13b: ninguém depende de security");
         return CompositeArchRule.of(soAPorta).and(ninguemDepende).as("R13: fronteira de security");
+    }
+
+    // ---- R14 ------------------------------------------------------------------------------------------------
+
+    /**
+     * M-0059 (Fase 3, seção 3.2): só o pacote do adaptador conhece o adaptador. Fora dele ninguém depende dele, e ele,
+     * do projeto, só vê as portas, os tipos do domínio, {@code aggregator.http} e {@code shared}. E o domínio de
+     * {@code integrations} não conhece HTTP (o Spring já é da R1).
+     */
+    static ArchRule r14(String raiz) {
+        String agregador = raiz + ".integrations.infrastructure.aggregator.";
+        ArchRule fronteira = classes().that().resideInAPackage(raiz + "..")
+                .should(new ArchCondition<JavaClass>("respeitar a fronteira do adaptador") {
+                    @Override
+                    public void check(JavaClass origem, ConditionEvents eventos) {
+                        String de = adaptador(origem, agregador);
+                        for (var dependencia : origem.getDirectDependenciesFromSelf()) {
+                            JavaClass alvo = dependencia.getTargetClass().getBaseComponentType();
+                            String para = adaptador(alvo, agregador);
+                            boolean proibida = para != null && !para.equals(de)
+                                    || de != null && para == null && alvo.getPackageName().startsWith(raiz + ".")
+                                            && !permitidaAoAdaptador(alvo, raiz);
+                            if (proibida) {
+                                eventos.add(SimpleConditionEvent.violated(dependencia, dependencia.getDescription()));
+                            }
+                        }
+                    }
+                }).as("R14a: fronteira dos adaptadores do agregador");
+        ArchRule semHttp = noClasses().that().resideInAPackage(raiz + ".integrations.domain..")
+                .should().dependOnClassesThat().resideInAnyPackage("java.net.http..", "jakarta.servlet..",
+                        "org.apache.hc..", "org.apache.http..", "okhttp3..", "tools.jackson..",
+                        "com.fasterxml.jackson..")
+                .as("R14b: o domínio de integrations não conhece HTTP nem JSON")
+                .allowEmptyShould(podeFicarVazio(raiz, "integrations"));
+        return CompositeArchRule.of(fronteira).and(semHttp).as("R14: fronteira do conector");
+    }
+
+    /** O id do adaptador a que a classe pertence, ou nulo se é de fora ou da peça comum {@code http}. */
+    private static String adaptador(JavaClass c, String agregador) {
+        if (!c.getPackageName().startsWith(agregador)) {
+            return null;
+        }
+        String id = c.getPackageName().substring(agregador.length()).split("\\.")[0];
+        return id.equals("http") ? null : id;
+    }
+
+    private static boolean permitidaAoAdaptador(JavaClass alvo, String raiz) {
+        String pacote = alvo.getPackageName() + ".";
+        return pacote.startsWith(raiz + ".integrations.domain.")
+                || pacote.startsWith(raiz + ".integrations.infrastructure.aggregator.http.")
+                || pacote.startsWith(raiz + ".shared.");
     }
 
     // ---- util -----------------------------------------------------------------------------------------------
