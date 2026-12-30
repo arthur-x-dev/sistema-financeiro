@@ -157,9 +157,11 @@ class CategoriaConcorrenteIT {
         }
     }
 
-    private int filhasVivasDePaiExcluido() {
+    /** Só as do pai do caso: o banco é da classe inteira. */
+    private int filhasVivasDePaiExcluido(String pai) {
         return new JdbcTemplate(banco).queryForObject("select count(*) from categories f join categories p "
-                + "on p.id = f.parent_id where f.deleted_at is null and p.deleted_at is not null", Integer.class);
+                + "on p.id = f.parent_id where f.deleted_at is null and p.deleted_at is not null and p.id = ?::uuid",
+                Integer.class, pai);
     }
 
     @Test
@@ -190,7 +192,7 @@ class CategoriaConcorrenteIT {
 
         assertThat(r).extracting(HttpResponse::statusCode).as(r.get(1).body()).containsExactly(204, 400);
         assertThat(r.get(1).body()).contains("\"parentId\"");
-        assertThat(filhasVivasDePaiExcluido()).isZero();
+        assertThat(filhasVivasDePaiExcluido(pai)).isZero();
     }
 
     @Test
@@ -205,7 +207,7 @@ class CategoriaConcorrenteIT {
                 () -> pedir("DELETE", ROTA + "/" + pai, "", access, null));
 
         assertThat(r).extracting(HttpResponse::statusCode).as(r.get(1).body()).containsExactly(201, 409);
-        assertThat(filhasVivasDePaiExcluido()).isZero();
+        assertThat(filhasVivasDePaiExcluido(pai)).isZero();
     }
 
     @Test

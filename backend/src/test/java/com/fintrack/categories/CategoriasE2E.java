@@ -169,9 +169,15 @@ class CategoriasE2E {
         // prova: G1 · mata: pai restrito às categorias da pessoa
         Conta a = entrar(api);
 
-        filha(api, a, "Padaria", "EXPENSE", idDoSistema(api, a, "Mercado"));
+        String mercado = idDoSistema(api, a, "Mercado");
+        filha(api, a, "Padaria", "EXPENSE", mercado);
 
         assertThat(nomes(listar(api, a, "?size=100"))).contains("Padaria");
+        // entre as filhas de uma do sistema, o nome é único por pessoa
+        ProblemaHttp.exige(criar(api, a, Map.of("name", "PADARIA", "kind", "EXPENSE", "parentId", mercado)), 409,
+                "conflict", ROTA);
+        Conta b = entrar(api);
+        filha(api, b, "Padaria", "EXPENSE", mercado);
     }
 
     @Test
@@ -335,6 +341,50 @@ class CategoriasE2E {
             assertThat(l).containsEntry("entity_type", "category").containsEntry("entidade", id);
             assertThat(String.valueOf(l.get("details"))).doesNotContain("test-");
         });
+    }
+
+    @Test
+    void deve_recusar_no_renomear_o_nome_de_um_irmao_do_sistema_e_so_de_um_irmao(ApiClient api) {
+        // prova: G2 no PATCH · mata: not exists do renomear sem lower; sem a condição do pai (a filha não poderia
+        // ter nome de raiz do sistema)
+        Conta a = entrar(api);
+        String raiz = nova(api, a, "Pets", "EXPENSE");
+        String subcategoria = filha(api, a, "Ração", "EXPENSE", raiz);
+
+        ProblemaHttp.exige(renomear(api, a, raiz, 0, "sAÚDE"), 409, "conflict", ROTA + "/" + raiz);
+        Response r = renomear(api, a, subcategoria, 0, "Mercado");
+
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(200);
+        assertThat(linha(raiz)).isEqualTo("Pets:0:false");
+    }
+
+    @Test
+    void deve_contar_no_total_so_as_vivas_e_as_de_quem_pede(ApiClient api) {
+        // prova: o total tem o filtro da lista · mata: count sem deleted_at ou sem o dono
+        Conta a = entrar(api);
+        nova(api, entrar(api), "Alheia", "EXPENSE");
+        assertThat(excluir(api, a, nova(api, a, "Apagada", "EXPENSE")).statusCode()).isEqualTo(204);
+
+        assertThat(listar(api, a, "").jsonPath().getInt("page.totalElements")).isEqualTo(17);
+    }
+
+    @Test
+    void deve_ordenar_sem_olhar_a_caixa_e_desempatar_por_id_nas_duas_direcoes(ApiClient api) {
+        // prova: G4 · mata: order by name (a collation do banco é por byte); desempate por id desc ou ausente na
+        // ordem inversa
+        Conta a = entrar(api);
+        String p1 = nova(api, a, "zzx b", "INCOME");
+        String p2 = nova(api, a, "ZZX c", "INCOME");
+        List<String> gemeas = List.of(filha(api, a, "zzz gêmea", "INCOME", p1),
+                filha(api, a, "zzz gêmea", "INCOME", p2)).stream().sorted().toList();
+        String doGemeas = "content.findAll { it.name == 'zzz gêmea' }.id";
+
+        Response crescente = listar(api, a, "?kind=INCOME&size=100");
+        Response inversa = listar(api, a, "?kind=INCOME&size=100&sort=name,desc");
+
+        assertThat(nomes(crescente)).containsSubsequence("zzx b", "ZZX c");
+        assertThat(nomes(inversa)).containsSubsequence("ZZX c", "zzx b");
+        assertThat(inversa.jsonPath().getList(doGemeas, String.class)).containsExactlyElementsOf(gemeas);
     }
 
     @Test
