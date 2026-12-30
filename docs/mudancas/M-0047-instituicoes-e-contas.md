@@ -2,9 +2,9 @@
 id: M-0047
 titulo: Listar instituições e criar, ver, listar, editar e excluir contas e cartões
 origem: docs/fases/fase-2.md, seção «M-0047», com as regras da seção 1, as 4.2, 4.4 e 4.5 e as decisões D1, D2, D4, D7, D9 e D11 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 8a179be
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/accounts/**
