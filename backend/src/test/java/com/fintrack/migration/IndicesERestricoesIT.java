@@ -997,5 +997,8 @@ class IndicesERestricoesIT {
         executar(tag(UUID.randomUUID(), dono, "viagens"));
         recusado(tag(UUID.randomUUID(), UUID.randomUUID(), "x"), "23503");
         recusado(vinculo(UUID.randomUUID(), uma, dono), "23503");
+        // o único é parcial: o nome de uma tag excluída fica livre
+        executar("update tags set deleted_at = now() where id = '" + uma + "'");
+        executar(tag(UUID.randomUUID(), dono, "VIAGEM"));
     }
 }

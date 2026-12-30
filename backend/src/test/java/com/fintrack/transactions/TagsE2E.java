@@ -243,8 +243,13 @@ class TagsE2E {
         assertThat(achadas(api, a, "tag", "nao-existe")).isEmpty();
         assertThat(achadas(api, a, "tag", "viagem", "direction", "CREDIT")).isEmpty();
         assertThat(achadas(api, a, "tag", "outra", "direction", "DEBIT")).containsExactly(viagem);
-        assertThat(achadas(api, a, "tag", "")).contains(viagem, comum).hasSize(5);
+        // o validador do cliente dá o parâmetro vazio ou em branco como ausente e nem manda o pedido, embora ele seja
+        // opcional no contrato
         ApiClient sem = ApiClient.semContrato(api.porta());
+        for (String vazio : List.of("", "   ")) {
+            assertThat(achadas(sem, a, "tag", vazio))
+                    .containsExactlyInAnyOrder(viagem, porcento, sublinhado, comum, cafe);
+        }
         for (String ruim : List.of("a\u0000", "\u0000", "a".repeat(41))) {
             Response r = pedido(sem, a).queryParam("tag", ruim).get(ROTA);
             ProblemaHttp.exige(r, 400, "validation", ROTA);
@@ -268,6 +273,9 @@ class TagsE2E {
         Response pagina = pedido(api, a).queryParam("size", "2").queryParam("page", "1").get(TAGS);
         assertThat(pagina.jsonPath().getList("content.name")).containsExactly("gama");
         assertThat(pagina.jsonPath().getInt("page.totalElements")).isEqualTo(3);
+        Response alem = pedido(api, a).queryParam("page", "9").get(TAGS);
+        assertThat(alem.jsonPath().getList("content")).isEmpty();
+        assertThat(alem.jsonPath().getInt("page.totalElements")).isEqualTo(3);
         assertThat(pedido(api, a).queryParam("sort", "name,desc").get(TAGS).jsonPath().getList("content.name"))
                 .containsExactly("gama", "Beta", "alfa");
 
@@ -279,6 +287,85 @@ class TagsE2E {
         assertThat(linhasDeTag(a)).isEqualTo(3);
         assertThat(tagsDe(criar(api, a, lancamento(a, List.of("ALFA"))))).containsExactly("alfa");
         assertThat(linhasDeTag(a)).isEqualTo(3);
+    }
+
+    @Test
+    void deve_ordenar_sem_caixa_tambem_quando_a_tag_ja_existia(ApiClient api) {
+        // prova: a ordem é do SQL, não a de gravação dos vínculos · mata: subconsulta sem order by; ordem pelo texto
+        // com caixa, na leitura ou na resposta da escrita
+        Sessao s = entrar(api);
+        lancado(api, s, "Zeta");
+        lancado(api, s, "beta");
+
+        Response r = criar(api, s, lancamento(s, List.of("zeta", "beta")));
+
+        assertThat(tagsDe(r)).containsExactly("beta", "Zeta");
+        String id = r.jsonPath().getString("id");
+        // os vínculos regravados fora da ordem: sem order by, o banco devolve a do índice ou a da gravação
+        assertThat(jdbc.update("delete from transaction_tags where transaction_id = cast(? as uuid)", id)).isEqualTo(2);
+        for (String nome : List.of("Zeta", "beta")) {
+            assertThat(jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) "
+                    + "select cast(? as uuid), id, user_id from tags where user_id = ? and name = ?", id, s.usuario(),
+                    nome)).isEqualTo(1);
+        }
+        assertThat(tagsDe(ler(api, s, id))).containsExactly("beta", "Zeta");
+    }
+
+    @Test
+    void deve_ignorar_o_vinculo_que_nao_e_do_dono_da_transacao_e_da_tag(ApiClient api) {
+        // prova: cada leitura confere o dono no vínculo e na tag (D2), e a gravação só vincula tag própria · mata: tag
+        // marcada sem user_id (liga a de outra pessoa de mesmo nome); subconsulta, filtro ou lista sem o user_id
+        Sessao a = entrar(api);
+        Sessao b = entrar(api);
+        String deA = lancado(api, a, "Viagem");
+
+        Response r = criar(api, b, lancamento(b, List.of("viagem")));
+
+        assertThat(tagsDe(r)).containsExactly("viagem");
+        String deB = r.jsonPath().getString("id");
+        assertThat(jdbc.queryForObject("select count(*) from transaction_tags where transaction_id = cast(? as uuid)",
+                Integer.class, deB)).isEqualTo(1);
+
+        // vínculos que a aplicação não grava: um com o user_id de quem é a tag, outro com o de quem é a transação
+        lancado(api, b, "so-vinculo-alheio", "so-tag-alheia");
+        String antes = lancado(api, a, "marca-de-outro");
+        assertThat(editar(api, a, antes, "\"0\"", comTags(List.of())).statusCode()).isEqualTo(200);
+        String liga = "insert into transaction_tags (transaction_id, tag_id, user_id) select cast(? as uuid), id, ? "
+                + "from tags where user_id = ? and name = ?";
+        try {
+            assertThat(jdbc.update(liga, deA, b.usuario(), b.usuario(), "so-vinculo-alheio")).isEqualTo(1);
+            assertThat(jdbc.update(liga, deA, a.usuario(), b.usuario(), "so-tag-alheia")).isEqualTo(1);
+            // a tag e a transação são de A, e só o vínculo é de outra pessoa
+            assertThat(jdbc.update(liga, deA, b.usuario(), a.usuario(), "marca-de-outro")).isEqualTo(1);
+
+            assertThat(tagsDe(ler(api, a, deA))).containsExactly("Viagem");
+            assertThat(achadas(api, a, "tag", "so-vinculo-alheio")).isEmpty();
+            assertThat(achadas(api, a, "tag", "so-tag-alheia")).isEmpty();
+            assertThat(achadas(api, a, "tag", "marca-de-outro")).isEmpty();
+            assertThat(emUso(api, a)).containsExactly("Viagem");
+        } finally {
+            jdbc.update("delete from transaction_tags where transaction_id = cast(? as uuid) and (user_id = ? or "
+                    + "tag_id in (select id from tags where user_id = ?))", deA, b.usuario(), b.usuario());
+        }
+    }
+
+    @Test
+    void deve_nao_contar_em_uso_a_tag_ligada_so_a_transacao_de_outra_pessoa(ApiClient api) {
+        // prova: a lista confere o dono da transação · mata: tag própria dada como em uso pelo vínculo com a
+        // transação alheia
+        Sessao a = entrar(api);
+        Sessao b = entrar(api);
+        String deB = lancado(api, b);
+        String deA = lancado(api, a, "so-de-a");
+        assertThat(editar(api, a, deA, "\"0\"", comTags(List.of())).statusCode()).isEqualTo(200);
+        try {
+            assertThat(jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) "
+                    + "select cast(? as uuid), id, user_id from tags where user_id = ?", deB, a.usuario())).isEqualTo(1);
+
+            assertThat(emUso(api, a)).isEmpty();
+        } finally {
+            jdbc.update("delete from transaction_tags where transaction_id = cast(? as uuid)", deB);
+        }
     }
 
     @Test

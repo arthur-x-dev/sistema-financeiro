@@ -5,13 +5,20 @@ import static com.fintrack.transactions.application.LivroDeTeste.GASTO;
 import static com.fintrack.transactions.application.LivroDeTeste.MENOR;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
 
 import com.fintrack.shared.money.Money;
+import com.fintrack.shared.paging.Pagina;
+import com.fintrack.shared.paging.PedidoDePagina;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.application.port.out.TagSearch;
 import com.fintrack.transactions.domain.Direction;
 import java.time.Clock;
 import java.time.Instant;
@@ -19,6 +26,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** M-0053: o que o serviço faz com as tags, sobre as portas em memória. */
@@ -100,5 +108,27 @@ class TagsDaTransacaoServiceTest {
         Transaction corrigida = servico.categorize(new CategorizeTransaction.Command(ANA, criada.id(), 0, GASTO, IP));
 
         assertThat(corrigida.tags()).containsExactly("fica");
+    }
+
+    @Test
+    void deve_listar_as_tags_contando_antes_e_sem_buscar_quando_nao_ha_nenhuma() {
+        // prova: a página e o total são os da porta, do dono pedido · mata: busca trocada pela lista vazia; total
+        // ignorado; busca com total zero
+        TagSearch busca = mock(TagSearch.class);
+        UUID comTags = UUID.randomUUID();
+        UUID semTags = UUID.randomUUID();
+        PedidoDePagina pedido = PedidoDePagina.de(1, 2, null, Set.of());
+        when(busca.count(comTags)).thenReturn(3L);
+        when(busca.find(comTags, pedido)).thenReturn(List.of("gama"));
+
+        Pagina<String> pagina = new TagListService(busca).list(comTags, pedido);
+        Pagina<String> vazia = new TagListService(busca).list(semTags, pedido);
+
+        assertThat(pagina.content()).containsExactly("gama");
+        assertThat(pagina.page().totalElements()).isEqualTo(3);
+        assertThat(pagina.page().number()).isEqualTo(1);
+        assertThat(vazia.content()).isEmpty();
+        assertThat(vazia.page().totalElements()).isZero();
+        verify(busca, never()).find(semTags, pedido);
     }
 }
