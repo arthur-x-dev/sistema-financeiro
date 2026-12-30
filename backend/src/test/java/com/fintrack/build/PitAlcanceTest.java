@@ -31,7 +31,9 @@ class PitAlcanceTest {
     @ParameterizedTest
     // M-0046 (decisão D3 da Fase 2): os três módulos novos entram inteiros
     @ValueSource(strings = {"shared.paging", "shared.problem", "shared.audit", "users", "accounts", "categories",
-            "transactions"})
+            "transactions",
+            // M-0061 (ADR-0002, emenda de 2026-12-30): o que garante que nenhuma mensagem se perde
+            "shared.outbox", "shared.messaging"})
     void deve_mirar_o_pacote_quando_o_pit_roda_inteiro(String pacote) throws Exception {
         // prova: o noturno mede o pacote · mata: alvo ausente do `targetClasses`
         assertThat(doPit("targetClasses")).contains("com.fintrack." + pacote + ".*");
@@ -61,6 +63,13 @@ class PitAlcanceTest {
         "transactions.application.CreateTransactionService, false",
         "transactions.infrastructure.LocalAttachmentStorage, false",
         "transactions.domain.Transaction, false",
+        // M-0061: nos dois pacotes novos de shared, o mesmo critério
+        "shared.outbox.OutboxJdbc, true",
+        "shared.outbox.OutboxConfig, true",
+        "shared.messaging.MessagingConfig, true",
+        "shared.outbox.OutboxRelay, false",
+        "shared.outbox.OutboxEvent, false",
+        "shared.messaging.RetryDelays, false",
         // o que o gate já media não sai dele
         "auth.infrastructure.RefreshTokenStoreJdbc, false",
         "auth.infrastructure.AuthConfig, false"})
@@ -84,7 +93,8 @@ class PitAlcanceTest {
                     .allSatisfy(nome -> assertThat(nome).matches("com\\.fintrack\\.(users\\..*Jdbc"
                             + "|users\\.infrastructure\\.UsersConfig"
                             + "|(accounts|categories|transactions)\\..*(Jdbc|Config)"
-                            + "|shared\\.audit\\.(.*Jdbc|TrilhaDeAuditoriaConfig))"));
+                            + "|shared\\.audit\\.(.*Jdbc|TrilhaDeAuditoriaConfig)"
+                            + "|shared\\.(outbox|messaging)\\..*(Jdbc|Config))"));
         }
     }
 
@@ -114,6 +124,8 @@ class PitAlcanceTest {
             "accounts.application.CreateAccountService", "accounts.domain.Account", "categories.api.CategoryController",
             "transactions.application.CreateTransactionService", "transactions.infrastructure.LocalAttachmentStorage",
             "shared.money.Money",
+            // M-0061
+            "shared.outbox.OutboxRelay", "shared.messaging.RetryDelays",
             // os que o gate já via continuam vistos
             "auth.application.LoginService", "shared.logging.Mascaramento"})
     void deve_medir_a_classe_no_gate_do_pr_quando_ela_muda(String classe, @TempDir Path tmp) throws Exception {
