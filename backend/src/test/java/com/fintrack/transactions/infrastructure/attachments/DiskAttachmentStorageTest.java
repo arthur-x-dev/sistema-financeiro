@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -100,5 +102,46 @@ class DiskAttachmentStorageTest {
 
         assertThat(raiz.resolve(ana.toString())).doesNotExist();
         assertThat(arquivos()).containsExactly(raiz.resolve(bia.toString()).resolve(anexo.toString()));
+    }
+
+    // M-0075. prova: o que não sai não segura o resto, e a falha ainda é avisada · mata: parar no primeiro que falha;
+    // engolir a falha. Pasta com conteúdo não se apaga como arquivo, e são várias entre muitos arquivos porque a ordem
+    // da listagem é do sistema de arquivos.
+    @Test
+    void deve_apagar_o_que_der_e_so_entao_acusar_a_falha() throws IOException {
+        DiskAttachmentStorage disco = disco();
+        for (int i = 0; i < 30; i++) {
+            disco.save(ana, UUID.randomUUID(), bytes());
+        }
+        List<Path> presos = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Path preso = Files.createDirectories(raiz.resolve(ana.toString()).resolve(UUID.randomUUID().toString()));
+            presos.add(Files.writeString(preso.resolve("test-preso"), "test"));
+        }
+
+        assertThatThrownBy(() -> disco.deleteAll(ana)).isInstanceOf(ServicoIndisponivelException.class);
+
+        assertThat(arquivos()).containsExactlyInAnyOrderElementsOf(presos);
+    }
+
+    // M-0075. prova: só pasta de verdade com nome de UUID tem dono · mata: listar arquivo solto ou link; aceitar o que
+    // UUID.fromString aceita e não é o nome que a aplicação grava («1-1-1-1-1»); falhar em nome estranho
+    @Test
+    void deve_listar_como_dono_so_pasta_com_nome_de_uuid(@TempDir Path fora) throws IOException {
+        disco().save(ana, anexo, bytes());
+        disco().save(bia, anexo, bytes());
+        Files.createDirectories(raiz.resolve("lost+found"));
+        Files.createDirectories(raiz.resolve("1-1-1-1-1"));
+        Files.createDirectories(raiz.resolve(UUID.randomUUID().toString().toUpperCase(Locale.ROOT) + "-copia"));
+        Files.writeString(raiz.resolve(UUID.randomUUID().toString()), "test-arquivo-solto");
+        Files.createSymbolicLink(raiz.resolve(UUID.randomUUID().toString()), fora);
+
+        assertThat(disco().owners()).containsExactlyInAnyOrder(ana, bia);
+    }
+
+    // M-0075. prova: instalação sem nenhum envio não tem pasta, e isso não é erro · mata: NoSuchFileException vazando
+    @Test
+    void deve_nao_ter_dono_quando_a_raiz_nao_existe() {
+        assertThat(new DiskAttachmentStorage(raiz.resolve("test-nao-existe")).owners()).isEmpty();
     }
 }
