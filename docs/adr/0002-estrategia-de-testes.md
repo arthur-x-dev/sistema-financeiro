@@ -206,7 +206,7 @@ tentativas, não espera segundos.
 | JaCoCo, críticos | ≥ 95% linhas, ≥ 85% ramos (ramos: proposta deste ADR) | `com.fintrack.auth..`, `com.fintrack.shared.money..`, `com.fintrack.transactions.domain..`, `com.fintrack.budgets.domain..` |
 | JaCoCo, exclusões | Só `FintrackApplication`, implementações geradas pelo MapStruct e `record`s de configuração; nunca classe de `domain` | lista explícita no `pom.xml` |
 | Vitest v8 | ≥ 80% linhas, ≥ 70% ramos; ≥ 90% em `features/auth` e `shared/lib` (dinheiro e data) | front |
-| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9) |
+| PIT | ≥ 70% de mutantes mortos | os 4 pacotes críticos + `com.fintrack.integrations.domain..` e o verificador de assinatura do webhook (mudança M9); ampliado na nota de 2026-12-29, abaixo da tabela |
 | ArchUnit, Checkstyle, SpotBugs, ESLint, `tsc` | 0 | — |
 | Trivy | 0 HIGH/CRITICAL com correção disponível; exceção em `.trivyignore` com justificativa e validade ≤ 90 dias | — |
 | axe | 0 violação WCAG 2.1 A/AA | toda rota |
@@ -215,6 +215,19 @@ tentativas, não espera segundos.
 | k6, resistência | 30 min a 30% da carga: conexões do pool e heap pós-GC sem tendência de alta | semanal |
 | Lighthouse | ≥ 90 em desempenho, acessibilidade e boas práticas, mediana de 3 execuções | noturno |
 | Tempo da suíte | `task test` ≤ 90 s; `task test:it` + `task test:e2e` ≤ 10 min; teste de unidade isolado > 500 ms é investigado | local e CI |
+
+**Nota de 2026-12-29 (Arthur; origem: [M-0037](../mudancas/M-0037-reforco-dos-testes-e-alcance-do-pit.md)).** O PIT passa a
+alcançar também `com.fintrack.users..`, `com.fintrack.shared.paging..`, `com.fintrack.shared.problem..` e
+`com.fintrack.shared.audit..`, com o mesmo limiar de 70%, no PR (só classes alteradas) e no noturno (completo). Ficam fora só
+os adaptadores `*Jdbc*` e a fiação desses pacotes (`UsersConfig` e `*Config` de `shared.audit`). Fica registrado também
+`com.fintrack.shared.logging..`, medido desde a Fase 0 sem constar aqui. A lista do JaCoCo crítico não muda.
+
+- **Por quê:** o gate não via esses pacotes, e `users` sozinho tinha 52% de mutantes mortos (149 de 288, 132 sem cobertura).
+  Os adaptadores são provados pelos `*IT`, que o PIT não roda.
+- **Medido:** com a exclusão e os reforços da M-0037, sem contar ainda os da listagem de contas, o alvo inteiro deu 84%
+  (616 de 737) e `users`, 85% (172 de 203).
+- **Alternativas recusadas:** medir tudo, sem exclusão (70,17% no total antes dos reforços: um adaptador novo deixaria o
+  noturno vermelho, e mudar um adaptador reprovaria o PR); pôr os quatro pacotes só no noturno.
 
 ### 6. Pirâmide
 
