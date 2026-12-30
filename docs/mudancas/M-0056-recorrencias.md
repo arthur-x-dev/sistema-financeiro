@@ -2,9 +2,9 @@
 id: M-0056
 titulo: Cadastrar um lançamento que se repete e criá-lo por job no dia
 origem: docs/fases/fase-2.md, seção «M-0056», com as seções 1, 4.2 e 4.5 e as decisões D2, D5, D8 e D9
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: c255eb8
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
