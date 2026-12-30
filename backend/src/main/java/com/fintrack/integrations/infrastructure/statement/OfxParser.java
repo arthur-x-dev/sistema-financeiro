@@ -174,7 +174,6 @@ public final class OfxParser implements StatementParser {
                 ExternalTransaction.Status.POSTED, quando, descricao, nome);
     }
 
-    /** Sinal, dígitos e, depois de vírgula ou ponto, a fração. Sem milhar. */
     /**
      * O que distingue dois lançamentos com o mesmo {@code FITID}. É texto, e não record, porque o arquivo escolhe textos
      * de mesmo {@code hashCode}, e o {@code HashMap} só não degrada para busca linear com chave {@code Comparable}. O
@@ -184,6 +183,7 @@ public final class OfxParser implements StatementParser {
         return String.join("\0", quando.toString(), valor.toPlainString(), descricao, Objects.toString(nome, ""));
     }
 
+    /** Sinal, dígitos e, depois de vírgula ou ponto, a fração. Sem milhar. */
     private static BigDecimal valor(String texto, CurrencyCode moeda) {
         boolean negativo = texto.startsWith("-");
         String numero = negativo || texto.startsWith("+") ? texto.substring(1) : texto;
