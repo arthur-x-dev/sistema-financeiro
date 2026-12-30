@@ -85,6 +85,18 @@ class LgpdExpurgoIT {
                 dono.update(insert, UUID.randomUUID(), id, pai, "Teste Filha", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "Teste Excluida", true);
             },
+            // M-0051: uma regra viva e uma excluída; a FK para categories obriga a apagar as regras antes
+            "category_rules", id -> {
+                UUID categoria = UUID.randomUUID();
+                dono.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
+                        + "values (?, ?, ?, 'EXPENSE', now(), now(), 0)", categoria, id, "Teste Regra " + categoria);
+                String insert = "insert into category_rules (id, user_id, category_id, match_field, match_type, "
+                        + "pattern, priority, source, hit_count, created_at, updated_at, version, deleted_at) "
+                        + "values (?, ?, ?, 'DESCRIPTION', 'CONTAINS', 'teste', 100, 'USER', 0, now(), now(), 0, "
+                        + "case when ? then now() end)";
+                dono.update(insert, UUID.randomUUID(), id, categoria, false);
+                dono.update(insert, UUID.randomUUID(), id, categoria, true);
+            },
             "data_exports", id -> dono.update("insert into data_exports (id, user_id, status, requested_at) "
                     + "values (?, ?, 'PENDING', now())", UUID.randomUUID(), id));
 

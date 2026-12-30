@@ -772,4 +772,84 @@ class IndicesERestricoesIT {
                 "Reembolsos:INCOME", "Outras receitas:INCOME", "Transferência:TRANSFER");
         assertThat(consulta(sql)).containsExactlyInAnyOrderElementsOf(primeiro);
     }
+
+    // ---- M-0051: category_rules (V13) ---------------------------------------------------------------------------
+
+    private static String regra(UUID dono, String categoria, String campo, String tipo, String padrao, String origem) {
+        return "insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, priority, "
+                + "source, hit_count, created_at, updated_at, version) values ('" + UUID.randomUUID() + "', '" + dono
+                + "', '" + categoria + "', '" + campo + "', '" + tipo + "', '" + padrao + "', 100, '" + origem
+                + "', 0, now(), now(), 0)";
+    }
+
+    private static final String CATEGORIA_DO_SISTEMA = "01940000-0000-7000-8000-000000000002";
+
+    @Test
+    void deve_ter_as_colunas_do_der_quando_category_rules_e_criada() throws SQLException {
+        // prova: DER mais «aud» e «sd»; a regra é sempre de alguém · mata: coluna a mais, a menos, de outro tipo ou nula
+        assertThat(colunas("category_rules", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("category_id", "uuid NOT NULL"),
+                Map.entry("match_field", "text NOT NULL"),
+                Map.entry("match_type", "text NOT NULL"),
+                Map.entry("pattern", "text NOT NULL"),
+                Map.entry("priority", "integer NOT NULL"),
+                Map.entry("source", "text NOT NULL"),
+                Map.entry("hit_count", "integer NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("category_rules")).containsExactly("id");
+    }
+
+    @Test
+    void deve_ter_o_indice_do_adr_e_um_nao_parcial_em_cada_fk_de_category_rules() throws SQLException {
+        // prova: (user_id, priority) do ADR-0001; o expurgo apaga o dono e a categoria, inclusive linhas excluídas ·
+        // mata: category_id sem índice; índice parcial no lugar
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.category_rules'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+        assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                + "and a.attnum = i.indkey[0] where i.indrelid = 'public.category_rules'::regclass "
+                + "and i.indpred is null")).extracting(l -> l.get("attname")).contains("user_id", "category_id");
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'category_rules'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id, priority)"));
+    }
+
+    @Test
+    void deve_recusar_a_condicao_repetida_entre_as_regras_vivas_da_pessoa() throws SQLException {
+        // prova: G1 · mata: sem o índice; com a origem na chave; sem o campo ou o tipo na chave; único sem dono; sem
+        // «where deleted_at is null»
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        String c = CATEGORIA_DO_SISTEMA;
+        executar(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "USER"));
+
+        recusado(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "LEARNED"), "23505");
+        executar(regra(dono, c, "DESCRIPTION", "EQUALS", "padaria", "USER"));
+        executar(regra(dono, c, "MERCHANT", "CONTAINS", "padaria", "USER"));
+        executar(regra(outro, c, "MERCHANT", "EQUALS", "padaria", "USER"));
+        executar("update category_rules set deleted_at = now() where user_id = '" + dono + "'");
+        executar(regra(dono, c, "MERCHANT", "EQUALS", "padaria", "LEARNED"));
+    }
+
+    @Test
+    void deve_recusar_enum_dono_e_categoria_inexistentes_em_category_rules() throws SQLException {
+        // prova: os CHECKs e as duas FKs; sem regex nem na coluna · mata: restrição ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        String c = CATEGORIA_DO_SISTEMA;
+
+        recusado(regra(dono, c, "NOTES", "EQUALS", "abc", "USER"), "23514");
+        recusado(regra(dono, c, "MERCHANT", "REGEX", "abc", "USER"), "23514");
+        recusado(regra(dono, c, "MERCHANT", "EQUALS", "abc", "OUTRA"), "23514");
+        recusado(regra(UUID.randomUUID(), c, "MERCHANT", "EQUALS", "abc", "USER"), "23503");
+        recusado(regra(dono, UUID.randomUUID().toString(), "MERCHANT", "EQUALS", "abc", "USER"), "23503");
+    }
 }
