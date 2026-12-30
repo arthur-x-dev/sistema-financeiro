@@ -144,6 +144,9 @@ fintrack:
   # Recorrências (M-0056): cria, de hora em hora em UTC, os lançamentos cujo dia chegou no fuso da pessoa.
   recorrencias:
     cron: "0 52 * * * *"
+  # Comprovantes de conta expurgada (M-0075): apaga, de hora em hora em UTC, as pastas que sobraram no disco.
+  varredura-de-anexos:
+    cron: "0 12 * * * *"
   # Endereço público da aplicação, a base do link de redefinição (M-0011); em branco ou inválido derruba a partida.
   app:
     base-url: ${FINTRACK_APP_BASE_URL:http://localhost:8088}

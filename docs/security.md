@@ -222,9 +222,13 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 - O pedido exige a senha atual. O acesso cai na hora e as exportações são apagadas.
 - Depois da carência, um job que roda de hora em hora apaga os dados da conta. Entre eles, também os já excluídos, estão as
   contas, as transações, as categorias, as regras, as tags, as recorrências e os comprovantes.
-- O expurgo apaga os arquivos dos comprovantes depois de apagar as linhas no banco. Se um arquivo não sair, ele e os
-  seguintes ficam no disco, com registro no log, e não há nova tentativa. Se a aplicação cair entre as duas etapas, os arquivos
-  ficam sem registro.
+- O expurgo apaga os arquivos dos comprovantes depois de apagar as linhas no banco. Um arquivo que falha não segura os
+  outros.
+- Uma varredura, de hora em hora, tenta de novo o que sobrou no disco. Ela cobre também a queda da aplicação entre as duas
+  etapas.
+- A varredura só apaga pasta de conta expurgada: com o expurgo registrado na trilha e sem o usuário no banco. Cada rodada
+  apaga até 100 pastas.
+- O arquivo que o disco não deixa sair fica, com registro no log.
 - A trilha de auditoria fica. Ela identifica a conta pelo UUID e o IP por um HMAC.
 - Não há rota para desistir da exclusão.
 - O único administrador ativo não pode se excluir enquanto houver outros usuários (409).
