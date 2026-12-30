@@ -98,7 +98,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class,
     com.fintrack.categories.api.CategoryController.class,
     com.fintrack.transactions.api.TransactionController.class,
-    com.fintrack.categories.api.CategoryRuleController.class})
+    com.fintrack.categories.api.CategoryRuleController.class,
+    com.fintrack.transactions.api.TagController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -199,7 +200,8 @@ class AcceptNaoAtendidoWebTest {
                     {"priority": 1}""", true),
             rota("DELETE", "/api/v1/category-rules/{id}", null, false),
             rota("PUT", "/api/v1/transactions/{id}/category", """
-                    {"categoryId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}""", true));
+                    {"categoryId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}""", true),
+            rota("GET", "/api/v1/tags", null, true));
 
     @Autowired
     MockMvc mvc;
@@ -246,6 +248,7 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.categories.application.port.in.DeleteCategoryRule excluirRegra;
     @MockitoBean SearchTransactions buscarTransacoes;
     @MockitoBean CategorizeTransaction categorizarTransacao;
+    @MockitoBean com.fintrack.transactions.application.port.in.ListTags listarTags;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -258,7 +261,8 @@ class AcceptNaoAtendidoWebTest {
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
-                        listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao)
+                        listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao,
+                        listarTags)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

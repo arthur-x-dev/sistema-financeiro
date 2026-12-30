@@ -19,6 +19,7 @@ import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.domain.Direction;
+import java.util.List;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,7 +52,7 @@ class TransacaoServiceTest {
     private static CreateTransaction.Command lancamento(UUID conta, Money valor, Direction direcao, Instant quando,
             UUID categoria) {
         return new CreateTransaction.Command(ANA, conta, valor, direcao, quando, "Teste Compra", "Teste Loja",
-                categoria, "test-nota-reservada", false, IP);
+                categoria, "test-nota-reservada", false, List.of(), IP);
     }
 
     private Transaction lancado(UUID conta, String valor, Direction direcao, UUID categoria) {
@@ -61,7 +62,7 @@ class TransacaoServiceTest {
     private static UpdateTransaction.Command edicao(Transaction t, UUID conta, String valor, Direction direcao,
             Instant quando, UUID categoria, Set<String> limpos) {
         return new UpdateTransaction.Command(ANA, t.id(), t.version(), conta, brl(valor), direcao, quando, null, null,
-                categoria, null, null, limpos, IP);
+                categoria, null, null, limpos, null, IP);
     }
 
     private static void recusaNoCampo(Runnable acao, String campo) {
@@ -84,7 +85,7 @@ class TransacaoServiceTest {
 
         assertThat(criada).isEqualTo(new Transaction(criada.id(), MENOR, brl("30.00"), direcao,
                 Transaction.Status.POSTED, ONTEM, "Teste Compra", "Teste Loja", null, Transaction.CategorySource.NONE,
-                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0));
+                Transaction.Origin.MANUAL, "test-nota-reservada", false, AGORA, 0, List.of()));
         assertThat(livro.linhas).containsOnly(java.util.Map.entry(criada.id(), criada));
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo(saldo);
         assertThat(livro.passos).containsSubsequence("linha", "saldo:" + MENOR)
@@ -125,7 +126,7 @@ class TransacaoServiceTest {
         Transaction criada = lancado(MENOR, "12.34", Direction.DEBIT, null);
         String textos = criada.toString() + lancamento(MENOR, brl("12.34"), Direction.DEBIT, ONTEM, null)
                 + new UpdateTransaction.Command(ANA, criada.id(), 0, null, brl("12.34"), null, null, "Teste Compra",
-                        "Teste Loja", null, "test-nota-reservada", null, Set.of(), IP);
+                        "Teste Loja", null, "test-nota-reservada", null, Set.of(), null, IP);
 
         assertThat(textos).doesNotContain("Teste Compra", "Teste Loja", "test-nota-reservada", "12.34");
     }
@@ -317,7 +318,7 @@ class TransacaoServiceTest {
         assertThatThrownBy(() -> servico.update(edicao(criada, null, "99.00", null, null, null, Set.of())))
                 .isInstanceOf(ConflitoException.class);
         assertThatThrownBy(() -> servico.update(new UpdateTransaction.Command(ANA, UUID.randomUUID(), 0, null, null,
-                null, null, "Teste", null, null, null, null, Set.of(), IP)))
+                null, null, "Teste", null, null, null, null, Set.of(), null, IP)))
                 .isInstanceOf(RecursoNaoEncontradoException.class);
         assertThat(livro.saldos.get(MENOR)).isEqualByComparingTo(saldo);
 

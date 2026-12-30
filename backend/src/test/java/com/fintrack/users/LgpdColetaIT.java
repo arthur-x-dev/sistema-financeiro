@@ -28,30 +28,33 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("seguranca")
 class LgpdColetaIT {
 
-    private static final Map<String, Set<String>> EXPORTADO = Map.of(
-            "users", Set.of("id", "email", "display_name", "roles", "status", "locale", "timezone",
-                    "email_verified_at", "created_at", "updated_at", "created_by", "version", "deleted_at"),
-            "consents", Set.of("id", "user_id", "purpose", "policy_version", "granted_at", "revoked_at",
-                    "created_at", "updated_at", "created_by", "version"),
-            "refresh_tokens", Set.of("id", "user_id", "family_id", "parent_id", "created_at", "expires_at", "used_at",
-                    "revoked_at", "revoked_reason"),
-            "password_reset_tokens", Set.of("id", "user_id", "expires_at", "used_at"),
-            "data_exports", Set.of("id", "user_id", "status", "requested_at", "completed_at", "expires_at"),
-            "categories", Set.of("id", "user_id", "parent_id", "name", "kind", "created_at", "updated_at",
-                    "created_by", "version", "deleted_at"),
-            "category_rules", Set.of("id", "user_id", "category_id", "match_field", "match_type", "pattern",
+    private static final Map<String, Set<String>> EXPORTADO = Map.ofEntries(
+            Map.entry("users", Set.of("id", "email", "display_name", "roles", "status", "locale", "timezone",
+                    "email_verified_at", "created_at", "updated_at", "created_by", "version", "deleted_at")),
+            Map.entry("consents", Set.of("id", "user_id", "purpose", "policy_version", "granted_at", "revoked_at",
+                    "created_at", "updated_at", "created_by", "version")),
+            Map.entry("refresh_tokens", Set.of("id", "user_id", "family_id", "parent_id", "created_at", "expires_at", "used_at",
+                    "revoked_at", "revoked_reason")),
+            Map.entry("password_reset_tokens", Set.of("id", "user_id", "expires_at", "used_at")),
+            Map.entry("data_exports", Set.of("id", "user_id", "status", "requested_at", "completed_at", "expires_at")),
+            Map.entry("categories", Set.of("id", "user_id", "parent_id", "name", "kind", "created_at", "updated_at",
+                    "created_by", "version", "deleted_at")),
+            Map.entry("category_rules", Set.of("id", "user_id", "category_id", "match_field", "match_type", "pattern",
                     "priority", "source", "hit_count", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at"),
-            "audit_log", Set.of("id", "actor_user_id", "action", "entity_type", "entity_id", "occurred_at",
-                    "correlation_id", "details"),
-            "accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
+                    "deleted_at")),
+            Map.entry("audit_log", Set.of("id", "actor_user_id", "action", "entity_type", "entity_id", "occurred_at",
+                    "correlation_id", "details")),
+            Map.entry("accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
                     "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
-                    "created_at", "updated_at", "created_by", "version", "deleted_at"),
-            "transactions", Set.of("id", "user_id", "account_id", "amount", "currency", "direction", "status",
+                    "created_at", "updated_at", "created_by", "version", "deleted_at")),
+            Map.entry("transactions", Set.of("id", "user_id", "account_id", "amount", "currency", "direction", "status",
                     "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
                     "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                     "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at"));
+                    "deleted_at")),
+            Map.entry("tags", Set.of("id", "user_id", "name", "created_at", "updated_at", "created_by", "version",
+                    "deleted_at")),
+            Map.entry("transaction_tags", Set.of("transaction_id", "tag_id", "user_id")));
 
     @BeforeAll
     static void migrar() {
@@ -90,6 +93,7 @@ class LgpdColetaIT {
         String conteudo = "test-export-anterior-" + UUID.randomUUID();
         UUID categoria = UUID.randomUUID();
         UUID regra = UUID.randomUUID();
+        UUID tag = UUID.randomUUID();
         String ip = "test-ip-" + UUID.randomUUID();
         jdbc.update("insert into consents (id, user_id, purpose, policy_version, granted_at, created_at, updated_at, "
                 + "version) values (?, ?, 'TERMS', 'v1', '2026-01-15T12:00:00.123456Z', now(), now(), 0)",
@@ -113,6 +117,10 @@ class LgpdColetaIT {
                 + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
                 + "values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', now(), 'Teste', 'NONE', 'MANUAL', false, now(), "
                 + "now(), 0)", transacao, dono, conta);
+        jdbc.update("insert into tags (id, user_id, name, created_at, updated_at, version) "
+                + "values (?, ?, 'Teste Tag', now(), now(), 0)", tag, dono);
+        jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) values (?, ?, ?)", transacao, tag,
+                dono);
         jdbc.update("insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, "
                 + "priority, source, hit_count, created_at, updated_at, version) values (?, ?, ?, 'MERCHANT', "
                 + "'EQUALS', 'teste padaria', 100, 'LEARNED', 0, now(), now(), 0)", regra, dono, categoria);
@@ -122,7 +130,7 @@ class LgpdColetaIT {
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
-                        transacao.toString(), regra.toString()),
+                        transacao.toString(), regra.toString(), tag.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }

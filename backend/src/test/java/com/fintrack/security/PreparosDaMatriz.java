@@ -141,7 +141,10 @@ public final class PreparosDaMatriz {
             // M-0052: «Mercado», do sistema
             Map.entry("PUT " + TRANSACOES + "/{id}/category", new Preparo(Posse.RECURSO_DE_DONO,
                     PreparosDaMatriz::transacaoComEtag,
-                    Map.of("categoryId", "01940000-0000-7000-8000-000000000002"))));
+                    Map.of("categoryId", "01940000-0000-7000-8000-000000000002"))),
+            // M-0053
+            Map.entry("GET /api/v1/tags",
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::tagEmUso, null)));
 
     private PreparosDaMatriz() {
     }
@@ -292,6 +295,17 @@ public final class PreparosDaMatriz {
     private static Recurso transacaoListada(ApiClient api, String token) {
         String id = transacaoCriada(api, token).parametros().get("id");
         return new Recurso(Map.of(), Map.of(), null, id);
+    }
+
+    /** M-0053: na listagem de tags, a marca é o nome. */
+    private static Recurso tagEmUso(ApiClient api, String token) {
+        String nome = "test-matriz-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> corpo = new LinkedHashMap<>(LANCAMENTO);
+        corpo.put("tags", List.of(nome));
+        Response r = pedido(api, new Preparo(Posse.PROPRIO, semNada(), corpo), contaCriada(api, token), token)
+                .post(TRANSACOES);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        return new Recurso(Map.of(), Map.of(), null, nome);
     }
 
     private static Recurso transacaoComEtag(ApiClient api, String token) {

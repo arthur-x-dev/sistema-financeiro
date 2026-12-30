@@ -50,19 +50,19 @@ class LgpdExpurgoIT {
 
     private final JdbcTemplate dono = new JdbcTemplate(DoisPapeis.comoDono());
 
-    private final Map<String, Consumer<UUID>> semeaduras = Map.of(
+    private final Map<String, Consumer<UUID>> semeaduras = Map.ofEntries(
             // M-0047: uma conta viva e uma excluída, as duas com instituição (a FK para users e institutions)
-            "accounts", id -> {
+            Map.entry("accounts", id -> {
                 String insert = "insert into accounts (id, user_id, institution_id, type, name, opening_balance, "
                         + "balance, balance_currency, balance_updated_at, created_at, updated_at, version, deleted_at) "
                         + "values (?, ?, (select id from institutions where name = 'Nubank'), 'CHECKING', 'Teste', 1, "
                         + "1, 'BRL', now(), now(), now(), 0, ";
                 dono.update(insert + "null)", UUID.randomUUID(), id);
                 dono.update(insert + "now())", UUID.randomUUID(), id);
-            },
+            }),
             // M-0049: uma viva e uma apagada, presas por FK à conta e a uma categoria da própria pessoa: o expurgo só
             // passa se as transações saírem antes das duas
-            "transactions", id -> {
+            Map.entry("transactions", id -> {
                 UUID conta = UUID.randomUUID();
                 UUID categoria = UUID.randomUUID();
                 dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
@@ -76,24 +76,24 @@ class LgpdExpurgoIT {
                         + "'POSTED', now(), 'Teste', 'USER', 'MANUAL', false, now(), now(), 0, ";
                 dono.update(insert + "null)", UUID.randomUUID(), id, conta, categoria);
                 dono.update(insert + "now())", UUID.randomUUID(), id, conta, categoria);
-            },
-            "consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, granted_at, "
-                    + "created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
-                    UUID.randomUUID(), id),
+            }),
+            Map.entry("consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, "
+                    + "granted_at, created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
+                    UUID.randomUUID(), id)),
             // raiz e sucessor: a chave estrangeira de parent_id está em jogo
-            "refresh_tokens", id -> {
+            Map.entry("refresh_tokens", id -> {
                 UUID raiz = UUID.randomUUID();
                 UUID familia = UUID.randomUUID();
                 String insert = "insert into refresh_tokens (id, user_id, family_id, token_hash, parent_id, created_at, "
                         + "expires_at) values (?, ?, ?, sha256(convert_to(?, 'UTF8')), ?, now(), now())";
                 dono.update(insert, raiz, id, familia, "test-raiz-" + raiz, null);
                 dono.update(insert, UUID.randomUUID(), id, familia, "test-filho-" + raiz, raiz);
-            },
-            "password_reset_tokens", id -> dono.update("insert into password_reset_tokens (id, user_id, token_hash, "
-                    + "expires_at) values (?, ?, sha256(convert_to(?, 'UTF8')), now())", UUID.randomUUID(), id,
-                    "test-reset-" + id),
+            }),
+            Map.entry("password_reset_tokens", id -> dono.update("insert into password_reset_tokens (id, user_id, "
+                    + "token_hash, expires_at) values (?, ?, sha256(convert_to(?, 'UTF8')), now())", UUID.randomUUID(), id,
+                    "test-reset-" + id)),
             // M-0048: pai, filha e uma excluída; a chave estrangeira de parent_id está em jogo
-            "categories", id -> {
+            Map.entry("categories", id -> {
                 UUID pai = UUID.randomUUID();
                 String insert = "insert into categories (id, user_id, parent_id, name, kind, created_at, updated_at, "
                         + "version, deleted_at) values (?, ?, ?, ?, 'EXPENSE', now(), now(), 0, "
@@ -101,9 +101,9 @@ class LgpdExpurgoIT {
                 dono.update(insert, pai, id, null, "Teste Pai", false);
                 dono.update(insert, UUID.randomUUID(), id, pai, "Teste Filha", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "Teste Excluida", true);
-            },
+            }),
             // M-0051: uma regra viva e uma excluída; a FK para categories obriga a apagar as regras antes
-            "category_rules", id -> {
+            Map.entry("category_rules", id -> {
                 UUID categoria = UUID.randomUUID();
                 dono.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
                         + "values (?, ?, ?, 'EXPENSE', now(), now(), 0)", categoria, id, "Teste Regra " + categoria);
@@ -113,9 +113,32 @@ class LgpdExpurgoIT {
                         + "case when ? then now() end)";
                 dono.update(insert, UUID.randomUUID(), id, categoria, false);
                 dono.update(insert, UUID.randomUUID(), id, categoria, true);
-            },
-            "data_exports", id -> dono.update("insert into data_exports (id, user_id, status, requested_at) "
-                    + "values (?, ?, 'PENDING', now())", UUID.randomUUID(), id));
+            }),
+            Map.entry("data_exports", id -> dono.update("insert into data_exports (id, user_id, status, requested_at) "
+                    + "values (?, ?, 'PENDING', now())", UUID.randomUUID(), id)),
+            // M-0053: uma tag sem uso
+            Map.entry("tags", id -> dono.update("insert into tags (id, user_id, name, created_at, updated_at, "
+                    + "version) values (?, ?, 'Teste sem uso', now(), now(), 0)", UUID.randomUUID(), id)),
+            // M-0053: vínculos de uma transação viva e de uma apagada: saem antes das transações e das tags
+            Map.entry("transaction_tags", id -> {
+                UUID conta = UUID.randomUUID();
+                UUID tag = UUID.randomUUID();
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version) "
+                        + "values (?, ?, 'CASH', 'Teste da tag', 0, 0, 'BRL', now(), now(), now(), 0)", conta, id);
+                dono.update("insert into tags (id, user_id, name, created_at, updated_at, version) "
+                        + "values (?, ?, 'Teste em uso', now(), now(), 0)", tag, id);
+                for (boolean apagada : new boolean[] {false, true}) {
+                    UUID transacao = UUID.randomUUID();
+                    dono.update("insert into transactions (id, user_id, account_id, amount, currency, direction, "
+                            + "status, booked_at, description, category_source, origin, international, created_at, "
+                            + "updated_at, version, deleted_at) values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', now(), "
+                            + "'Teste', 'NONE', 'MANUAL', false, now(), now(), 0, case when ? then now() end)",
+                            transacao, id, conta, apagada);
+                    dono.update("insert into transaction_tags (transaction_id, tag_id, user_id) values (?, ?, ?)",
+                            transacao, tag, id);
+                }
+            }));
 
     private List<String> tabelasComDono() {
         return dono.queryForList("select c.table_name from information_schema.columns c join information_schema.tables t "

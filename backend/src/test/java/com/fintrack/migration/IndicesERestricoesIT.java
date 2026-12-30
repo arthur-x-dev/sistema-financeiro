@@ -936,4 +936,66 @@ class IndicesERestricoesIT {
         recusado(regra(UUID.randomUUID(), c, "MERCHANT", "EQUALS", "abc", "USER"), "23503");
         recusado(regra(dono, UUID.randomUUID().toString(), "MERCHANT", "EQUALS", "abc", "USER"), "23503");
     }
+
+    // ---- M-0053: tags e transaction_tags (V14) ------------------------------------------------------------------
+
+    private static String tag(UUID id, UUID dono, String nome) {
+        return "insert into tags (id, user_id, name, created_at, updated_at, version) values ('" + id + "', '" + dono
+                + "', '" + nome + "', now(), now(), 0)";
+    }
+
+    private static String vinculo(UUID transacao, UUID tag, UUID dono) {
+        return "insert into transaction_tags (transaction_id, tag_id, user_id) values ('" + transacao + "', '" + tag
+                + "', '" + dono + "')";
+    }
+
+    @Test
+    void deve_ter_as_colunas_de_tags_e_de_transaction_tags_com_o_dono_nas_duas() throws SQLException {
+        // prova: DER, «aud»+«sd» em tags e a D2 · mata: transaction_tags sem user_id (some da LGPD); coluna nula
+        assertThat(colunas("tags", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("name", "text NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunas("transaction_tags", "")).isEqualTo(Map.of("transaction_id", "uuid NOT NULL",
+                "tag_id", "uuid NOT NULL", "user_id", "uuid NOT NULL"));
+        assertThat(colunasDaChavePrimaria("tags")).containsExactly("id");
+        assertThat(colunasDaChavePrimaria("transaction_tags")).containsExactly("transaction_id", "tag_id");
+    }
+
+    @Test
+    void deve_ter_restrict_e_indice_nao_parcial_em_cada_fk_das_tags() throws SQLException {
+        // prova: o expurgo apaga o pai · mata: cascade; tag_id ou user_id sem índice; índice só parcial
+        for (var tabela : Map.of("tags", List.of("user_id"),
+                "transaction_tags", List.of("transaction_id", "tag_id", "user_id")).entrySet()) {
+            assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                    + "and conrelid = 'public." + tabela.getKey() + "'::regclass"))
+                    .extracting(l -> l.get("confdeltype")).hasSize(tabela.getValue().size()).containsOnly("r");
+            assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                    + "and a.attnum = i.indkey[0] where i.indrelid = 'public." + tabela.getKey() + "'::regclass "
+                    + "and i.indpred is null")).as(tabela.getKey()).extracting(l -> l.get("attname"))
+                    .containsAll(tabela.getValue());
+        }
+    }
+
+    @Test
+    void deve_recusar_no_banco_a_tag_repetida_sem_olhar_a_caixa_e_o_vinculo_repetido() throws SQLException {
+        // prova: a unicidade é do banco · mata: único por nome com caixa; único sem dono; sem chave no vínculo
+        UUID dono = UUID.randomUUID();
+        UUID outro = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(usuario(outro, "test-" + outro + "@exemplo.com", "null"));
+        UUID uma = UUID.randomUUID();
+        executar(tag(uma, dono, "Viagem"));
+
+        recusado(tag(UUID.randomUUID(), dono, "VIAGEM"), "23505");
+        executar(tag(UUID.randomUUID(), outro, "viagem"));
+        executar(tag(UUID.randomUUID(), dono, "viagens"));
+        recusado(tag(UUID.randomUUID(), UUID.randomUUID(), "x"), "23503");
+        recusado(vinculo(UUID.randomUUID(), uma, dono), "23503");
+    }
 }

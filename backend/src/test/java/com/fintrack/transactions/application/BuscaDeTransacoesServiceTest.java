@@ -54,7 +54,7 @@ class BuscaDeTransacoesServiceTest {
     }
 
     private static SearchTransactions.Query consulta(LocalDate de, LocalDate ate, UUID conta, UUID categoria) {
-        return new SearchTransactions.Query(DONO, PEDIDO, de, ate, conta, categoria, null, null, null, null, null);
+        return new SearchTransactions.Query(DONO, PEDIDO, de, ate, conta, categoria, null, null, null, null, null, null);
     }
 
     /** O filtro que chegou ao banco: o mesmo na contagem e, quando há o que ler, na página. */
@@ -120,11 +120,11 @@ class BuscaDeTransacoesServiceTest {
         // prova: nada se perde entre as portas · mata: filtro esquecido ou trocado na montagem
         SearchTransactions.Query consulta = new SearchTransactions.Query(DONO, PEDIDO, null, null, CONTA, CATEGORIA,
                 new BigDecimal("1.00"), new BigDecimal("2.00"), "test-texto", Transaction.Status.PENDING,
-                Direction.CREDIT);
+                Direction.CREDIT, "test-tag");
 
         assertThat(filtroDe(consulta)).isEqualTo(new TransactionSearch.Filter(null, null, CONTA, CATEGORIA,
                 new BigDecimal("1.00"), new BigDecimal("2.00"), "test-texto", Transaction.Status.PENDING,
-                Direction.CREDIT));
+                Direction.CREDIT, "test-tag"));
         // prova: B18, o resultado já prova que os ids são da pessoa · mata: conferir a posse antes de buscar
         verifyNoInteractions(contas, categorias);
     }
@@ -135,7 +135,7 @@ class BuscaDeTransacoesServiceTest {
         Transaction uma = new Transaction(UUID.randomUUID(), CONTA, Money.of("1.00", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, Instant.parse("2026-01-10T12:00:00Z"), "Teste", null, null,
                 Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 0);
+                Instant.parse("2026-01-15T12:00:00Z"), 0, List.of());
         when(transacoes.count(org.mockito.ArgumentMatchers.eq(DONO), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(5L);
         when(transacoes.find(org.mockito.ArgumentMatchers.eq(DONO), org.mockito.ArgumentMatchers.any(),
@@ -178,10 +178,10 @@ class BuscaDeTransacoesServiceTest {
     void deve_manter_o_texto_e_os_valores_fora_do_toString() {
         // prova: q e valores são dado da pessoa · mata: toString gerado pelo record, na consulta ou no filtro
         var consulta = new SearchTransactions.Query(DONO, PEDIDO, null, null, null, null, new BigDecimal("4321.99"),
-                null, "test-texto-reservado", null, null);
+                null, "test-texto-reservado", null, null, "test-tag-reservada");
         var filtro = new TransactionSearch.Filter(null, null, null, null, null, new BigDecimal("4321.99"),
-                "test-texto-reservado", null, null);
+                "test-texto-reservado", null, null, "test-tag-reservada");
 
-        assertThat(consulta.toString() + filtro).doesNotContain("test-texto-reservado", "4321");
+        assertThat(consulta.toString() + filtro).doesNotContain("test-texto-reservado", "4321", "test-tag-reservada");
     }
 }

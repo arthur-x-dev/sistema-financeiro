@@ -22,6 +22,7 @@ import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.domain.Direction;
+import java.util.List;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -45,7 +46,7 @@ class CategorizacaoServiceTest {
 
     private Transaction lancado(Direction direcao, UUID categoria, String estabelecimento) {
         return servico.create(new CreateTransaction.Command(ANA, MENOR, Money.of("10.00", "BRL"), direcao,
-                AGORA.minusSeconds(3600), "Teste Compra", estabelecimento, categoria, null, false, IP));
+                AGORA.minusSeconds(3600), "Teste Compra", estabelecimento, categoria, null, false, List.of(), IP));
     }
 
     private Transaction corrigir(Transaction t, UUID categoria) {
@@ -123,7 +124,7 @@ class CategorizacaoServiceTest {
         livro.consultados.clear();
 
         servico.update(new UpdateTransaction.Command(ANA, criada.id(), 0, null, null, null, null, "Teste Outra", null,
-                GASTO, null, null, Set.of(), IP));
+                GASTO, null, null, Set.of(), null, IP));
 
         assertThat(livro.consultados).isEmpty();
         assertThat(livro.ensinados).isEmpty();
@@ -145,7 +146,7 @@ class CategorizacaoServiceTest {
 
         assertThat(corrigida).isEqualTo(new Transaction(criada.id(), criada.accountId(), criada.amount(),
                 criada.direction(), criada.status(), criada.bookedAt(), criada.description(), estabelecimento, GASTO,
-                Transaction.CategorySource.USER, criada.origin(), null, false, criada.createdAt(), 1));
+                Transaction.CategorySource.USER, criada.origin(), null, false, criada.createdAt(), 1, List.of()));
         assertThat(livro.ensinados).containsExactly(
                 new LearnCategory.Command(ANA, estabelecimento, "Teste Compra", GASTO, IP));
         assertThat(livro.passos).containsSubsequence("categoria", "linha", "regra")
