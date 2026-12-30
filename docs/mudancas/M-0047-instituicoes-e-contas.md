@@ -2,10 +2,10 @@
 id: M-0047
 titulo: Listar instituições e criar, ver, listar, editar e excluir contas e cartões
 origem: docs/fases/fase-2.md, seção «M-0047», com as regras da seção 1, as 4.2, 4.4 e 4.5 e as decisões D1, D2, D4, D7, D9 e D11 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8a179be
-ultimo_commit: 2a9c290
+ultimo_commit: 671a9b3
 arquivos:
   - backend/src/main/java/com/fintrack/accounts/**
   - backend/src/main/resources/db/migration/V10__*.sql
@@ -184,11 +184,68 @@ Nenhuma muda ADR.
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'ContaServiceTest,ContasWebTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest,EsquemaDocumentadoTest'` passa
-- [ ] `task test:filtro -- 'ContasE2E,InstituicoesE2E,ContaNaPortaIT,ContaConcorrenteIT,LgpdColetaIT,LgpdExpurgoIT,IndicesERestricoesIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
-- [ ] `POST /accounts` seguido de `GET /accounts/{id}` devolve o saldo informado, e B recebe 404 no id de A
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'ContaServiceTest,ContasWebTest,AcceptNaoAtendidoWebTest,ContratoPublicadoTest,EsquemaDocumentadoTest'` passa
+- [x] `task test:filtro -- 'ContasE2E,InstituicoesE2E,ContaNaPortaIT,ContaConcorrenteIT,LgpdColetaIT,LgpdExpurgoIT,IndicesERestricoesIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E'` passa
+- [x] `POST /accounts` seguido de `GET /accounts/{id}` devolve o saldo informado, e B recebe 404 no id de A
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+**Veredito: CONFORME**, sobre `d108610` com as emendas de teste abaixo, e condicionado aos gates do loop principal
+(`task cover`, `mutation:diff`, `lint` e `api:check`, rodados por ele; este confronto não os repetiu).
+
+**Mecânico** (`task confrontar -- M-0047 --ate 2a9c290`): 33 arquivos, todos no escopo. Depois veio `d108610`, que só toca
+`AccountController` e `api.yml`. **Suíte:** `task test`, `task lint`, `task api:check` e os `*IT` e `*E2E` da ficha foram
+dados como verdes pelo loop principal antes destas emendas; aqui rodaram só os testes da ficha e os investigados.
+**Artefatos:** `api.yml`, `schema.yml`, `README.md` e as seis linhas da matriz conferem com o código.
+
+**Achado do loop principal, corrigido em `d108610`:** excluir conta saía no `api.yml` como `excluirConta_1`, porque o
+`operationId` repetia o de excluir o usuário. Agora é `excluirContaFinanceira`, e o `ContratoPublicadoTest` reprova nome
+repetido ou com sufixo `_N` (visto vermelho antes da correção). Causa proposta: `I` (a anotação da rota nova repetiu um
+nome existente), com lacuna de regra: nada conferia os nomes.
+
+**Mutantes** (num clone; independentes juntados por rodada; hashes dos arquivos de volta aos de antes):
+
+| Mutante | Antes das emendas | Quem mata |
+|---|---|---|
+| `PATCH`: fechamento e vencimento trocados; instituição, 4 dígitos e limite novos perdem para o gravado | **sobreviveu** | `ContaNaPortaIT`, caso novo |
+| `PATCH`: `null` de limite e de vencimento ignorado | **sobreviveu** | `ContaNaPortaIT`, caso novo |
+| `sort=createdAt,asc` devolve decrescente | **sobreviveu** | `ContasE2E`, linha nova |
+| Instituições: `desc` ignorado; `offset` fixo em 0 | **sobreviveu** | `InstituicoesE2E`, pedido novo |
+| `lower(name)` retirado da ordem das contas | **sobreviveu** | nada: a colação do banco dá a mesma ordem |
+| Leitura sem `user_id` | | `MatrizDeAutorizacaoE2E`, item (d) |
+| Listagem e `count` sem `user_id` | | `MatrizDeAutorizacaoE2E`, item (e) |
+| Exclusão sem `user_id`; edição sem `user_id` | | `ContaNaPortaIT` (dois casos) |
+| Versão conferida em Java, sem `version = ?` | | `ContaConcorrenteIT`, duas edições (`ContaNaPortaIT` passa) |
+| Saldo somado em Java e gravado | | `ContaConcorrenteIT`, movimento em curso (`ContaNaPortaIT` passa) |
+| Edição sem `deleted_at is null` | | `ContaNaPortaIT`; **não** o `ContaConcorrenteIT` |
+| `AccountDeleted` publicado fora da transação | | `ContaNaPortaIT` |
+| Ouvinte de `AccountPurging` removido | | `LgpdExpurgoIT` |
+| `POST /accounts` com `produces = */*` (escapa da recusa de `Accept`) | | `AcceptNaoAtendidoWebTest` |
+| Exemplo do 409 do `PATCH` com o tipo `not-found` | | `ExemplosDeErroReaisE2E` |
+| `versao_do_esquema: 9` no `schema.yml` | | `EsquemaDocumentadoTest` |
+
+**Emendas deste confronto** (lacuna de teste, causa proposta `E`; o código estava certo): os três casos novos ou ampliados da
+tabela; a conta semeada no `LgpdColetaIT` passou a ser excluída, para provar que a exportação a leva; e o comentário do
+`ContaConcorrenteIT` deixou de prometer o mutante de `deleted_at`, que ali sobrevive porque a exclusão sobe a versão.
+
+**As duas emendas de `2a9c290` não enfraqueceram:** ordenar as migrations pela versão só corrige a comparação; o 409 sobre
+recurso real continua reprovando exemplo que mente o tipo (mutante acima). Nessa rota o `instance` passa a ser o do pedido,
+mas só se entra nesse ramo quando o exemplo tem a forma do caminho com o id genérico.
+
+**Sondas sem defeito:** editar conta excluída é 404; iene com casas é 400 e sem casas é aceito; cartão negativo e limpo;
+U+0000, nome em branco, corpo `null` ou lista e dia enorme são 400; 13 dígitos inteiros são 400; página 2147483647 é vazia;
+o `creditLimit` anulável saiu igual em quatro pedidos seguidos a `/v3/api-docs`, em três línguas.
+
+**Escolhas que a ficha não fixava,** sem objeção: o `OpenApiCustomizer`; o exemplo de 400 do `PATCH` em `id`; `unique` no
+nome da instituição; os índices da V10 (o plano é cobrado pelo `IndicesERestricoesIT`); os textos de `page` e `size`, que não
+falam em usuários.
+
+**Sem cobertura:** os `mata:` dos testes de unidade e de fatia não foram aplicados um a um (ficam para o PIT, que não vê o
+SQL); o estouro do `NUMERIC(19,4)` não é alcançável sem movimentos, e passa a ser assunto da M-0049; além do que «Testes»
+já declara.
+
+**Rodados pelo loop principal em 2026-12-30:** `task cover` (1817 e 670 testes, cobertura atendida), `task mutation:diff` (112 de 132, 85%),
+`task lint` e `task api:check` verdes.
