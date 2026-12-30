@@ -4,7 +4,7 @@
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
-# as regras de categoria (V13), as tags (V14) e as recorrências (V16; a V15 é da M-0057).
+# as regras de categoria (V13), as tags (V14), os comprovantes (V15) e as recorrências (V16).
 versao_do_esquema: 16
 migrations:
   - versao: 1
@@ -35,6 +35,8 @@ migrations:
     arquivo: V13__regras_de_categoria.sql
   - versao: 14
     arquivo: V14__tags.sql
+  - versao: 15
+    arquivo: V15__comprovantes.sql
   - versao: 16
     arquivo: V16__recorrencias.sql
 tabelas:
@@ -450,3 +452,33 @@ tabelas:
         colunas: [tag_id]
       - nome: ix_transaction_tags_user
         colunas: [user_id]
+  attachments:
+    descricao: >-
+      Os comprovantes das transações; os bytes ficam no disco, no caminho <pasta>/<user_id>/<id>. O file_name é o nome
+      limpo, só para exibir. Apagar o comprovante marca a linha e remove o arquivo; o expurgo da conta apaga as linhas
+      antes das transações e, depois do commit, os arquivos. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      transaction_id: {tipo: uuid, nulo: false, referencia: transactions.id}
+      storage_key: {tipo: text, nulo: false}
+      file_name: {tipo: text, nulo: false}
+      content_type: {tipo: text, nulo: false}
+      size_bytes: {tipo: bigint, nulo: false}
+      sha256: {tipo: bytea, nulo: false}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_attachments_user
+        colunas: [user_id]
+      - nome: ix_attachments_transaction
+        colunas: [transaction_id]
+    restricoes:
+      - nome: ck_attachments_content_type
+        regra: content_type in ('application/pdf', 'image/png', 'image/jpeg')
+      - nome: ck_attachments_size
+        regra: size_bytes > 0

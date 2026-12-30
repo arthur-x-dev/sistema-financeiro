@@ -135,6 +135,10 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | PATCH | `/api/v1/recurrences/{id}` | USER |
 | DELETE | `/api/v1/recurrences/{id}` | USER |
 | GET | `/api/v1/tags` | USER |
+| POST | `/api/v1/transactions/{id}/attachments` | USER |
+| GET | `/api/v1/transactions/{id}/attachments` | USER |
+| GET | `/api/v1/transactions/{id}/attachments/{attachmentId}` | USER |
+| DELETE | `/api/v1/transactions/{id}/attachments/{attachmentId}` | USER |
 
 `PUBLICO` no refresh quer dizer sem access token: a credencial é o cookie.
 
@@ -156,6 +160,15 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 - Hashes, senhas, tokens e outros campos sensíveis não saem.
 - O arquivo pronto tem prazo (ver a tabela). Uma exportação nova apaga a anterior.
 - Só o dono o lê.
+
+### Comprovantes
+
+- Os arquivos ficam num volume local da aplicação, num caminho montado só com ids; o banco guarda nome, tipo, tamanho,
+  datas e o resumo SHA-256.
+- A exportação leva a lista dos comprovantes, sem os arquivos.
+- Apagar o comprovante remove o arquivo. Os de uma transação excluída deixam de ser acessíveis e ficam guardados até a
+  exclusão da conta, que apaga linhas e arquivos.
+- O nome do arquivo e o conteúdo não vão para o log nem para a trilha.
 
 ### Exclusão da conta
 
@@ -213,7 +226,12 @@ Cada refresh renova o prazo do refresh token, mas a sessão não passa do teto c
   perfil.
 - Numa rota que responde com corpo, um `Accept` que ela não sabe atender é recusado com 406 **antes** de qualquer efeito:
   nada é criado, gravado, enviado nem contado. Rotas que respondem sem corpo atendem qualquer `Accept`.
-- Upload (`multipart`) está desligado até existir uma rota que receba arquivo.
+- Upload (`multipart`) só é aceito no envio de comprovante (`POST /api/v1/transactions/{id}/attachments`), e o corpo só é
+  lido depois da autenticação. Numa outra rota que leia parâmetro, um multipart quebrado é 400.
+- O comprovante tem até 10 MiB, e cada transação guarda até 5. Só PDF, PNG e JPEG, reconhecidos pelos bytes (começo e
+  fim); o `Content-Type` e a extensão enviados não contam. Não há antivírus: o arquivo baixado é o que a pessoa enviou.
+- O nome enviado só serve para exibir: é limpo de caminho, controles e inversores de direção, e nunca vira caminho no
+  disco. O download sai sempre como anexo (`Content-Disposition: attachment`).
 
 ### Cabeçalhos e exposição
 

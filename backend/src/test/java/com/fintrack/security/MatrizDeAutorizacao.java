@@ -92,6 +92,11 @@ public final class MatrizDeAutorizacao {
             new Linha("GET", "/api/v1/tags", Nivel.USER),
             // M-0054: a transferência entre contas próprias (ADR-0001 seção 4)
             new Linha("POST", "/api/v1/transfers", Nivel.USER),
+            // M-0057
+            new Linha("POST", "/api/v1/transactions/{id}/attachments", Nivel.USER),
+            new Linha("GET", "/api/v1/transactions/{id}/attachments", Nivel.USER),
+            new Linha("GET", "/api/v1/transactions/{id}/attachments/{attachmentId}", Nivel.USER),
+            new Linha("DELETE", "/api/v1/transactions/{id}/attachments/{attachmentId}", Nivel.USER),
             // M-0056: as recorrências (ADR-0001 seção 4)
             new Linha("GET", "/api/v1/recurrences", Nivel.USER),
             new Linha("POST", "/api/v1/recurrences", Nivel.USER),

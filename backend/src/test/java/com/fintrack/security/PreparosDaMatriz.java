@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
 import com.fintrack.security.MatrizDeAutorizacao.Nivel;
 import com.fintrack.testsupport.ApiClient;
+import com.fintrack.testsupport.BytesDeAnexo;
 import com.fintrack.testsupport.Cadastros;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -88,6 +89,7 @@ public final class PreparosDaMatriz {
     private static final Map<String, Object> TRANSFERENCIA = Map.of("fromAccountId", "{origem}", "toAccountId",
             "{destino}", "amount", Map.of("amount", "1.00", "currency", "BRL"), "bookedAt", "2026-01-10T12:00:00Z",
             "description", "Teste Matriz");
+    private static final String ANEXOS = TRANSACOES + "/{id}/attachments";
 
     private static final String RECORRENCIAS = "/api/v1/recurrences";
     /** A primeira data é longe o bastante para o relógio da suíte não a alcançar, e dentro dos 5 anos. */
@@ -158,6 +160,15 @@ public final class PreparosDaMatriz {
             // M-0054
             Map.entry("POST /api/v1/transfers",
                     new Preparo(Posse.PROPRIO, PreparosDaMatriz::duasContas, TRANSFERENCIA)),
+            // M-0057: corpo com bytes vai como multipart
+            Map.entry("POST " + ANEXOS, new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::semAnexo,
+                    Map.of("file", BytesDeAnexo.pdf()))),
+            Map.entry("GET " + ANEXOS,
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::anexoCriado, null)),
+            Map.entry("GET " + ANEXOS + "/{attachmentId}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::anexoCriado, null)),
+            Map.entry("DELETE " + ANEXOS + "/{attachmentId}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::anexoCriado, null)),
             // M-0056
             Map.entry("GET " + RECORRENCIAS,
                     new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::recorrenciaCriada, null)),
@@ -198,6 +209,9 @@ public final class PreparosDaMatriz {
     public static RequestSpecification pedido(ApiClient api, Preparo preparo, Recurso recurso, String token) {
         RequestSpecification pedido = api.requisicao().header("Authorization", "Bearer " + token)
                 .headers(recurso.cabecalhos());
+        if (preparo.corpo() != null && preparo.corpo().get("file") instanceof byte[] arquivo) {
+            return pedido.multiPart("file", "teste.pdf", arquivo, "application/pdf");
+        }
         if (preparo.corpo() != null) {
             Map<String, Object> corpo = new LinkedHashMap<>(preparo.corpo());
             recurso.parametros().forEach((nome, valor) -> corpo.replaceAll(
@@ -334,6 +348,21 @@ public final class PreparosDaMatriz {
                 .post(TRANSACOES);
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         return new Recurso(Map.of(), Map.of(), null, nome);
+    }
+
+    /** M-0057: a transação do dono; ele a vê na lista de anexos dela. */
+    private static Recurso semAnexo(ApiClient api, String token) {
+        String id = transacaoCriada(api, token).parametros().get("id");
+        return new Recurso(Map.of("id", id), Map.of(), TRANSACOES + "/" + id + "/attachments", null);
+    }
+
+    private static Recurso anexoCriado(ApiClient api, String token) {
+        Recurso transacao = semAnexo(api, token);
+        Response r = api.requisicao().header("Authorization", "Bearer " + token)
+                .multiPart("file", "teste.pdf", BytesDeAnexo.pdf(), "application/pdf").post(transacao.leitura());
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        return new Recurso(Map.of("id", transacao.parametros().get("id"), "attachmentId",
+                r.jsonPath().getString("id")), Map.of(), transacao.leitura(), null);
     }
 
     /** M-0056: não há GET por id; o dono a vê na lista, pela descrição, que só ela tem. */

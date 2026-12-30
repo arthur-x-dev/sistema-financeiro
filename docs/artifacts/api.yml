@@ -913,6 +913,219 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/transactions/{id}/attachments:
+    get:
+      tags:
+      - attachment-controller
+      summary: Lista os comprovantes de uma transação
+      operationId: listarComprovantes
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: "Os comprovantes da transação, do mais antigo ao mais novo."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Comprovante"
+              examples:
+                comprovantes:
+                  description: comprovantes
+                  value:
+                  - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                    transactionId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    fileName: recibo.pdf
+                    contentType: application/pdf
+                    size: 48213
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - attachment-controller
+      summary: Anexa um comprovante a uma transação
+      description: "PDF, PNG ou JPEG, reconhecido pelo conteúdo, com até 10 MiB; no\
+        \ máximo 5 por transação."
+      operationId: anexarComprovante
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/EnvioDeComprovante"
+            examples:
+              envio:
+                description: envio
+                value:
+                  file: recibo.pdf
+        required: true
+      responses:
+        "201":
+          description: Comprovante guardado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comprovante"
+              examples:
+                comprovante:
+                  description: comprovante
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                    transactionId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    fileName: recibo.pdf
+                    contentType: application/pdf
+                    size: 48213
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: "Identificador inválido, parte file ausente ou repetida, arquivo\
+            \ de tipo não aceito ou corpo que não se lê."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "413":
+          description: Arquivo acima de 10 MiB ou a transação já tem 5 comprovantes.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                content-too-large:
+                  value:
+                    type: urn:fintrack:problem:content-too-large
+                    title: Conteúdo grande demais
+                    status: 413
+                    detail: O corpo da requisição passa do tamanho aceito por este
+                      endereço.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "503":
+          description: O armazenamento dos arquivos não respondeu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                provider-unavailable:
+                  value:
+                    type: urn:fintrack:problem:provider-unavailable
+                    title: Serviço indisponível
+                    status: 503
+                    detail: O serviço está indisponível no momento. Tente novamente
+                      mais tarde.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/recurrences:
     get:
       tags:
@@ -3655,6 +3868,198 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/transactions/{id}/attachments/{attachmentId}:
+    get:
+      tags:
+      - attachment-controller
+      summary: Baixa um comprovante
+      operationId: baixarComprovante
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: attachmentId
+        in: path
+        description: Identificador do comprovante.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: "O arquivo, no tipo que ele tem."
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+              examples:
+                pdf:
+                  description: pdf
+                  value: '%PDF-1.7'
+            image/png:
+              schema:
+                type: string
+                format: binary
+              examples:
+                png:
+                  description: png
+                  value: PNG
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+              examples:
+                jpeg:
+                  description: jpeg
+                  value: JFIF
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há este comprovante nesta transação para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "503":
+          description: O armazenamento dos arquivos não respondeu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                provider-unavailable:
+                  value:
+                    type: urn:fintrack:problem:provider-unavailable
+                    title: Serviço indisponível
+                    status: 503
+                    detail: O serviço está indisponível no momento. Tente novamente
+                      mais tarde.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    delete:
+      tags:
+      - attachment-controller
+      summary: Apaga um comprovante
+      operationId: excluirComprovante
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: attachmentId
+        in: path
+        description: Identificador do comprovante.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: Comprovante apagado.
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há este comprovante nesta transação para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/attachments/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/tags:
     get:
       tags:
@@ -4488,6 +4893,45 @@ components:
       - bookedAt
       - description
       - direction
+    EnvioDeComprovante:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+          description: "O arquivo, numa parte só."
+      required:
+      - file
+    Comprovante:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        transactionId:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        contentType:
+          type: string
+          enum:
+          - application/pdf
+          - image/png
+          - image/jpeg
+        size:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - contentType
+      - createdAt
+      - fileName
+      - id
+      - size
+      - transactionId
     CreateRecurrenceRequest:
       type: object
       properties:

@@ -1004,6 +1004,54 @@ class IndicesERestricoesIT {
         executar(tag(UUID.randomUUID(), dono, "VIAGEM"));
     }
 
+    // ---- M-0057: attachments (V15) -------------------------------------------------------------------------------
+
+    @Test
+    void deve_ter_as_colunas_e_um_indice_por_fk_em_attachments() throws SQLException {
+        // prova: D2 (user_id) e FK com índice que começa por ela · mata: sem user_id; índice parcial ou só composto
+        assertThat(colunas("attachments", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("transaction_id", "uuid NOT NULL"),
+                Map.entry("storage_key", "text NOT NULL"), Map.entry("file_name", "text NOT NULL"),
+                Map.entry("content_type", "text NOT NULL"), Map.entry("size_bytes", "bigint NOT NULL"),
+                Map.entry("sha256", "bytea NOT NULL"), Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"), Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("attachments")).containsExactly("id");
+        assertThat(consulta("select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                + "and a.attnum = i.indkey[0] where i.indrelid = 'public.attachments'::regclass "
+                + "and i.indpred is null")).extracting(l -> l.get("attname")).contains("user_id", "transaction_id");
+    }
+
+    @Test
+    void deve_recusar_tipo_tamanho_e_dono_invalidos_em_attachments() throws SQLException {
+        // prova: lista branca e FKs no banco · mata: CHECK ou FK ausente
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        UUID conta = UUID.randomUUID();
+        executar("insert into accounts (id, user_id, type, name, opening_balance, balance, balance_currency, "
+                + "balance_updated_at, created_at, updated_at, version) values ('" + conta + "', '" + dono
+                + "', 'CASH', 'Teste', 0, 0, 'BRL', now(), now(), now(), 0)");
+        UUID transacao = UUID.randomUUID();
+        executar("insert into transactions (id, user_id, account_id, amount, currency, direction, status, booked_at, "
+                + "description, category_source, origin, international, created_at, updated_at, version) values ('"
+                + transacao + "', '" + dono + "', '" + conta + "', 1, 'BRL', 'DEBIT', 'POSTED', now(), 'Teste', "
+                + "'NONE', 'MANUAL', false, now(), now(), 0)");
+
+        executar(anexo(dono, transacao, "image/png", 1));
+        recusado(anexo(dono, transacao, "image/svg+xml", 1), "23514");
+        recusado(anexo(dono, transacao, "image/png", 0), "23514");
+        recusado(anexo(UUID.randomUUID(), transacao, "image/png", 1), "23503");
+        recusado(anexo(dono, UUID.randomUUID(), "image/png", 1), "23503");
+    }
+
+    private static String anexo(UUID dono, UUID transacao, String tipo, int tamanho) {
+        UUID id = UUID.randomUUID();
+        return "insert into attachments (id, user_id, transaction_id, storage_key, file_name, content_type, "
+                + "size_bytes, sha256, created_at, updated_at, version) values ('" + id + "', '" + dono + "', '"
+                + transacao + "', 'test-" + id + "', 'teste', '" + tipo + "', " + tamanho
+                + ", sha256(''), now(), now(), 0)";
+    }
+
     // ---- M-0056: recurrences e as ocorrências (V16) --------------------------------------------------------------
 
     private static String recorrencia(UUID id, UUID dono, UUID conta, String colunas, String valores) {

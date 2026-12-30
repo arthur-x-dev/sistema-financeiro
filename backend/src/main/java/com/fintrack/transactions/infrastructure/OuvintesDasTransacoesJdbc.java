@@ -52,8 +52,11 @@ class OuvintesDasTransacoesJdbc {
         transacoes.uncategorize(evento.userId(), evento.categoryId(), agora);
     }
 
-    /** Antes de {@code accounts} e {@code categories}: as chaves estrangeiras são {@code restrict}. */
-    @Order(Ordered.HIGHEST_PRECEDENCE)
+    /**
+     * Antes de {@code accounts} e {@code categories}, e depois dos anexos, que apontam a transação: as chaves
+     * estrangeiras são {@code restrict}.
+     */
+    @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     @EventListener
     public void aoExpurgar(AccountPurging evento) {
         // as transações apontam as recorrências

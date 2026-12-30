@@ -3,6 +3,10 @@
 # mora aqui, só `${VAR}` ou vazio. Os perfis acrescentam o que muda.
 server:
   port: 8080
+  # Quanto o Tomcat ainda lê do corpo que recusou antes de cortar a conexão: sem folga, o 413 do envio de comprovante
+  # não chega ao cliente (M-0057).
+  tomcat:
+    max-swallow-size: 20MB
 
 spring:
   application:
@@ -15,11 +19,13 @@ spring:
     formcontent:
       filter:
         enabled: false
-  # Nenhuma rota recebe arquivo: ligado, o multipart é lido antes de achar a rota, e um corpo quebrado vira 500 anônimo.
-  # Quem criar a rota de upload religa e trata a MultipartException (M-0041).
+  # Só o envio de comprovante recebe arquivo: o resolvedor próprio (MultipartDosAnexosConfig) vale só para ele e lê o
+  # corpo depois da segurança; a MultipartException é tratada (M-0041, M-0057).
   servlet:
     multipart:
-      enabled: false
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 11MB
   # Textos só por chave de messages*.properties (B20), em UTF-8, sem cair no locale do sistema; pt-BR é o padrão.
   messages:
     basename: messages
@@ -95,6 +101,9 @@ logging:
 
 # CORS fechado em todos os perfis, dev inclusive (ADR-0003 regra 6): a lista só se preenche por variável de ambiente.
 fintrack:
+  # Comprovantes (M-0057): a pasta onde os arquivos ficam; no contêiner, um volume.
+  attachments:
+    dir: ${FINTRACK_ATTACHMENTS_DIR:target/anexos}
   cors:
     allowed-origins: ${FINTRACK_CORS_ALLOWED_ORIGINS:}
   # Trilha de auditoria (M-0005): chave do HMAC do IP, mínimo 32 caracteres, sem padrão (ausente ou curta derruba a partida).

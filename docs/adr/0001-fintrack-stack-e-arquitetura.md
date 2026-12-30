@@ -347,6 +347,7 @@ erDiagram
     uuid id PK
     uuid transaction_id FK
     text storage_key
+    text file_name "NOT NULL; nome dado pela pessoa, limpo, até 255"
     text content_type "lista branca: pdf, png, jpeg"
     bigint size_bytes
     bytea sha256
@@ -442,6 +443,7 @@ O que não está aqui segue o diagrama. Onde a coluna não tem nome abaixo, a fi
 |---|---|---|
 | `transaction_tags` | ganha `user_id` | a exportação da LGPD, e os testes dela e do expurgo, acham as tabelas da pessoa pela coluna `user_id`; sem ela, a tabela ficaria de fora sem aviso |
 | `attachments` | ganha `user_id` | o mesmo |
+| `attachments` | ganha `file_name`, `text NOT NULL` (acréscimo do Arthur em 2026-12-30; [M-0057](../mudancas/M-0057-comprovantes-de-transacao.md), G7) | devolver o comprovante com o nome que a pessoa deu; sem a coluna, todo download seria «anexo.pdf», a alternativa recusada. Guarda o nome já limpo pela aplicação, com até 255 pontos de código; serve só para exibir, nunca para montar caminho no disco |
 | `accounts` | ganha `opening_balance` | o saldo é a abertura mais as transações efetivadas; sem guardar a abertura, não há como conferi-lo nem corrigi-lo |
 | `accounts` | `bank_connection_id` e `external_id` só na Fase 3 | dependem de `bank_connections`, que nasce lá |
 | `transactions` | `bank_connection_id`, `external_id` e `fingerprint` só na Fase 3 | servem para reconhecer transação importada, e a importação é de lá |
