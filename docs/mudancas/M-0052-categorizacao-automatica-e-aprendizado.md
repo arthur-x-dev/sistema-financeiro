@@ -2,9 +2,9 @@
 id: M-0052
 titulo: Categorizar o lançamento criado sem categoria e aprender com a correção da pessoa
 origem: docs/fases/fase-2.md, seção «M-0052», com a seção «M-0051», as seções 1, 4.2 e 4.5 e as decisões D9 e D10 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 0a89707
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
