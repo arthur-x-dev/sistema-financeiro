@@ -144,6 +144,11 @@
 
 ## Dívidas conhecidas
 
+- **`spring-boot-starter-data-jpa` sem uso de JPA** (nota D1 da Fase 2, ADR-0001): retirá-lo pede ficha própria. O
+  `ManipuladorDeProblemas` importa exceções de JPA, e o `JdbcTemplate` e as transações podem vir por ele (não medido).
+- **Teto do B18, 3 comandos SQL «por requisição de listagem»** (ADR-0002): a autenticação já consulta o banco em todo pedido. Decidir
+  com o Arthur, antes da M-0050, se o teto conta só os comandos da listagem.
+- **Para a Fase 3** (nota D2, ADR-0001): transações manuais da Fase 2 nascem sem conexão `MANUAL` e sem `fingerprint`.
 - **`task secrets` num `git worktree` não examina nada e sai verde** (M-0032): o contêiner não vê o `.git` principal, e o gitleaks responde
   «0 commits scanned» com saída 0. Até haver ficha, varrer num clone antes do push. O CI não é afetado.
 - **O hook de escopo não vê escrita feita por script** (M-0016): barra `Edit`, `Write` e o comando que ele reconhece, mas um Python que
