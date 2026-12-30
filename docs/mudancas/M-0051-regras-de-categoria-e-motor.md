@@ -2,10 +2,10 @@
 id: M-0051
 titulo: Deixar a pessoa criar regras de categoria e oferecer o motor que diz a categoria de um texto
 origem: docs/fases/fase-2.md, seção «M-0051», com as decisões D1, D9 e D10 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: c484de3
-ultimo_commit: 2446dda
+ultimo_commit: 17f1253
 arquivos:
   - backend/src/main/java/com/fintrack/categories/**
   - backend/src/main/resources/db/migration/V13__*.sql
@@ -150,13 +150,79 @@ em crédito e de receita em débito, então a M-0052, que liga o motor ao lança
 serve à direção e passar à seguinte. Ela pode mudar a porta: `categories/application/**` está nos arquivos dela.
 
 ## Pronto quando
-- [ ] os testes declarados passam (vermelhos em `expectativa_commit`)
-- [ ] `task test`, `task cover`, `task lint` e `task api:check` verdes; `task mutation:diff` com ≥ 70%
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz em `docs/security.md` no mesmo commit
-- [ ] B não lê, não altera nem lista a regra de A, e a categoria excluída leva as regras dela
+- [x] os testes declarados passam (vermelhos em `expectativa_commit`)
+- [x] `task test`, `task cover`, `task lint` e `task api:check` verdes; `task mutation:diff` com ≥ 70%
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz em `docs/security.md` no mesmo commit
+- [x] B não lê, não altera nem lista a regra de A, e a categoria excluída leva as regras dela
 
 **Mutantes do confronto além dos declarados nos casos:** a listagem sem filtrar por usuário (item (e) da matriz), e o
 `PATCH` e o `DELETE` sem filtrar por usuário (item (d)).
 
 ## Confronto
-_Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+Feito em 2026-12-30 por um `qa-tester` que não escreveu os testes nem o código. Janela `c484de3..2446dda`.
+
+**Mecânico:** `task confrontar` deu CONFORME, 26 arquivos no escopo. Nenhum teste foi alterado entre a expectativa e a
+implementação.
+
+**Suíte:** 245 casos verdes (categorias, matriz E2E, LGPD e índices, já com a emenda) e `task lint` verde. `task test`
+(2038), `lint` e `api:check` sobre o `2446dda` foram rodados pelo implementador; `cover`, `mutation:diff`, `lint` e
+`api:check` são rodados pelo loop principal. O `task test` inteiro não rodou de novo depois da emenda.
+
+**Análise:** o diff faz o que a ficha pede, e só isso. SQL com dono, `deleted_at` e versão onde precisa; a categoria é
+travada antes da regra nos dois caminhos; V13, `api.yml`, `schema.yml`, `README.md` e a matriz batem com o pedido. A G2
+é provada com uma regra `LEARNED` semeada por SQL.
+
+### Mutantes
+
+Aplicados num clone, em rodadas com o caso que mata cada um distinguível; `sha256sum` de cada arquivo conferido igual
+ao de antes depois de cada rodada. A restauração foi por script (cópia do original), não pelo `Edit` inverso; na
+primeira rodada o script parou no meio e o arquivo voltou por `git checkout`, com o `sha256` conferido.
+
+| Mutante | Quem matou |
+|---|---|
+| Listagem sem filtro de dono (item (e)) | matriz E2E, `RegrasE2E`, `CategorizadorNaPortaIT` |
+| `find`, `update` e `delete` sem filtro de dono (item (d)) | matriz E2E, `deve_dar_404_na_regra_alheia` |
+| `all` com as excluídas | `CategorizadorNaPortaIT` |
+| `update` sem versão | `duas_edicoes_chegam_com_a_mesma_etag`, `RegrasE2E` |
+| Sem `on conflict` | `vinte_pedidos_criam_a_mesma_regra`, 409 em `RegrasE2E` |
+| 409 do `PATCH` virando 500 | `condicao_repetida` |
+| Desempate `id desc` na ordem por prioridade | `deve_paginar_por_prioridade` |
+| Criar e editar sem travar a categoria | as duas corridas «está sendo excluída» |
+| Trava só na criação | `recusar_a_troca_para_a_categoria` |
+| Regras apagadas antes da trava da categoria | `levar_a_regra_que_estava_nascendo` |
+| Exclusão da categoria levando todas as regras | `levar_so_as_regras_da_categoria_excluida` |
+| Aprendida editada continua `LEARNED` | `tornar_a_aprendida_da_pessoa` |
+| Origem ignorada; prioridade invertida; padrão curto vence | `CategorizadorTest` |
+| `toLowerCase()` sem `Locale.ROOT`; sem `isSpaceChar` | `NormalizacaoPropriedadeTest` |
+| Expurgo com a ordem trocada; só as vivas | `LgpdExpurgoIT` |
+| `toLowerCase` antes do NFD | sobreviveu: equivalente (as marcas continuam saindo depois) |
+| **`count` com as excluídas** | sobreviveu à expectativa; emenda: `contar_so_as_regras_vivas` |
+| **`pattern,desc` crescente; empate por padrão com `id desc`** | idem; `ordenar_por_padrao_ao_contrario` |
+| **`delete` sem `deleted_at is null`** (dois `DELETE`, duas trilhas) | idem; `auditar_uma_exclusao_so` |
+| **Exclusão da categoria sem `deleted_at is null`** | idem; `deixar_como_esta_a_regra_ja_excluida` |
+| **Regras apagadas depois do commit** (`@TransactionalEventListener`) | idem; `manter_a_categoria_quando...falha` |
+| **Desempate por `compareTo` do `UUID`** | idem; `desempatar_o_id_como_o_banco_ordena` |
+| **Sem `ς` para `σ`; sem U+0085; sem o NFC final** | idem; três casos em `NormalizacaoPropriedadeTest` |
+| **Mínimo de 3 em UTF-16** | idem; `contar_o_par_substituto` |
+
+O caso `recusar_a_edicao_da_regra_que_a_exclusao_da_categoria_esta_levando` cobre o `PATCH` sem trocar de categoria
+(204 e 409); ele só cai se o `update` perder a versão **e** o `deleted_at`.
+
+### Lacunas que ficam
+
+- Não apliquei todos os «mata:» declarados: os da borda (`RegrasWebTest`), os de restrição e índice da V13, os do
+  contrato e parte dos do serviço ficaram para o gate de mutação, onde ele alcança; a V13 e o contrato ele não vê.
+- `update` e `delete` sem filtro de dono **sozinhos**, com o `find` intacto, não têm como ser vistos por rota: é defesa
+  em camada.
+- O export de regra **excluída** não tem caso próprio: o `LgpdColetaIT` semeia uma regra viva. O coletor é genérico,
+  fora dos `arquivos:`, e não filtra `deleted_at`.
+- Observação, sem contrariar a ficha: o máximo de 100 vale sobre a entrada, e alguns símbolos (musicais, por exemplo)
+  crescem ao normalizar; o padrão gravado passa de 100 e não volta a ser aceito num `PATCH` que o reenvie.
+- Observação, idem: «sem acento» tira toda marca `Mn`, o que em escritas índicas e no tailandês inclui vogais.
+- Sonda: a normalização é idempotente para os caracteres que decompõem, mudam de caixa, são marca ou espaço, combinados
+  com 15 vizinhos.
+
+**Veredito: CONFORME** (com a emenda de testes acima, a commitar; nada a mudar no código de produção).
+
+**Rodados pelo loop principal em 2026-12-30, antes das emendas de teste:** `task cover` (2038 e 729 testes, cobertura atendida),
+`task mutation:diff` (236 de 262, 90%), `task lint` e `task api:check` verdes.
