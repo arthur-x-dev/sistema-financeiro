@@ -180,9 +180,11 @@ class AnexosFalhasIT {
     }
 
     // prova: o teto se conta com a transação travada · mata: contar sem travar (o 5º de fora ainda não visto: 201).
-    // «for no key update» de propósito: a FK da linha nova não esbarra nele, só quem trava a transação
-    @Test
-    void deve_contar_o_teto_com_a_transacao_travada() throws Exception {
+    // «for no key update» de propósito: a FK da linha nova não esbarra nele, só quem trava a transação. «for share» é o que
+    // um segundo envio pegaria se a trava fosse compartilhada: o envio também tem de esperar · mata: «for share»
+    @ParameterizedTest
+    @ValueSource(strings = {"for no key update", "for share"})
+    void deve_contar_o_teto_com_a_transacao_travada(String trava) throws Exception {
         Pessoa ana = api.pessoa();
         UUID transacao = api.transacao(ana);
         for (int i = 0; i < 4; i++) {
@@ -190,7 +192,7 @@ class AnexosFalhasIT {
         }
 
         Resposta r = atrasDe(c -> {
-            sql(c, "select 1 from transactions where id = ? for no key update", transacao);
+            sql(c, "select 1 from transactions where id = ? " + trava, transacao);
             sql(c, "insert into attachments (id, user_id, transaction_id, storage_key, file_name, content_type, "
                     + "size_bytes, sha256, created_at, updated_at, version) values (?, ?, ?, ?, 'f.pdf', "
                     + "'application/pdf', 1, sha256(''), now(), now(), 0)", UUID.randomUUID(), ana.id(), transacao,
@@ -238,6 +240,8 @@ class AnexosFalhasIT {
         assertThat(linhas(ana)).isZero();
         assertThat(pasta(ana)).doesNotExist();
         assertThat(arquivos(bia)).containsExactly(deBia);
+        // as linhas das outras pessoas ficam · mata: «purge» sem o user_id
+        assertThat(linhas(bia)).isEqualTo(1);
 
         banco.executeWithoutResult(t -> eventos.publishEvent(evento));
     }

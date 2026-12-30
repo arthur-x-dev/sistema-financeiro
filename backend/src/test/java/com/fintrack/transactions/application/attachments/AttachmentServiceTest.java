@@ -166,6 +166,16 @@ class AttachmentServiceTest {
         verify(disco).delete(dono, gravado.getValue());
     }
 
+    // prova: o Error depois do arquivo gravado também o apaga · mata: compensação só para RuntimeException
+    @Test
+    void deve_apagar_o_arquivo_quando_a_falha_e_um_error() {
+        doThrow(new AssertionError("test-error")).when(linhas).insert(any(), any(), any());
+
+        assertThatThrownBy(() -> anexar(pdf())).hasMessage("test-error");
+
+        verify(disco).delete(org.mockito.ArgumentMatchers.eq(dono), any(UUID.class));
+    }
+
     // prova: o arquivo só sai depois do commit · mata: apagar dentro da transação; apagar e a linha ficar no rollback
     @Test
     void deve_apagar_o_arquivo_so_depois_do_commit_e_registrar_a_exclusao() {

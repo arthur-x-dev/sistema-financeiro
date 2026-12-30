@@ -236,7 +236,9 @@ class ExemplosDeErroReaisE2E {
                 Map<String, Object> cabecalhos = new LinkedHashMap<>(base.cabecalhos());
                 String caminho = base.caminho();
                 switch (String.valueOf(p.get("in"))) {
-                    case "path" -> caminho = concreto(o.caminho(), campo, valor == AUSENTE ? "x" : String.valueOf(valor));
+                    // só o parâmetro estragado muda: os outros do caminho ficam com o valor do recurso prévio
+                    case "path" -> caminho = comOutroValor(o.caminho(), caminho, campo,
+                            valor == AUSENTE ? "x" : String.valueOf(valor));
                     case "query" -> trocar(consulta, campo, valor);
                     default -> trocar(cabecalhos, campo, valor);
                 }
@@ -324,6 +326,15 @@ class ExemplosDeErroReaisE2E {
 
     private static String concreto(String caminho, String nome, String valor) {
         return caminho.replace("{" + nome + "}", valor);
+    }
+
+    /** Troca, no caminho já preenchido, o segmento que o molde reserva ao parâmetro. */
+    private static String comOutroValor(String molde, String preenchido, String nome, String valor) {
+        String[] partes = preenchido.split("/");
+        int posicao = List.of(molde.split("/")).indexOf("{" + nome + "}");
+        assertThat(posicao).as("%s no caminho %s", nome, molde).isNotNegative();
+        partes[posicao] = valor;
+        return String.join("/", partes);
     }
 
     private static Response enviar(ApiClient api, Operacao o, String token, Pedido pedido) {
