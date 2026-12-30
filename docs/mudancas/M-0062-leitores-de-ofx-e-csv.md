@@ -10,6 +10,7 @@ arquivos:
   - backend/src/main/java/com/fintrack/integrations/domain/statement/**
   - backend/src/main/java/com/fintrack/integrations/infrastructure/statement/**
   - backend/src/main/java/com/fintrack/integrations/domain/port/InvalidPayloadException.java   # só o motivo da recusa
+  - docs/fases/fase-3.md   # ampliado em 2026-12-30: só a seção 8, com o que o confronto deixou para a M-0066 e a M-0071
 fora_do_escopo:
   - "Rota, banco, fila, `api.yml`, `messages*.properties` e o texto de cada código para a pessoa: M-0071"
   - "`categories.domain.TextNormalizer`: não muda de lugar aqui (M-0066, decisão 12)"
