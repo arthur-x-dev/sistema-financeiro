@@ -4,7 +4,7 @@ titulo: Iniciar, listar e ver conexões bancárias, com consentimento conferido 
 origem: docs/fases/fase-3.md, seção «M-0064», com as seções 3, 5.1 e 8 e a decisão D2 (aprovadas pelo Arthur em 2026-12-30)
 status: em-execucao
 expectativa_commit: f684648
-ultimo_commit:
+ultimo_commit: 1fdc24e
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/api/**
   - backend/src/main/java/com/fintrack/integrations/application/**
