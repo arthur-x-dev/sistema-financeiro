@@ -2,9 +2,9 @@
 id: M-0062
 titulo: Ler extratos OFX e CSV em transações normalizadas e erros por linha
 origem: docs/fases/fase-3.md, seção «M-0062», com a D7 e a seção 5.2; ADR-0001, seção 5 e nota da D2
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 8ea5996
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/domain/statement/**
