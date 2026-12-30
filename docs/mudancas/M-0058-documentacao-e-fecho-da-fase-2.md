@@ -2,7 +2,7 @@
 id: M-0058
 titulo: Documentar dinheiro, saldo, comprovantes, recorrências e LGPD, e fechar a Fase 2
 origem: docs/fases/fase-2.md, seção «M-0058», e os itens da M-0058 no TODO.md
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 8d4dd37
 ultimo_commit: 34bd27d
@@ -135,8 +135,8 @@ asserções do script são satisfatíveis, ele foi rodado com `DOCS_RAIZ` sobre 
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] `task test` verde, com o `security-secoes.sh` e os 19 casos do `ContratoPublicadoTest`
-- [ ] `docs/artifacts/api.yml` exportado no mesmo commit, e `task api:check` e `task lint` verdes
+- [x] `task test` verde, com o `security-secoes.sh` e os 19 casos do `ContratoPublicadoTest`
+- [x] `docs/artifacts/api.yml` exportado no mesmo commit, e `task api:check` e `task lint` verdes
 - [ ] o job `smoke` do CI verde no PR, com «baixar depois de recriar o app: 200, bytes iguais» no log
 
 ## Confronto
@@ -191,3 +191,11 @@ tinham estes furos.
 lançamentos; o expurgo (a primeira falha deixa o arquivo e os seguintes, com um registro de erro no log e sem nova
 tentativa; a queda depois do commit não registra); a pendência do `TODO.md`. O `api.yml` traz o mesmo texto dos bundles.
 Tudo por leitura; nenhum `task` rodado.
+
+### 2026-12-30, terceiro: CONFORME
+As duas frases se sustentam, por leitura. Regra apagada (pela pessoa ou com a categoria) e aprendida de novo ganha id novo,
+e é de fato outra aprendizagem; a refeita sem apagar mantém o id. Fora da exportação, todo valor dos corpos é `Money`, que
+sai como texto. O `api.yml` traz o desempate novo. Nenhum `task` rodado neste confronto.
+
+**Suíte completa, loop principal, sobre o texto final:** `cover` 2810 + 1060, `lint` e `api:check` verdes; `mutation:diff` 510 de 567 (90%). O
+`smoke` se prova no CI do PR.
