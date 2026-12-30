@@ -2,9 +2,9 @@
 id: M-0053
 titulo: Marcar transações com tags, filtrar por tag e listar as tags em uso
 origem: docs/fases/fase-2.md, seção «M-0053», com as seções 1, 4.2 e 4.5 e a decisão D2 (`user_id` em `transaction_tags`, nota de 2026-12-29 no ADR-0001)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 281c874
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
