@@ -2,7 +2,7 @@
 id: M-0057
 titulo: Anexar, baixar, listar e apagar os comprovantes de uma transação
 origem: docs/fases/fase-2.md, seção «M-0057», com a seção 1, as 4.2 e 4.5, a janela J3 e as decisões D2, D6 e D9 (aprovadas pelo Arthur em 2026-12-29)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: fd6c83f
 ultimo_commit: 24f10b8
@@ -211,10 +211,10 @@ Nenhuma outra muda ADR, e não há biblioteca nova.
 autorização geral dele. A expectativa passou da base `949bf58` para a M-0055 fechada: só listas de varredura foram juntadas.
 
 ## Pronto quando
-- [ ] `task test:filtro -- 'AttachmentTypeTest,AttachmentNameTest,AttachmentServiceTest,DiskAttachmentStorageTest,AnexosWebTest,ContratoDosAnexosTest,AcceptNaoAtendidoWebTest,EsquemaDocumentadoTest,ComposeEstaticoTest,DockerfileEstaticoTest'` passa
-- [ ] `task test:filtro -- 'AnexosE2E,AnexosFalhasIT,MultipartIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E,IndicesERestricoesIT,LgpdColetaIT,LgpdExpurgoIT'` passa
-- [ ] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
+- [x] `task test:filtro -- 'AttachmentTypeTest,AttachmentNameTest,AttachmentServiceTest,DiskAttachmentStorageTest,AnexosWebTest,ContratoDosAnexosTest,AcceptNaoAtendidoWebTest,EsquemaDocumentadoTest,ComposeEstaticoTest,DockerfileEstaticoTest'` passa
+- [x] `task test:filtro -- 'AnexosE2E,AnexosFalhasIT,MultipartIT,MatrizDeAutorizacaoE2E,ExemplosDeErroReaisE2E,IndicesERestricoesIT,LgpdColetaIT,LgpdExpurgoIT'` passa
+- [x] `task test`, `task cover`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `api.yml`, `schema.yml`, `docs/artifacts/README.md` e a matriz do `docs/security.md` no mesmo commit
 - [ ] com a stack de pé, um arquivo enviado e baixado pelo contêiner não-root (o loop principal; o `smoke.sh` é da M-0058)
 
 ## Confronto
@@ -254,3 +254,21 @@ foram reaplicados.
 - Nome só de caracteres invisíveis (espaço não separável, largura zero) é mantido.
 - O `detail` do 413 fala em tamanho também para o 6º arquivo (G3).
 - Disco cheio real, memória sob envios simultâneos e link simbólico posto dentro do volume não foram medidos.
+
+### 2026-12-30, segundo: CONFORME (`qa-tester`, sobre `24f10b8`)
+
+O conserto faz só o que os dois defeitos pediam: `codigoDe` dá `content-too-large` à `InvalidParameterException` de status
+413, e `server.tomcat.max-part-header-size` passa a 8 KB. A consulta que o Tomcat não decodifica segue 400
+`request-rejected`. Os dois casos que estavam vermelhos ficaram verdes.
+
+**Nome.** 255 pontos de código de 4 bytes (em `filename`, em `filename*` e nos dois juntos) dão 201; nome mais longo é
+cortado em 255. **Limite da promessa:** «nunca recusado» vale enquanto o cabeçalho da parte cabe em 8 KB (um nome ASCII de
+8000 passa, um de 8100 não); acima disso é **413 `content-too-large`**. É aceitável: nome de arquivo real fica muito
+abaixo. O mesmo teto vale para o multipart das outras rotas.
+
+**Mutantes.** Mortos: sem a propriedade; propriedade em 1 KB (só por um caso novo, com nome de 4 bytes por ponto:
+o do acento passa com 1 KB); sem a condição do 413; sem a conferência do status (a consulta ilegível viraria
+`content-too-large`).
+
+**Suíte completa, loop principal, sobre `24f10b8`:** `cover` 2663 + 1020, `lint` e `api:check` verdes; `mutation:diff` 144 de 158 (91%). O envio pelo
+contêiner com a stack de pé fica para a M-0058.
