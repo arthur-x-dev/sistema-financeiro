@@ -1688,6 +1688,219 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/bank-connections:
+    get:
+      tags:
+      - bank-connection-controller
+      summary: Lista as conexões bancárias
+      operationId: listarConexoes
+      parameters:
+      - name: status
+        in: query
+        description: Só as conexões neste estado.
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+          - ERROR
+        example: ACTIVE
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "createdAt, com asc ou desc; o padrão é createdAt,desc. O empate\
+          \ segue o id."
+        required: false
+        schema:
+          type: string
+        example: "createdAt,desc"
+      responses:
+        "200":
+          description: "A página pedida; além da última, ela vem vazia."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaBankConnectionResponse"
+              examples:
+                conexoes:
+                  description: conexoes
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      institutionId: 019b76da-a800-7000-8000-000000000001
+                      provider: simulado
+                      simulated: true
+                      status: PENDING
+                      createdAt: 2026-01-15T12:00:00Z
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - bank-connection-controller
+      summary: Começa uma conexão bancária
+      description: "Exige o consentimento BANK_SHARING. A conexão nasce PENDING, e\
+        \ o handoff vem só nesta resposta. Há uma pendente por instituição."
+      operationId: iniciarConexao
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBankConnectionRequest"
+            examples:
+              inicio:
+                description: inicio
+                value:
+                  institutionId: 019b76da-a800-7000-8000-000000000001
+        required: true
+      responses:
+        "201":
+          description: Conexão criada no provedor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartedBankConnectionResponse"
+              examples:
+                conexao:
+                  description: conexao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    institutionId: 019b76da-a800-7000-8000-000000000001
+                    provider: simulado
+                    simulated: true
+                    status: PENDING
+                    createdAt: 2026-01-15T12:00:00Z
+                    handoff:
+                      type: REDIRECT
+                      url: https://provedor.exemplo/consentir
+                      expiresAt: 2026-01-15T12:10:00Z
+        "400":
+          description: Corpo inválido ou instituição desconhecida.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: institutionId
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Sem consentimento vigente, ou já há uma conexão pendente para\
+            \ a instituição."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "503":
+          description: "Sem agregador ligado, ou o provedor não respondeu como devia."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                provider-unavailable:
+                  value:
+                    type: urn:fintrack:problem:provider-unavailable
+                    title: Serviço indisponível
+                    status: 503
+                    detail: O serviço está indisponível no momento. Tente novamente
+                      mais tarde.
+                    instance: /api/v1/bank-connections
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/auth/register:
     post:
       tags:
@@ -4150,6 +4363,45 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/integrations/providers:
+    get:
+      tags:
+      - integration-provider-controller
+      summary: Lista os agregadores ligados
+      operationId: listarProvedores
+      responses:
+        "200":
+          description: Os agregadores ligados; vazio quando não há nenhum.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProviderResponse"
+              examples:
+                provedores:
+                  description: provedores
+                  value:
+                  - id: simulado
+                    simulated: true
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/integrations/providers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/institutions:
     get:
       tags:
@@ -4233,6 +4485,89 @@ paths:
                     status: 401
                     detail: É preciso se autenticar para acessar este recurso.
                     instance: /api/v1/institutions
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/bank-connections/{id}:
+    get:
+      tags:
+      - bank-connection-controller
+      summary: Mostra uma conexão bancária
+      operationId: obterConexao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da conexão.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: A conexão.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionResponse"
+              examples:
+                conexao:
+                  description: conexao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    institutionId: 019b76da-a800-7000-8000-000000000001
+                    provider: simulado
+                    simulated: true
+                    status: PENDING
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: Identificador que não é um UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/bank-connections/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/bank-connections/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há conexão com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/bank-connections/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -5219,6 +5554,137 @@ components:
       - name
       - system
       - version
+    CreateBankConnectionRequest:
+      type: object
+      properties:
+        institutionId:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: Instituição da conexão; opcional.
+    BankConnectionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        institutionId:
+          type: string
+          format: uuid
+          description: Instituição da conexão; opcional.
+        provider:
+          type: string
+          description: Identificador do agregador.
+        simulated:
+          type: boolean
+          description: "Verdadeiro quando o agregador é o simulado, com dados fictí\
+            cios."
+        status:
+          type: string
+          description: "PENDING, ACTIVE, EXPIRED, REVOKED ou ERROR."
+          enum:
+          - PENDING
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+          - ERROR
+        statusReason:
+          type: string
+          description: "Motivo do estado, como um código fixo; obrigatório em ERROR."
+        consentExpiresAt:
+          type: string
+          format: date-time
+          description: "Fim do consentimento no provedor, quando ele o informa."
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: Última sincronização completa.
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a conexão foi criada.
+      required:
+      - createdAt
+      - id
+      - provider
+      - simulated
+      - status
+    HandoffResponse:
+      type: object
+      properties:
+        type:
+          type: string
+          description: "REDIRECT, com url, ou WIDGET, com token."
+          enum:
+          - REDIRECT
+          - WIDGET
+        url:
+          type: string
+          format: uri
+          description: "Endereço do provedor, no REDIRECT."
+        token:
+          type: string
+          description: "Token do componente do provedor, no WIDGET."
+        expiresAt:
+          type: string
+          format: date-time
+          description: Prazo do handoff.
+      required:
+      - expiresAt
+      - type
+    StartedBankConnectionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        institutionId:
+          type: string
+          format: uuid
+          description: Instituição da conexão; opcional.
+        provider:
+          type: string
+          description: Identificador do agregador.
+        simulated:
+          type: boolean
+          description: "Verdadeiro quando o agregador é o simulado, com dados fictí\
+            cios."
+        status:
+          type: string
+          description: "PENDING, ACTIVE, EXPIRED, REVOKED ou ERROR."
+          enum:
+          - PENDING
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+          - ERROR
+        statusReason:
+          type: string
+          description: "Motivo do estado, como um código fixo; obrigatório em ERROR."
+        consentExpiresAt:
+          type: string
+          format: date-time
+          description: "Fim do consentimento no provedor, quando ele o informa."
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: Última sincronização completa.
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a conexão foi criada.
+        handoff:
+          $ref: "#/components/schemas/HandoffResponse"
+          description: O que a tela repassa sem interpretar para a pessoa consentir;
+            só vem na criação.
+      required:
+      - createdAt
+      - handoff
+      - id
+      - provider
+      - simulated
+      - status
     CadastroRequest:
       type: object
       properties:
@@ -5825,6 +6291,19 @@ components:
       required:
       - content
       - page
+    ProviderResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identificador do agregador.
+        simulated:
+          type: boolean
+          description: "Verdadeiro quando o agregador é o simulado, com dados fictí\
+            cios."
+      required:
+      - id
+      - simulated
     InstitutionResponse:
       type: object
       properties:
@@ -5868,6 +6347,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CategoryResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaBankConnectionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/BankConnectionResponse"
         page:
           $ref: "#/components/schemas/Metadados"
       required:

@@ -14,6 +14,7 @@ arquivos:
   - backend/src/main/resources/messages_pt_BR.properties
   - docs/artifacts/api.yml          # por `task api:export`
   - docs/artifacts/schema.yml
+  - docs/security.md               # ampliado em 2026-12-30: só as quatro linhas da matriz de rotas, que o `security-secoes.sh` cobra
 fora_do_escopo:
   - "Portas, tipos do domínio e adaptador (`integrations.domain`, `aggregator`): prontos (M-0059, M-0060)"
   - "`fetchStatus`, sincronização, contas e transações: M-0065 a M-0067. Depois do `POST`, a conexão fica `PENDING`"
@@ -21,7 +22,7 @@ fora_do_escopo:
   - "Webhook: M-0068. Telas: front da fase"
   - "`users`, `accounts`, `shared`, `security`, `auth`: nada muda. A exportação já acha a tabela pelo `user_id`, e a instituição é conferida pela chave estrangeira"
   - "`docker-compose.yml`, `.env.example`, `Taskfile.yml`, `README.md`: da M-0063, em paralelo"
-  - "`docs/security.md` e `docs/integrations.md`: M-0074"
+  - "O texto de `docs/security.md` (fora a matriz de rotas) e `docs/integrations.md`: M-0074"
 testes:
   - backend/src/test/java/com/fintrack/integrations/application/ConexaoServiceTest.java
   - backend/src/test/java/com/fintrack/integrations/api/ConexoesWebTest.java
@@ -39,6 +40,8 @@ testes:
   - backend/src/test/java/com/fintrack/security/PreparosDaMatriz.java
   - backend/src/test/java/com/fintrack/security/MatrizDeAutorizacaoE2E.java
   - backend/src/test/java/com/fintrack/contract/ExemplosDeErroReaisE2E.java
+  - backend/src/test/java/com/fintrack/shared/web/AcceptNaoAtendidoWebTest.java   # ampliado em 2026-12-30: lista toda rota
+  - backend/src/test/java/com/fintrack/contract/ContratoPublicadoTest.java            # idem: lista todo campo que se omite
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml

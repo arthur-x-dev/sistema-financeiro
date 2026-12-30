@@ -1,11 +1,12 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V16 (M-0056, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V17 (M-0064, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
-# as regras de categoria (V13), as tags (V14), os comprovantes (V15) e as recorrências (V16).
-versao_do_esquema: 16
+# as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16)
+# e as conexões bancárias (V17).
+versao_do_esquema: 17
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -39,6 +40,8 @@ migrations:
     arquivo: V15__comprovantes.sql
   - versao: 16
     arquivo: V16__recorrencias.sql
+  - versao: 17
+    arquivo: V17__conexoes_bancarias.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -482,3 +485,66 @@ tabelas:
         regra: content_type in ('application/pdf', 'image/png', 'image/jpeg')
       - nome: ck_attachments_size
         regra: size_bytes > 0
+  bank_connections:
+    descricao: >-
+      As conexões de cada pessoa com um agregador bancário. A credencial só existe cifrada, e o credentials_key_id diz com
+      que chave. As colunas sync_* e next_sync_at são da sincronização. O expurgo da conta apaga as linhas. As chaves
+      estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      institution_id: {tipo: uuid, nulo: true, referencia: institutions.id}
+      provider: {tipo: text, nulo: false}
+      provider_connection_ref: {tipo: text, nulo: true}
+      status: {tipo: text, nulo: false}
+      status_reason: {tipo: text, nulo: true}
+      credentials_enc: {tipo: bytea, nulo: true}
+      credentials_key_id: {tipo: text, nulo: true}
+      consent_expires_at: {tipo: timestamptz, nulo: true}
+      last_synced_at: {tipo: timestamptz, nulo: true}
+      next_sync_at: {tipo: timestamptz, nulo: true}
+      sync_token: {tipo: uuid, nulo: true}
+      sync_locked_until: {tipo: timestamptz, nulo: true}
+      sync_again: {tipo: boolean, nulo: false}
+      sync_requested_at: {tipo: timestamptz, nulo: true}
+      sync_failures: {tipo: integer, nulo: false}
+      sync_skipped_items: {tipo: integer, nulo: false}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_bank_connections_ref
+        colunas: [provider, provider_connection_ref]
+        unico: true
+      - nome: ux_bank_connections_pending
+        colunas: [user_id, provider, institution_id]
+        unico: true
+        parcial: status = 'PENDING' AND deleted_at IS NULL
+        nulos: NULLS NOT DISTINCT
+      - nome: ix_bank_connections_user
+        colunas: [user_id, created_at, id]
+      - nome: ix_bank_connections_institution
+        colunas: [institution_id]
+      - nome: ix_bank_connections_next_sync
+        colunas: [next_sync_at]
+        parcial: status = 'ACTIVE'
+    restricoes:
+      - nome: ck_bank_connections_provider
+        regra: provider ~ '^[a-z][a-z0-9-]{1,30}$'
+      - nome: ck_bank_connections_status
+        regra: status in ('PENDING', 'ACTIVE', 'EXPIRED', 'REVOKED', 'ERROR')
+      - nome: ck_bank_connections_reason
+        regra: status_reason ~ '^[A-Z][A-Z_]{1,49}$'
+      - nome: ck_bank_connections_error
+        regra: status <> 'ERROR' or status_reason is not null
+      - nome: ck_bank_connections_credentials
+        regra: (credentials_enc is null) = (credentials_key_id is null)
+      - nome: ck_bank_connections_sync_lock
+        regra: (sync_token is null) = (sync_locked_until is null)
+      - nome: ck_bank_connections_sync_failures
+        regra: sync_failures >= 0
+      - nome: ck_bank_connections_sync_skipped
+        regra: sync_skipped_items >= 0
