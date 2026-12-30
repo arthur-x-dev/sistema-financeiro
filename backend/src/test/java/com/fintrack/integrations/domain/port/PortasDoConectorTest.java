@@ -199,6 +199,9 @@ class PortasDoConectorTest {
         assertThat(cabecalhos.all("x-signature")).containsExactly("test-a", "test-b");
         assertThat(cabecalhos.all("X-Signature")).containsExactly("test-a", "test-b");
         assertThat(cabecalhos.all("x-outro")).isEmpty();
+        // o mesmo nome em duas grafias é repetição · mata: a última grafia sobrescrevendo a anterior
+        assertThat(new WebhookHeaders(Map.of("X-Signature", List.of("test-a"), "x-signature", List.of("test-b")))
+                .all("x-signature")).containsExactlyInAnyOrder("test-a", "test-b");
     }
 
     @Test

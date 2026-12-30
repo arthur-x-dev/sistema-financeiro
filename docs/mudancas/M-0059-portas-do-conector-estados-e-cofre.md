@@ -136,3 +136,52 @@ Nenhum texto antigo muda: não há mensagem, código de erro nem log que deixe d
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### Confronto, 2026-12-30 (`060b1ab`..`7fa166a`): **CONFORME**
+
+**Conferido**
+- Diff dentro de `arquivos:`, sem teste alterado; `application.yml` só ganhou o bloco do cofre, e o PIT só ganhou alvos.
+- Portas contra a seção 3.1 (com a D2) e `docs/integrations.md`: cabem as seis operações, a página com itens pulados, a espera do
+  429, o cabeçalho repetido, o corpo cru e a referência e a credencial ausentes. Estados: os 25 pares, com as quatro transições novas.
+- Partida no contexto real, por sonda descartada (perfis `test` e `openapi`): sem as variáveis, ou em branco, sobe sem cofre; par
+  válido publica o cofre, inclusive base64 sem preenchimento; quebra de linha ou espaço no valor, variante de URL e só uma das duas
+  derrubam a partida, com o nome da variável e sem o valor.
+- Antes dos mutantes, classes novas e afetadas, com os casos novos e a sonda: 190 de 190 (`task test:filtro`).
+
+**Testes acrescentados (verdes):** cofre com várias threads; cifrado de `kid` retirado não abre sob a ativa; cada byte do nonce
+varia; recusa sem causa; argumento nulo sem segredo no erro; cabeçalho em duas grafias. Antes deles, nenhum caso mirava `Cipher`
+em campo, o recuo para a chave ativa, o nonce só em parte sorteado, a causa do decodificador nem a grafia dupla.
+
+**Mutantes (um de cada vez, em clone, com `sha256sum` conferido):**
+
+| Mutante | Quem matou (`*Test`) |
+|---|---|
+| `Cipher` guardado em campo | só o caso novo das threads |
+| `kid` desconhecido lido com a chave ativa | `CredentialCipherTest`, com o caso novo do `kid` retirado |
+| id da conexão fora do dado autenticado | `CredentialCipherTest` |
+| `kid` fora do dado autenticado | `CredentialCipherTest` |
+| só metade do nonce sorteada | só a asserção nova, byte a byte |
+| causa do decodificador na recusa | só o `hasNoCause` novo |
+| cabeçalho em outra grafia sobrescreve o anterior | só a asserção nova |
+| cofre só com as duas variáveis preenchidas (`\|\|` por `&&`) | `CredentialCipherConfigTest` |
+| `EXPIRED` → `ERROR` no diagrama | `ConnectionStatusTest` |
+| `lookingAt` no lugar de `matches` em `ProviderId` | `ProviderIdTest` |
+| final da conta no `toString` | `TiposSemSegredoNoTextoTest` |
+| porta que devolve `HttpClient` (sonda da R14b em produção) | `ArchitectureRulesTest`, R14 |
+
+Nenhum sobreviveu aos testes como ficaram.
+
+**Declarados `mata:` não aplicados à mão:** os demais, mecânicos; ficam para o `mutation:diff`, que não vê
+`CredentialCipherConfig` (excluída do PIT).
+
+**Lacunas, nenhuma contra a ficha**
+- A partida real com o cofre não tem caso na suíte: `CredentialCipherConfigTest` usa `ApplicationContextRunner`.
+- Valor com quebra de linha no fim falha a partida dizendo «fora de base64» (ou `kid` ativo sem chave): falha fechada, mensagem
+  pouco clara. Para a M-0063 e o guia.
+- `Handoff` aceita `type` nulo: o adaptador da M-0060 tem de recusar tipo desconhecido antes. `ProviderUnavailableException` aceita
+  espera negativa, também do adaptador.
+- Os erros da porta não têm construtor com causa, mas `initCause` e `addSuppressed` seguem possíveis: a suíte de contrato da
+  M-0060 deve cobrar `getCause()` nulo.
+- M-0064: sem as chaves não há bean `CredentialCipher`; o serviço que o exigir derruba a aplicação que hoje sobe sem ele.
+- Rotação (M-0069): a porta não diz qual é o `kid` ativo, que o job precisa para escolher as linhas a regravar.
+- `EncryptedCredential.equals` compara a referência do vetor; a cópia defensiva só é cobrada pelo SpotBugs.

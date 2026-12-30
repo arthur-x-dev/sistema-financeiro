@@ -16,11 +16,17 @@ import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -107,6 +113,51 @@ class CredentialCipherTest {
         }
 
         assertThat(nonces).hasSize(10_000);
+        // prova: os 96 bits são sorteados · mata: só parte do nonce aleatória, com o resto fixo
+        for (int posicao = 0; posicao < 12; posicao++) {
+            int inicio = 2 * posicao;
+            assertThat(nonces.stream().map(n -> n.substring(inicio, inicio + 2)).distinct().count())
+                    .as("valores no byte %d do nonce", posicao).isGreaterThan(200);
+        }
+    }
+
+    @Test
+    void deve_abrir_cada_um_o_seu_quando_varias_threads_usam_o_mesmo_cofre() {
+        // prova: o cofre é um só para a aplicação · mata: `Cipher` ou buffer guardado em campo
+        try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+            List<CompletableFuture<Void>> tarefas = IntStream.range(0, 4_000).mapToObj(i -> CompletableFuture.runAsync(
+                    () -> {
+                        UUID id = new UUID(i, ~i);
+                        ConnectionCredential propria = new ConnectionCredential("test-credencial-" + i);
+                        assertThat(cofre.decrypt(id, cofre.encrypt(id, propria)).value()).isEqualTo(propria.value());
+                    }, threads)).toList();
+            CompletableFuture.allOf(tarefas.toArray(CompletableFuture[]::new)).join();
+        }
+    }
+
+    @Test
+    void nao_deve_abrir_sob_a_ativa_o_que_foi_gravado_com_um_kid_retirado() {
+        // prova: o kid da linha manda, mesmo que a mesma chave siga sob outro nome · mata: `getOrDefault` com a ativa
+        // para kid desconhecido; kid da linha ignorado na leitura
+        EncryptedCredential retirado = new AesGcmCredentialCipher("k9:" + chave, "k9").encrypt(CONEXAO, CREDENCIAL);
+
+        assertThatThrownBy(() -> cofre.decrypt(CONEXAO, retirado)).isInstanceOf(UnreadableCredentialException.class);
+    }
+
+    @Test
+    void nao_deve_levar_segredo_no_erro_quando_falta_um_argumento() {
+        // prova: nulo também não vaza · mata: mensagem montada com a credencial, o cifrado ou a chave
+        EncryptedCredential fechado = cofre.encrypt(CONEXAO, CREDENCIAL);
+
+        assertThatThrownBy(() -> cofre.decrypt(CONEXAO, new EncryptedCredential("k1", null)))
+                .isInstanceOf(UnreadableCredentialException.class);
+        for (ThrowingCallable chamada : List.<ThrowingCallable>of(() -> cofre.encrypt(CONEXAO, null),
+                () -> cofre.encrypt(null, CREDENCIAL), () -> cofre.decrypt(null, fechado),
+                () -> cofre.decrypt(CONEXAO, null))) {
+            Throwable erro = catchThrowable(chamada);
+            assertThat(erro).isNotNull();
+            assertThat(inteiro(erro)).doesNotContain(CREDENCIAL.value(), "4d1c", chave);
+        }
     }
 
     @ParameterizedTest
@@ -151,7 +202,9 @@ class CredentialCipherTest {
     private static Throwable recusa(String chaves, String ativa) {
         Throwable erro = catchThrowable(() -> new AesGcmCredentialCipher(chaves, ativa));
         assertThat(erro).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("FINTRACK_CRYPTO_");
+                .hasMessageContaining("FINTRACK_CRYPTO_")
+                // a causa do decodificador cita um caractere do valor
+                .hasNoCause();
         return erro;
     }
 
