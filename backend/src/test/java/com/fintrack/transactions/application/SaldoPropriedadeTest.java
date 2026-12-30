@@ -80,7 +80,7 @@ class SaldoPropriedadeTest {
                 servico.create(new CreateTransaction.Command(ANA, p.conta() == null ? MENOR : p.conta(),
                         reais(p.centavos() == null ? 1 : p.centavos()),
                         p.direcao() == null ? Direction.DEBIT : p.direcao(), AGORA.minusSeconds(3600), "Teste", null,
-                        null, null, false, List.of(), "203.0.113.7"));
+                        null, null, false, List.of(), null, "203.0.113.7"));
             } else if (p.tipo() == 1) {
                 Transaction t = vivas.get(p.alvo() % vivas.size());
                 editar(servico, t, p);

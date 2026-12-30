@@ -43,6 +43,9 @@ class ContratoPublicadoTest {
             "Problema.errors",
             // M-0054: só a perna de uma transferência o traz
             "TransactionResponse.transferGroupId",
+            // M-0055: só a parcela os traz
+            "TransactionResponse.installmentGroupId", "TransactionResponse.installmentNumber",
+            "TransactionResponse.installmentTotal",
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
@@ -244,6 +247,31 @@ class ContratoPublicadoTest {
         assertThat((List<?>) parametros.get("direction").get("enum")).map(String::valueOf)
                 .containsExactlyInAnyOrder("CREDIT", "DEBIT");
         assertThat(mapa(busca.get("responses")).keySet()).containsExactlyInAnyOrder("200", "400", "401");
+    }
+
+    @Test
+    void deve_publicar_as_parcelas_com_os_limites_e_dizer_que_a_data_pode_ser_futura() {
+        // prova (M-0055): o cliente gerado conhece o campo, os limites e a regra da data · mata: installments sem
+        // limites ou obrigatório; campos de parcela sem tipo; descrição antiga da data ou do estado; a descrição nova
+        // herdada pela transferência, que segue recusando o futuro
+        Map<String, Object> criacao = esquema("CreateTransactionRequest");
+        Map<String, Object> parcelas = mapa(mapa(criacao.get("properties")).get("installments"));
+        assertThat(parcelas).as("CreateTransactionRequest.installments").isNotNull()
+                .containsEntry("type", "integer").containsEntry("minimum", 2).containsEntry("maximum", 48);
+        assertThat((List<?>) criacao.get("required")).map(String::valueOf).doesNotContain("installments");
+
+        Map<String, Object> resposta = mapa(esquema("TransactionResponse").get("properties"));
+        assertThat(mapa(resposta.get("installmentGroupId"))).containsEntry("format", "uuid");
+        for (String campo : List.of("installmentNumber", "installmentTotal")) {
+            assertThat(mapa(resposta.get(campo))).as(campo).containsEntry("type", "integer");
+        }
+
+        assertThat(String.valueOf(mapa(mapa(criacao.get("properties")).get("bookedAt")).get("description")))
+                .contains("5 anos");
+        assertThat(String.valueOf(mapa(resposta.get("status")).get("description"))).contains("PENDING")
+                .doesNotContain("nasce efetivado");
+        assertThat(String.valueOf(mapa(mapa(esquema("CreateTransferRequest").get("properties")).get("bookedAt"))
+                .get("description"))).contains("fim de hoje").doesNotContain("5 anos");
     }
 
     @Test
