@@ -621,16 +621,21 @@ stateDiagram-v2
   [*] --> PENDING: POST /bank-connections
   PENDING --> ACTIVE: consentimento confirmado
   PENDING --> ERROR: falha na criação
+  PENDING --> REVOKED: usuário revoga ou provedor informa
   ACTIVE --> EXPIRED: ConsentExpired / consent_expires_at
   ACTIVE --> REVOKED: usuário revoga ou provedor informa
   ACTIVE --> ERROR: erro não transitório após retries
   EXPIRED --> ACTIVE: reconnect
+  EXPIRED --> REVOKED: usuário revoga ou provedor informa
   ERROR --> ACTIVE: reconnect ou sync bem-sucedido
+  ERROR --> EXPIRED: prazo do consentimento vencido
+  ERROR --> REVOKED: usuário revoga ou provedor informa
   REVOKED --> [*]
 ```
 
 Toda transição publica `BankConnectionStatusChanged`; `notifications` cria notificação (dedupe por
 `connection_id + status`). `EXPIRED`/`REVOKED` param o polling. Revogação apaga `credentials_enc`.
+(Quatro transições e o momento de apagar a credencial: ver as notas de 2026-12-30, no fim desta seção.)
 
 **Criptografia em repouso:** `credentials_enc` com AES-256-GCM, nonce aleatório de 96 bits por gravação,
 `credentials_key_id` aponta a chave em `FINTRACK_CRYPTO_KEYS` (fora do banco). Rotação: chave nova vira ativa,
@@ -669,6 +674,15 @@ fase, que substitui a interface acima.
   resposta, em 24 h: sem ela não haveria como revogar do lado dele.
 - **Alternativa recusada:** a porta ao pé da letra. Arquivo e lançamento manual teriam métodos que não fazem nada, e o id da pessoa
   iria ao provedor sem necessidade.
+
+**Nota de 2026-12-30 (Arthur; origem: [Fase 3](../fases/fase-3.md), M-0059 e M-0069): estados da conexão.** O diagrama acima ganha
+quatro transições: `PENDING`, `EXPIRED` e `ERROR` → `REVOKED`, e `ERROR` → `EXPIRED` quando o prazo do consentimento vence. `REVOKED`
+segue final, e transição fora do diagrama segue sendo exceção.
+
+- **Por quê:** a pessoa pode desconectar, retirar o consentimento ou excluir a conta com a conexão em qualquer estado, e só `ACTIVE`
+  chegava a `REVOKED`. E o prazo corre também em `ERROR`: sem a transição, a tela mostraria falha onde é preciso novo consentimento.
+- **Alternativa recusada:** o diagrama como estava. Desconectar uma conexão com falha ou vencida seria recusado, e a credencial dela
+  ficaria guardada.
 
 ### 6. Mapeamento para o `Taskfile.yml`
 

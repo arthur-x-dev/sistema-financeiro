@@ -264,6 +264,10 @@ da listagem, sem os da autenticação.
 - **PIT:** passa a alcançar `com.fintrack.integrations..` inteiro, no lugar de só `integrations.domain` e o verificador de assinatura
   (M9), com os mesmos 70%, no PR (só classes alteradas) e no noturno (completo). Ficam fora só os adaptadores `*Jdbc*` e a fiação
   `*Config`, provados pelos `*IT`, que o PIT não roda. É o critério das notas anteriores. A lista do JaCoCo crítico não muda.
+- **PIT em `shared` (emenda de 2026-12-30, Arthur):** entram também `com.fintrack.shared.outbox..`, `com.fintrack.shared.messaging..` e
+  `com.fintrack.shared.text..`, com os mesmos 70% e a mesma exclusão de `*Jdbc*` e `*Config*`. Os dois primeiros garantem que nenhuma
+  mensagem se perca; o `TextNormalizer`, hoje medido em `categories`, deixaria de ser ao mudar para `shared.text`. Alternativa
+  recusada: deixá-los fora, só com os testes de integração, que o PIT não roda.
 - **E2E 3 (B14):** na Fase 3 vai de conectar ao webhook, à transação visível e ao `TransactionCreated` publicado, que o teste confere
   por uma fila própria ligada à exchange `fintrack.events`. O alerta, último passo do fluxo, entra na Fase 4, que completa o mesmo E2E.
 - **`fingerprint` (4.1):** a coluna não existe (nota da D2 da Fase 3, no [ADR-0001](0001-fintrack-stack-e-arquitetura.md), seção 3). A

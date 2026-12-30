@@ -24,7 +24,7 @@ saldo certo. Trocar o simulado por um agregador real mexe num pacote, na configu
 | C1 | `task test:e2e` | E2E 3 (conectar → webhook → transação aparece), E2E 4 (webhook repetido e assinatura inválida) e E2E 7 (OFX com duplicatas); matriz completa; B não vê conexão nem importação de A |
 | C2 | `task test:it` | suíte de contrato do conector (B6), mensageria (B8), corridas (B9), falhas injetadas (B10), LGPD com as tabelas novas (B16) e `MigracaoSobreDadosIT` |
 | C3 | `task test` | cifra (B13), assinatura, leitores com entrada hostil, estados da conexão, fronteira do conector no ArchUnit e guia conferido |
-| C4 | `task cover` e `task mutation` | ≥ 85% de linhas e 75% de ramos no geral; ≥ 70% de mutantes mortos, com `integrations` no alcance |
+| C4 | `task cover` e `task mutation` | ≥ 85% de linhas e 75% de ramos no geral; ≥ 70% de mutantes mortos, com `integrations`, `shared.outbox`, `shared.messaging` e `shared.text` no alcance |
 | C5 | `task smoke` | com o simulado ligado: conectar → webhook assinado → transação e saldo, contra o compose |
 | C6 | `task api:check`, `task lint`, `task scan` | snapshot igual, 0 violação, nenhum HIGH ou CRITICAL corrigível nas dependências novas |
 | C7 | CI | E0 a E3 verdes em cada PR |
@@ -277,7 +277,8 @@ mergeada troca de número.
 ### M-0061 — Relay do outbox e topologia do RabbitMQ
 
 - **Objetivo:** o que foi gravado em `outbox_events` chega à fila, mesmo que o broker ou a aplicação caiam no meio.
-- **`arquivos:`** `java/shared/outbox/**`, `java/shared/messaging/**`, `yml`. Sem migration e sem rota.
+- **`arquivos:`** `java/shared/outbox/**`, `java/shared/messaging/**`, `yml`, `backend/pom.xml` e `Taskfile.yml` (só o alcance
+  do PIT). Sem migration e sem rota.
 - **Comportamento:**
   - Porta `Outbox.append`, que exige transação aberta. O relay roda a cada segundo, com ShedLock e lote de 100 em
     `FOR UPDATE SKIP LOCKED`.
@@ -292,8 +293,9 @@ mergeada troca de número.
     parando o job). Publicado há mais de 7 dias é apagado.
   - RabbitMQ sai do `/actuator/health`; métricas de pendentes e da idade do mais antigo. O agendador passa a ter 4 threads.
 - **Testes:** `OutboxRelayIT`, `TopologiaIT`, `RetryEDlqIT` (conta 5), `RabbitForaIT` (Toxiproxy), dois relays juntos, `CorrelationId`
-  até o log do consumidor, `MensagemSemDadoPessoalTest`.
-- **Pronto quando:** com o broker fora, gravar funciona; de volta, a mensagem chega sem ação de ninguém.
+  até o log do consumidor, `MensagemSemDadoPessoalTest`, `PitAlcanceTest`.
+- **Pronto quando:** com o broker fora, gravar funciona; de volta, a mensagem chega sem ação de ninguém. `task mutation` mede
+  `shared.outbox` e `shared.messaging` com ≥ 70%.
 - **Depende de:** nada da Fase 2. **Paralelo:** ver 5.6.
 - **Riscos:** 4 threads mudam o convívio dos jobs atuais, inclusive o da efetivação e o das recorrências, todos com ShedLock; os beans não
   podem subir no perfil `openapi`.
@@ -374,7 +376,7 @@ mergeada troca de número.
 
 - **Objetivo:** gravar um lote de transações externas uma vez só, com categoria e saldo.
 - **`arquivos:`** `java/transactions/**`, `java/shared/text/**`, `java/categories/**` (só mover o `TextNormalizer` para `shared`),
-  `db/V19__*.sql`.
+  `db/V19__*.sql`, `backend/pom.xml` e `Taskfile.yml` (só pôr `shared.text` no alcance do PIT).
 - **Comportamento:**
   - Porta `IngestTransactions`, usada pela sincronização e pela importação. Devolve novas, atualizadas, iguais, suspeitas e recusadas.
   - Chave única `(bank_connection_id, external_id)`, inclusive excluídas; para arquivo, `(account_id, external_id)` sem conexão.
@@ -390,7 +392,7 @@ mergeada troca de número.
   - `PATCH` de transação importada muda só `notes` e `tags`, como na perna de transferência (M-0054): qualquer outro campo presente,
     mesmo igual ao atual, é 409 `conflict`. A categoria segue pelo `PUT`.
 - **Testes:** `IngestaoIT`, `IngestaoConcorrenteIT` (mesmo lote em 20 threads), `IngestaoPropriedadeTest` (qualquer ordem e repetição
-  de lotes dá o mesmo resultado), `SaldoPropriedadeTest` ampliado, `EfetivacaoIT`, `MigracaoSobreDadosIT`, LGPD.
+  de lotes dá o mesmo resultado), `SaldoPropriedadeTest` ampliado, `EfetivacaoIT`, `MigracaoSobreDadosIT`, LGPD, `PitAlcanceTest`.
 - **Pronto quando:** o mesmo lote em 20 threads deixa cada transação uma vez, e o saldo bate com a invariante.
 - **Depende de:** M-0065, M-0052, M-0054, M-0055, M-0056, D2, D6. **Paralelo:** M-0068.
 - **Riscos:** é a ficha mais delicada da fase. Se passar de 30 arquivos, o corte é `TransactionCreated` das manuais.
@@ -622,8 +624,8 @@ não corre risco.
 
 | Ficha | Pode começar | Disputa com a Fase 2 |
 |---|---|---|
-| M-0061 | já | `application*.yml`, com a M-0056 e a M-0057 |
-| M-0059 | já, respondida a pergunta da seção 8 | nenhuma |
+| M-0061 | já | `application*.yml`, com a M-0056 e a M-0057; com a M-0059, o alcance do PIT |
+| M-0059 | já | nenhuma; com a M-0061, o alcance do PIT em `pom.xml` e `Taskfile.yml` |
 | M-0062 | depois da M-0059 | nenhuma |
 | M-0060 | depois da M-0059 | `application*.yml`, como a M-0061 |
 | M-0063 | depois da M-0060 e da M-0057 | `README.md` e `smoke.sh`, só com a M-0058 |
@@ -646,7 +648,7 @@ não corre risco.
 | `IntegrationsConfig` | uma `@Configuration` por subpacote (`sync`, `webhook`, `imports`, `deadletters`) |
 | `application*.yml` | um bloco por ficha sob `fintrack.integrations` |
 | `docs/integrations.md` | o contrato vem com as notas, do `tech-lead`; o resto é da M-0073 e da M-0074 |
-| `backend/pom.xml` | M-0059 e M-0060, em série |
+| `backend/pom.xml` e `Taskfile.yml` | M-0059 e M-0060, em série. No alcance do PIT, M-0059, M-0061 e M-0066 só acrescentam o seu pacote: quem entra depois na `main` junta as duas listas |
 | `api.yml`, bundles, matriz, `schema.yml`, listas da LGPD e de índices | como na Fase 2, seção 4.2 |
 
 ## 6. Decisões do Arthur
@@ -659,7 +661,7 @@ não corre risco.
 |---|---|---|---|---|
 | D1 | Como o simulado existe fora dos testes | Conector HTTP contra um WireMock no compose, com os mesmos stubs dos testes. Prazos, circuito, autenticação e tradução de erro ficam provados antes do real. **Nota no ADR-0001**, seção 5: o adaptador se chama `simulado`, não `PluggyConnector`, porque a Q1 está aberta | Simulado dentro da aplicação, sem HTTP: um contêiner a menos onde for hospedado, mas a parte difícil do conector real fica por fazer | M-0060, M-0063 |
 | D2 | Diferenças do modelo | **Nota no ADR-0001**, seções 3 a 5: `provider` guarda o id do conector; portas da 3.1; arquivo tem porta própria, e não há `ManualConnector` nem conexão `MANUAL` ou `OFX_IMPORT`; sem coluna `fingerprint`; `webhook_events` ganha `user_id` e o estado `IGNORED`; tabelas `dead_letters` e `imports`; fila de importação; rota de dispensar duplicata | Ao pé da letra: arquivo e lançamento manual fingem ser conexão, com métodos que não fazem nada, e toda transação da Fase 2 pede preenchimento | M-0059, M-0064 em diante |
-| D3 | O que a Fase 3 prova | **Nota no ADR-0001**, seção 7, **e no ADR-0002**, seção 5: o E2E 3 termina na transação visível e em `TransactionCreated` publicado, e o alerta entra na Fase 4; o PIT alcança `integrations` inteiro, fora `*Jdbc*` e `*Config` | Antecipar um alerta mínimo: traz `notifications` para esta fase | M-0059, M-0068 |
+| D3 | O que a Fase 3 prova | **Nota no ADR-0001**, seção 7, **e no ADR-0002**, seção 5: o E2E 3 termina na transação visível e em `TransactionCreated` publicado, e o alerta entra na Fase 4; o PIT alcança `integrations` inteiro e, por emenda, `shared.outbox`, `shared.messaging` e `shared.text`, fora `*Jdbc*` e `*Config*` | Antecipar um alerta mínimo: traz `notifications` para esta fase | M-0059, M-0068 |
 
 ### 6.2 Não pedem ADR
 
@@ -693,24 +695,24 @@ vinda do banco não é reconhecida sozinha, e a pessoa a marca com a categoria T
 
 As notas e o contrato simulado estão escritos. O comportamento está nas seções 3 e 4.
 
-**Pergunta aberta, só para a M-0059:** o diagrama de estados do ADR-0001 só chega a `REVOKED` a partir de `ACTIVE`, mas a M-0069
-desconecta também conexão `PENDING`, `EXPIRED` ou `ERROR`. O Arthur decide as transições que faltam antes da expectativa.
+**Respondidas pelo Arthur em 2026-12-30,** com nota nos ADRs:
+
+- **Estados da conexão** (ADR-0001, seção 5): `PENDING`, `EXPIRED` e `ERROR` também vão a `REVOKED`, e `ERROR`, a `EXPIRED` quando o prazo
+  do consentimento vence.
+- **Alcance do PIT** (ADR-0002, seção 5): `shared.outbox`, `shared.messaging` e `shared.text` entram. A M-0061 configura os dois
+  primeiros, e a M-0066, o terceiro.
 
 | Ordem | Ficha | Precisa de | Primeiro vermelho |
 |---|---|---|---|
-| 1 | M-0059 | a pergunta acima | `CredentialCipherTest`: o cifrado de uma conexão não abre com o id de outra; hoje a classe não existe |
+| 1 | M-0059 | nada | `CredentialCipherTest`: o cifrado de uma conexão não abre com o id de outra; hoje a classe não existe |
 | 1 (∥) | M-0061 | nada | `OutboxRelayIT`: linha gravada em `outbox_events` chega à fila e ganha `published_at`; hoje ninguém publica |
 | 2 | M-0060 | M-0059 | `SimuladoConnectorContratoIT`: duas páginas de transações viram uma lista normalizada; hoje não há conector |
 
-Enquanto a pergunta não for respondida, a M-0061 vai primeiro: não depende dela.
-
 **Para os gates das fichas** (levantados ao escrever as notas; a recomendada de cada um não muda ADR):
 
+- **M-0059:** duas mudanças que a fase sugere não estão no diagrama. `EXPIRED` com o provedor trocado (3.3) fica `EXPIRED`, só com o
+  motivo `PROVIDER_DISABLED`; `PENDING` que o provedor diz vencida (M-0067) vai a `ERROR`.
 - **M-0066:** descrição do banco com mais de 100 caracteres é cortada na ingestão, não recusada.
 - **M-0067 e M-0069:** o `/sync` consulta o estado no provedor também em `EXPIRED` e `ERROR`, para confirmar a reconexão.
 - **M-0069:** apagar a conta de uma conexão simulada exclui antes as recorrências dela; sem isso, a M-0056 responde 409.
 - **M-0071:** no expurgo, `imports` sai antes de `accounts`, e `bank_connections`, depois.
-
-**Pergunta aberta, até a M-0061:** `shared.outbox`, `shared.messaging` e `shared.text` não estão no alcance do PIT da D3, e o
-`TextNormalizer`, hoje medido em `categories`, deixaria de ser ao mudar para `shared.text`. Recomendada: incluir os três, com nota no
-ADR-0002.
