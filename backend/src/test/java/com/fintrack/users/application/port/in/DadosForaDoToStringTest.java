@@ -47,7 +47,9 @@ class DadosForaDoToStringTest {
                         com.fintrack.categories.application.port.in.CategoryRule.MatchType.EQUALS, DADO, ID, 0, DADO),
                 new com.fintrack.categories.application.port.in.UpdateCategoryRule.Command(ID, ID, 0, null, null, DADO,
                         null, null, DADO),
-                new com.fintrack.categories.application.port.in.Categorizer.Text(ID, DADO, DADO));
+                new com.fintrack.categories.application.port.in.Categorizer.Text(ID, DADO, DADO),
+                // M-0052: o texto que se aprende
+                new com.fintrack.categories.application.port.in.LearnCategory.Command(ID, DADO, DADO, ID, DADO));
     }
 
     @ParameterizedTest

@@ -18,6 +18,7 @@ import com.fintrack.auth.application.port.in.Authenticate;
 import com.fintrack.auth.application.port.in.AuthenticatedUser;
 import com.fintrack.shared.money.Money;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
@@ -81,6 +82,7 @@ class TransacoesWebTest {
     @MockitoBean UpdateTransaction editar;
     @MockitoBean DeleteTransaction excluir;
     @MockitoBean SearchTransactions buscar;
+    @MockitoBean CategorizeTransaction categorizar;
 
     private static Transaction transacao() {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED, QUANDO,

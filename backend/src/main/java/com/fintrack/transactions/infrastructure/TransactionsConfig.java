@@ -2,11 +2,14 @@ package com.fintrack.transactions.infrastructure;
 
 import com.fintrack.accounts.application.port.in.FindAccount;
 import com.fintrack.accounts.application.port.in.MoveBalance;
+import com.fintrack.categories.application.port.in.Categorizer;
 import com.fintrack.categories.application.port.in.FindCategory;
+import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.transactions.application.TransactionSearchService;
 import com.fintrack.transactions.application.TransactionService;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
@@ -37,13 +40,13 @@ class TransactionsConfig {
             return new TransactionStoreJdbc(jdbc);
         }
 
-        /** Uma instância para as quatro portas de transação. */
+        /** Uma instância para as cinco portas de transação. */
         @Bean
         TransactionService transactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
-                LockCategory categorias, FindProfile perfis, TrilhaDeAuditoria trilha, Clock clock,
-                PlatformTransactionManager gerente) {
-            return new TransactionService(transacoes, contas, saldos, categorias, perfis, trilha, clock,
-                    new TransactionTemplate(gerente));
+                LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
+                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager gerente) {
+            return new TransactionService(transacoes, contas, saldos, categorias, motor, aprendizado, perfis, trilha,
+                    clock, new TransactionTemplate(gerente));
         }
 
         @Bean
@@ -93,6 +96,13 @@ class TransactionsConfig {
 
         @Bean
         UpdateTransaction updateTransaction() {
+            return comando -> {
+                throw new UnsupportedOperationException(SEM_BANCO);
+            };
+        }
+
+        @Bean
+        CategorizeTransaction categorizeTransaction() {
             return comando -> {
                 throw new UnsupportedOperationException(SEM_BANCO);
             };

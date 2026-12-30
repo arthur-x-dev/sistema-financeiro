@@ -100,6 +100,142 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/transactions/{id}/category:
+    put:
+      tags:
+      - transaction-controller
+      summary: Corrige a categoria de uma transação sua e aprende com a escolha
+      description: "Exige no If-Match a versão lida e não move o saldo. As próximas\
+        \ sem categoria, com o mesmo estabelecimento ou, sem ele, com a mesma descriç\
+        ão, nascem com a escolhida; as anteriores não mudam, e as regras que você\
+        \ escreveu também não."
+      operationId: categorizarTransacao
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da transação.
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        description: "O valor da ETag da última leitura da transação, com as aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategorizeTransactionRequest"
+            examples:
+              correcao:
+                description: correcao
+                value:
+                  categoryId: 01940000-0000-7000-8000-000000000002
+        required: true
+      responses:
+        "200":
+          description: Categoria corrigida; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionResponse"
+              examples:
+                transacao:
+                  description: transacao
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c
+                    accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    amount:
+                      amount: "54.90"
+                      currency: BRL
+                    direction: DEBIT
+                    status: POSTED
+                    bookedAt: 2026-01-10T12:00:00Z
+                    description: Compra no mercado
+                    merchantName: Mercado
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    categorySource: USER
+                    origin: MANUAL
+                    international: false
+                    version: 1
+                    createdAt: 2026-01-15T12:00:00Z
+        "400":
+          description: "Corpo, id, If-Match ou categoria inválidos."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transactions/exemplo-invalido/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: Não há transação com este identificador para quem pediu.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: Versão desatualizada.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/users/me/data-exports:
     post:
       tags:
@@ -527,7 +663,8 @@ paths:
       tags:
       - transaction-controller
       summary: Lança uma transação manual
-      description: Cria a transação efetivada e move o saldo da conta na mesma operação.
+      description: "Cria a transação efetivada e move o saldo da conta na mesma operaç\
+        ão. Sem categoryId, a categoria vem das suas regras, quando alguma serve."
       operationId: criarTransacao
       requestBody:
         content:
@@ -3371,6 +3508,111 @@ components:
       - status
       - title
       - type
+    CategorizeTransactionRequest:
+      type: object
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+      required:
+      - categoryId
+    Money:
+      type: object
+      properties:
+        amount:
+          type: string
+        currency:
+          type: string
+      required:
+      - amount
+      - currency
+    TransactionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+          description: Conta do lançamento.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda da conta."
+        direction:
+          type: string
+          description: CREDIT soma ao saldo da conta; DEBIT subtrai.
+          enum:
+          - CREDIT
+          - DEBIT
+        status:
+          type: string
+          description: Situação; o lançamento manual nasce efetivado (POSTED).
+          enum:
+          - PENDING
+          - POSTED
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
+            \ de hoje no fuso do perfil."
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+        merchantName:
+          type: string
+          description: "Estabelecimento, de 1 a 100 caracteres."
+        categoryId:
+          type: string
+          format: uuid
+          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
+            \ não é aceita."
+        categorySource:
+          type: string
+          description: Quem escolheu a categoria; NONE sem categoria.
+          enum:
+          - RULE
+          - LEARNED
+          - USER
+          - NONE
+        origin:
+          type: string
+          description: De onde veio a transação.
+          enum:
+          - MANUAL
+          - OFX
+          - CSV
+          - AGGREGATOR
+        notes:
+          type: string
+          description: "Nota livre, até 500 caracteres."
+        international:
+          type: boolean
+          description: Se é uma compra internacional; o padrão é false.
+        version:
+          type: integer
+          format: int64
+          description: "Versão da transação, a mesma da ETag."
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando a transação foi criada.
+      required:
+      - accountId
+      - amount
+      - bookedAt
+      - categorySource
+      - createdAt
+      - description
+      - direction
+      - id
+      - international
+      - origin
+      - status
+      - version
     DataExportPasswordRequest:
       type: object
       properties:
@@ -3521,101 +3763,6 @@ components:
       - bookedAt
       - description
       - direction
-    Money:
-      type: object
-      properties:
-        amount:
-          type: string
-        currency:
-          type: string
-      required:
-      - amount
-      - currency
-    TransactionResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        accountId:
-          type: string
-          format: uuid
-          description: Conta do lançamento.
-        amount:
-          $ref: "#/components/schemas/Money"
-          description: "Valor, maior que zero e na moeda da conta."
-        direction:
-          type: string
-          description: CREDIT soma ao saldo da conta; DEBIT subtrai.
-          enum:
-          - CREDIT
-          - DEBIT
-        status:
-          type: string
-          description: Situação; o lançamento manual nasce efetivado (POSTED).
-          enum:
-          - PENDING
-          - POSTED
-        bookedAt:
-          type: string
-          format: date-time
-          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
-            \ de hoje no fuso do perfil."
-        description:
-          type: string
-          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
-            o retirados."
-        merchantName:
-          type: string
-          description: "Estabelecimento, de 1 a 100 caracteres."
-        categoryId:
-          type: string
-          format: uuid
-          description: "Categoria; EXPENSE só em DEBIT, INCOME só em CREDIT, e TRANSFER\
-            \ não é aceita."
-        categorySource:
-          type: string
-          description: Quem escolheu a categoria; NONE sem categoria.
-          enum:
-          - RULE
-          - LEARNED
-          - USER
-          - NONE
-        origin:
-          type: string
-          description: De onde veio a transação.
-          enum:
-          - MANUAL
-          - OFX
-          - CSV
-          - AGGREGATOR
-        notes:
-          type: string
-          description: "Nota livre, até 500 caracteres."
-        international:
-          type: boolean
-          description: Se é uma compra internacional; o padrão é false.
-        version:
-          type: integer
-          format: int64
-          description: "Versão da transação, a mesma da ETag."
-        createdAt:
-          type: string
-          format: date-time
-          description: Quando a transação foi criada.
-      required:
-      - accountId
-      - amount
-      - bookedAt
-      - categorySource
-      - createdAt
-      - description
-      - direction
-      - id
-      - international
-      - origin
-      - status
-      - version
     CreateCategoryRuleRequest:
       type: object
       properties:

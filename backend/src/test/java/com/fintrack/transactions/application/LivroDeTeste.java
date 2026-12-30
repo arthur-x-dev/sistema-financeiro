@@ -2,7 +2,9 @@ package com.fintrack.transactions.application;
 
 import com.fintrack.accounts.application.port.in.AccountView;
 import com.fintrack.accounts.domain.AccountType;
+import com.fintrack.categories.application.port.in.Categorizer;
 import com.fintrack.categories.application.port.in.Category;
+import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.money.Money;
 import com.fintrack.transactions.application.port.in.Transaction;
@@ -47,6 +49,11 @@ final class LivroDeTeste implements TransactionStore {
     final List<String> passos = new ArrayList<>();
     final List<EventoDeAuditoria> auditados = new ArrayList<>();
     UUID contaSumida;
+    /** M-0052: o que o motor responde, e o que ele e o aprendizado receberam. */
+    Categorizer.Match sugestao;
+    final List<Categorizer.Text> consultados = new ArrayList<>();
+    final List<Category.Kind> tiposPedidos = new ArrayList<>();
+    final List<LearnCategory.Command> ensinados = new ArrayList<>();
     String fuso = "America/Sao_Paulo";
     private boolean emTransacao;
 
@@ -64,7 +71,15 @@ final class LivroDeTeste implements TransactionStore {
 
     TransactionService servico(Clock relogio) {
         return new TransactionService(this, (dono, id) -> conta(dono, id), (dono, id, delta) -> mover(dono, id, delta),
-                (dono, id) -> categoria(dono, id), id -> Optional.of(new UserProfile(id, "test@exemplo.com", "Teste",
+                (dono, id) -> categoria(dono, id), (texto, tipo) -> {
+                    passo("motor");
+                    consultados.add(texto);
+                    tiposPedidos.add(tipo);
+                    return Optional.ofNullable(sugestao);
+                }, comando -> {
+                    passo("regra");
+                    ensinados.add(comando);
+                }, id -> Optional.of(new UserProfile(id, "test@exemplo.com", "Teste",
                         List.of("USER"), "pt-BR", fuso, 0)),
                 evento -> {
                     passo("trilha");

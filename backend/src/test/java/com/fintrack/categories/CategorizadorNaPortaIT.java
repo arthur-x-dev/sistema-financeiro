@@ -9,13 +9,16 @@ import com.fintrack.categories.application.port.in.CreateCategoryRule;
 import com.fintrack.categories.application.port.in.Category;
 import com.fintrack.categories.application.port.in.DeleteCategory;
 import com.fintrack.categories.application.port.in.DeleteCategoryRule;
+import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.testsupport.IntegrationTest;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** M-0051: o motor que a M-0052 chamará, com o banco de verdade. */
+/** M-0051 e M-0052: o motor e o aprendizado que o lançamento chama, com o banco de verdade. */
 @IntegrationTest
 class CategorizadorNaPortaIT {
 
@@ -33,6 +36,9 @@ class CategorizadorNaPortaIT {
 
     @Autowired
     DeleteCategory excluiCategoria;
+
+    @Autowired
+    LearnCategory aprendizado;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -56,7 +62,8 @@ class CategorizadorNaPortaIT {
     }
 
     private java.util.Optional<UUID> categoriaDe(UUID dono, String descricao) {
-        return motor.categorize(new Categorizer.Text(dono, null, descricao)).map(Categorizer.Match::categoryId);
+        return motor.categorize(new Categorizer.Text(dono, null, descricao), Category.Kind.EXPENSE)
+                .map(Categorizer.Match::categoryId);
     }
 
     @Test
@@ -94,5 +101,86 @@ class CategorizadorNaPortaIT {
                 .isEqualTo("50%_a\\b");
         assertThat(categoriaDe(ana, "cupom 50%_a\\b fim")).contains(c);
         assertThat(categoriaDe(ana, "cupom 500xa\\b")).isEmpty();
+    }
+
+    private void aprender(UUID dono, String estabelecimento, UUID categoria) {
+        aprendizado.learn(new LearnCategory.Command(dono, estabelecimento, "Teste Compra", categoria, "203.0.113.7"));
+    }
+
+    private List<Map<String, Object>> regrasDe(UUID dono) {
+        return jdbc.queryForList("select id, source, match_field, match_type, pattern, category_id, priority, "
+                + "hit_count, version, deleted_at is null as viva from category_rules where user_id = ? order by id",
+                dono);
+    }
+
+    @Test
+    void deve_pular_no_banco_a_regra_cuja_categoria_nao_serve_a_direcao() {
+        // prova: o tipo vem da categoria gravada · mata: tipo não lido; categoria do sistema não encontrada
+        UUID ana = usuario();
+        UUID gasto = categoria(ana);
+        UUID salario = UUID.fromString("01940000-0000-7000-8000-000000000013");
+        criacao.create(new CreateCategoryRule.Command(ana, CategoryRule.MatchField.DESCRIPTION,
+                CategoryRule.MatchType.CONTAINS, "firma", salario, 0, "203.0.113.7"));
+        regra(ana, "firma azul", gasto);
+        Categorizer.Text texto = new Categorizer.Text(ana, null, "Firma Azul");
+
+        assertThat(motor.categorize(texto, Category.Kind.EXPENSE)).map(Categorizer.Match::categoryId).contains(gasto);
+        assertThat(motor.categorize(texto, Category.Kind.INCOME)).map(Categorizer.Match::categoryId).contains(salario);
+    }
+
+    @Test
+    void deve_trocar_a_categoria_da_regra_aprendida_em_vez_de_repetir() {
+        // prova: uma regra por condição, trocada no próprio comando · mata: insert simples (409); «do nothing»; regra
+        // nova a cada correção; versão que não sobe na troca ou que sobe sem troca
+        UUID ana = usuario();
+        UUID primeira = categoria(ana);
+        UUID segunda = categoria(ana);
+
+        aprender(ana, "Padaria  Azul", primeira);
+        Map<String, Object> nascida = regrasDe(ana).getFirst();
+        assertThat(nascida).containsEntry("source", "LEARNED").containsEntry("match_field", "MERCHANT")
+                .containsEntry("match_type", "EQUALS").containsEntry("pattern", "padaria azul")
+                .containsEntry("category_id", primeira).containsEntry("priority", 100)
+                .containsEntry("hit_count", 0).containsEntry("version", 0L);
+
+        aprender(ana, "PADARIA AZUL", segunda);
+        aprender(ana, "padaria azul", segunda);
+
+        assertThat(regrasDe(ana)).singleElement().satisfies(r -> assertThat(r)
+                .containsEntry("id", nascida.get("id")).containsEntry("category_id", segunda)
+                .containsEntry("version", 1L));
+        assertThat(jdbc.queryForList("select action from audit_log where entity_type = 'category_rule' "
+                + "and entity_id = ? order by id", String.class, nascida.get("id")))
+                .containsExactly("CATEGORY_RULE_CREATED", "CATEGORY_RULE_UPDATED");
+    }
+
+    @Test
+    void nao_deve_alterar_a_regra_que_a_pessoa_escreveu_com_a_mesma_condicao() {
+        // prova: G1 da M-0051, a chave ignora a origem · mata: «do update» sem olhar a origem; regra aprendida ao lado
+        UUID ana = usuario();
+        UUID dela = categoria(ana);
+        UUID outra = categoria(ana);
+        criacao.create(new CreateCategoryRule.Command(ana, CategoryRule.MatchField.MERCHANT,
+                CategoryRule.MatchType.EQUALS, "padaria azul", dela, 7, "203.0.113.7"));
+        List<Map<String, Object>> antes = regrasDe(ana);
+
+        aprender(ana, "Padaria Azul", outra);
+
+        assertThat(regrasDe(ana)).isEqualTo(antes);
+    }
+
+    @Test
+    void deve_aprender_de_novo_depois_de_a_pessoa_excluir_a_regra() {
+        // prova: a excluída não bloqueia nem é reanimada · mata: «on conflict» sobre chave que inclui as excluídas;
+        // update que ressuscita a linha excluída
+        UUID ana = usuario();
+        UUID c = categoria(ana);
+        aprender(ana, "Padaria Azul", c);
+        UUID antiga = (UUID) regrasDe(ana).getFirst().get("id");
+        exclusao.delete(new DeleteCategoryRule.Command(ana, antiga, "203.0.113.7"));
+
+        aprender(ana, "Padaria Azul", c);
+
+        assertThat(regrasDe(ana)).extracting(r -> r.get("viva")).containsExactly(false, true);
     }
 }

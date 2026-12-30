@@ -28,6 +28,7 @@ import com.fintrack.auth.application.port.in.RequestOwnDataExport;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.SearchTransactions;
@@ -128,7 +129,7 @@ class AcceptNaoAtendidoWebTest {
             if (padrao.equals("/api/v1/auth/refresh")) {
                 pedido.cookie(new Cookie("fintrack_rt", "test-refresh-apresentado"));
             }
-            if (metodo.equals("PATCH")) {
+            if (metodo.equals("PATCH") || padrao.endsWith("/category")) {
                 pedido.header(HttpHeaders.IF_MATCH, "\"1\"");
             }
             return pedido;
@@ -196,7 +197,9 @@ class AcceptNaoAtendidoWebTest {
                      "categoryId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}""", true),
             rota("PATCH", "/api/v1/category-rules/{id}", """
                     {"priority": 1}""", true),
-            rota("DELETE", "/api/v1/category-rules/{id}", null, false));
+            rota("DELETE", "/api/v1/category-rules/{id}", null, false),
+            rota("PUT", "/api/v1/transactions/{id}/category", """
+                    {"categoryId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}""", true));
 
     @Autowired
     MockMvc mvc;
@@ -242,6 +245,7 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.categories.application.port.in.UpdateCategoryRule editarRegra;
     @MockitoBean com.fintrack.categories.application.port.in.DeleteCategoryRule excluirRegra;
     @MockitoBean SearchTransactions buscarTransacoes;
+    @MockitoBean CategorizeTransaction categorizarTransacao;
 
     private void valeOBearer() {
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
@@ -254,7 +258,7 @@ class AcceptNaoAtendidoWebTest {
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
                         lancar, lerTransacao, editarTransacao, excluirTransacao,
-                        listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes)
+                        listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }
