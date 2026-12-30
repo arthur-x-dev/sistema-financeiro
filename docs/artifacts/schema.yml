@@ -1,10 +1,10 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V9 (M-0014, 2026-12-28): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V10 (M-0047, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
-# índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8) e os pedidos de
-# exportação dos próprios dados (V9).
-versao_do_esquema: 9
+# índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
+# exportação dos próprios dados (V9) e as instituições e contas (V10).
+versao_do_esquema: 10
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -24,6 +24,8 @@ migrations:
     arquivo: V8__um_consentimento_vigente_por_finalidade.sql
   - versao: 9
     arquivo: V9__exportacao_de_dados.sql
+  - versao: 10
+    arquivo: V10__instituicoes_e_contas.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -203,3 +205,57 @@ tabelas:
         parcial: status = 'PENDING'
       - nome: ix_data_exports_user
         colunas: [user_id]
+  institutions:
+    descricao: >-
+      Instituições que uma conta pode apontar; dado do sistema, com as oito carregadas pela própria V10. ispb fica nulo até
+      ser conferido na fonte oficial. A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do
+      esquema); TRUNCATE, ninguém.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      name: {tipo: text, nulo: false}
+      ispb: {tipo: char(8), nulo: true}
+      logo_url: {tipo: text, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+    chave_primaria: [id]
+    indices:
+      - nome: uq_institutions_name
+        colunas: [name]
+        unico: true
+  accounts:
+    descricao: >-
+      Contas e cartões de cada usuário, com exclusão lógica. balance nasce igual a opening_balance e só muda por UPDATE
+      relativo. number_masked guarda os 4 últimos dígitos, nunca o número. type é CHECKING, SAVINGS, CREDIT_CARD,
+      INVESTMENT, CASH ou OTHER; credit_limit (positivo), closing_day e due_day (1 a 31) só existem em CREDIT_CARD. As
+      chaves estrangeiras são ON DELETE RESTRICT: o expurgo apaga as contas antes do usuário.
+      A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do esquema); TRUNCATE, ninguém.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      user_id: {tipo: uuid, nulo: false, referencia: users.id}
+      institution_id: {tipo: uuid, nulo: true, referencia: institutions.id}
+      type: {tipo: text, nulo: false}
+      name: {tipo: text, nulo: false}
+      number_masked: {tipo: text, nulo: true}
+      opening_balance: {tipo: "numeric(19,4)", nulo: false}
+      balance: {tipo: "numeric(19,4)", nulo: false}
+      balance_currency: {tipo: char(3), nulo: false}
+      balance_updated_at: {tipo: timestamptz, nulo: false}
+      credit_limit: {tipo: "numeric(19,4)", nulo: true}
+      closing_day: {tipo: smallint, nulo: true}
+      due_day: {tipo: smallint, nulo: true}
+      created_at: {tipo: timestamptz, nulo: false}
+      updated_at: {tipo: timestamptz, nulo: false}
+      created_by: {tipo: uuid, nulo: true}
+      version: {tipo: bigint, nulo: false}
+      deleted_at: {tipo: timestamptz, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ix_accounts_user_ativas
+        colunas: [user_id]
+        parcial: deleted_at IS NULL
+      - nome: ix_accounts_user
+        colunas: [user_id]
+      - nome: ix_accounts_institution
+        colunas: [institution_id]

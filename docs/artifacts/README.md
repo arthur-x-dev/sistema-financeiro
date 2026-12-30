@@ -18,9 +18,11 @@ Desde a M-0006 o `api.yml` tem rota de produto (`POST /api/v1/auth/register`; de
 bearer; e, desde a M-0009, `POST /api/v1/auth/logout`; e, desde a M-0012,
 `PATCH /api/v1/users/me` e `PUT /api/v1/users/me/password`; e, desde a M-0013,
 `GET` e `POST /api/v1/users/me/consents` e `DELETE /api/v1/users/me/consents/{purpose}`; e, desde a M-0014,
-`POST /api/v1/users/me/data-exports` e `GET /api/v1/users/me/data-exports/{id}`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
-descreve até a V9 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
-`password_reset_tokens`, `revoked_access_tokens` e `data_exports`).
+`POST /api/v1/users/me/data-exports` e `GET /api/v1/users/me/data-exports/{id}`;
+e, desde a M-0047, `GET /api/v1/institutions`, `GET` e `POST /api/v1/accounts` e `GET`, `PATCH` e
+`DELETE /api/v1/accounts/{id}`) e o esquema único de erro (`Problema`, em `application/problem+json`), e o `schema.yml`
+descreve até a V10 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consents`, `refresh_tokens`,
+`password_reset_tokens`, `revoked_access_tokens`, `data_exports`, `institutions` e `accounts`).
 
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
