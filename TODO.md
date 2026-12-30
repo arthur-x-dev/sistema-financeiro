@@ -110,6 +110,7 @@
   413 do `MaxUploadSizeExceededException`, e o `MultipartIT` atualizado.
 - [x] **M-0042** (erro sem corpo com `Accept` ilegível): fechada CONFORME no 1º confronto em 2026-12-29. Todo erro sai em
   `application/problem+json`, seja qual for o `Accept`.
+- [x] **M-0051** (regras de categoria e motor): fechada CONFORME em 2026-12-30.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
 - [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
