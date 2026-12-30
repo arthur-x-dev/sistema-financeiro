@@ -361,6 +361,17 @@ class ContratoPublicadoTest {
     }
 
     @Test
+    void deve_dizer_o_que_a_importada_recusa_e_aceita() {
+        // prova (M-0066): o contrato conta a regra da importada · mata: api.yml sem a mudança de comportamento
+        Map<String, Object> editar = operacoes().get("PATCH /api/v1/transactions/{id}");
+        assertThat(String.valueOf(editar.get("description"))).containsIgnoringCase("importada");
+        assertThat(String.valueOf(mapa(mapa(editar.get("responses")).get("409")).get("description")))
+                .containsIgnoringCase("importada");
+        String correcao = String.valueOf(operacoes().get("PUT /api/v1/transactions/{id}/category").get("description"));
+        assertThat(correcao).containsIgnoringCase("importada").containsIgnoringCase("transferência");
+    }
+
+    @Test
     void deve_dizer_na_correcao_quando_a_proxima_nao_nasce_com_a_categoria_escolhida() {
         // prova (M-0058): a promessa «as próximas nascem com a escolhida» sai com as três exceções do código · mata:
         // o texto sem a exceção, sem a regra da pessoa que também casa, sem o mínimo de 3 ou sem o sentido oposto

@@ -74,4 +74,28 @@ class MigracaoSobreDadosIT {
         assertThat(linhas(banco, "select count(*) from accounts where bank_connection_id is null "
                 + "and external_id is null")).containsExactly("1");
     }
+
+    @Test
+    void deve_preservar_as_transacoes_existentes_como_manuais_ao_chegar_na_v19() throws SQLException {
+        // prova: a V19 altera transactions com dado · mata: coluna NOT NULL; CHECK que a linha antiga (manual, apagada,
+        // parcela, perna) não cumpre; índice único que colide nos nulos; update no que havia
+        DataSource banco = BancoDescartavel.migradoAte("14");
+        try (Connection c = banco.getConnection(); Statement s = c.createStatement()) {
+            s.execute(Repo.ler(Repo.doRepositorio("backend/src/test/resources/db/dados/V14__transacoes.sql")));
+        }
+        String foto = "select concat_ws('|', id, user_id, account_id, amount, direction, status, origin, booked_at, "
+                + "description, version, updated_at, deleted_at, transfer_group_id, installment_number) "
+                + "from transactions order by id";
+        List<String> antes = linhas(banco, foto);
+        assertThat(antes).hasSize(6);
+
+        Flyway.configure().dataSource(banco).locations("classpath:db/migration").cleanDisabled(true).load().migrate();
+
+        assertThat(linhas(banco, foto)).isEqualTo(antes);
+        assertThat(linhas(banco, "select count(*) from transactions where bank_connection_id is null "
+                + "and external_id is null and withdrawn_at is null and duplicate_dismissed_at is null"))
+                .containsExactly("6");
+        assertThat(linhas(banco, "select count(*) from pg_indexes where indexname in "
+                + "('ux_transactions_external', 'ux_transactions_file_external')")).containsExactly("2");
+    }
 }

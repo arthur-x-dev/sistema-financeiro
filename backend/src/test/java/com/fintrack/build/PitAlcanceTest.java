@@ -33,7 +33,9 @@ class PitAlcanceTest {
     @ValueSource(strings = {"shared.paging", "shared.problem", "shared.audit", "users", "accounts", "categories",
             "transactions", "integrations",
             // M-0061 (ADR-0002, emenda de 2026-12-30): o que garante que nenhuma mensagem se perde
-            "shared.outbox", "shared.messaging"})
+            "shared.outbox", "shared.messaging",
+            // M-0066: o normalizador mudou para shared.text
+            "shared.text"})
     void deve_mirar_o_pacote_quando_o_pit_roda_inteiro(String pacote) throws Exception {
         // prova: o noturno mede o pacote · mata: alvo ausente do `targetClasses`
         assertThat(doPit("targetClasses")).contains("com.fintrack." + pacote + ".*");
@@ -70,6 +72,7 @@ class PitAlcanceTest {
         "shared.outbox.OutboxRelay, false",
         "shared.outbox.OutboxEvent, false",
         "shared.messaging.RetryDelays, false",
+        "shared.text.TextNormalizer, false",
         // M-0059 (D3 da Fase 3): integrations inteiro, com a mesma exclusão
         "integrations.infrastructure.sync.SyncStoreJdbc, true",
         "integrations.infrastructure.crypto.CredentialCipherConfig, true",
@@ -132,6 +135,8 @@ class PitAlcanceTest {
             "shared.money.Money",
             // M-0061
             "shared.outbox.OutboxRelay", "shared.messaging.RetryDelays",
+            // M-0066
+            "shared.text.TextNormalizer",
             // M-0059: o gate enxerga integrations fora de `domain`
             "integrations.domain.ConnectionStatus", "integrations.infrastructure.crypto.AesGcmCredentialCipher",
             // os que o gate já via continuam vistos
