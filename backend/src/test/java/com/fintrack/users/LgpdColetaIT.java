@@ -61,7 +61,13 @@ class LgpdColetaIT {
                     "created_at", "updated_at", "created_by", "version", "deleted_at")),
             Map.entry("tags", Set.of("id", "user_id", "name", "created_at", "updated_at", "created_by", "version",
                     "deleted_at")),
-            Map.entry("transaction_tags", Set.of("transaction_id", "tag_id", "user_id")));
+            Map.entry("transaction_tags", Set.of("transaction_id", "tag_id", "user_id")),
+            // M-0064: a referência do provedor e o nome da chave saem; a credencial (bytea) e o sync_token, não
+            Map.entry("bank_connections", Set.of("id", "user_id", "institution_id", "provider",
+                    "provider_connection_ref", "status", "status_reason", "credentials_key_id", "consent_expires_at",
+                    "last_synced_at", "next_sync_at", "sync_locked_until", "sync_again", "sync_requested_at",
+                    "sync_failures", "sync_skipped_items", "created_at", "updated_at", "created_by", "version",
+                    "deleted_at")));
 
     @BeforeAll
     static void migrar() {
@@ -132,6 +138,12 @@ class LgpdColetaIT {
                 + "values (?, ?, 'Teste Tag', now(), now(), 0)", tag, dono);
         jdbc.update("insert into transaction_tags (transaction_id, tag_id, user_id) values (?, ?, ?)", transacao, tag,
                 dono);
+        UUID conexao = UUID.randomUUID();
+        String cifrado = "test-credencial-cifrada-" + conexao;
+        jdbc.update("insert into bank_connections (id, user_id, provider, provider_connection_ref, status, "
+                + "credentials_enc, credentials_key_id, sync_token, sync_locked_until, created_at, updated_at, version) "
+                + "values (?, ?, 'simulado', ?, 'ACTIVE', convert_to(?, 'UTF8'), 'test-kid', ?, now(), now(), now(), 0)",
+                conexao, dono, "test-ref-" + conexao, cifrado, semente2);
         UUID anexo = UUID.randomUUID();
         jdbc.update("insert into attachments (id, user_id, transaction_id, storage_key, file_name, content_type, "
                 + "size_bytes, sha256, created_at, updated_at, version) values (?, ?, ?, ?, 'teste.pdf', "
@@ -146,8 +158,9 @@ class LgpdColetaIT {
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
                         transacao.toString(), regra.toString(), tag.toString(), anexo.toString(),
-                        recorrencia.toString()),
-                List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
+                        recorrencia.toString(), conexao.toString()),
+                List.of(cifrado, HexFormat.of().formatHex(cifrado.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }
 

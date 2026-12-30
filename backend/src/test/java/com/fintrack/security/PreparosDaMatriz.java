@@ -92,6 +92,7 @@ public final class PreparosDaMatriz {
     private static final String ANEXOS = TRANSACOES + "/{id}/attachments";
 
     private static final String RECORRENCIAS = "/api/v1/recurrences";
+    private static final String CONEXOES = "/api/v1/bank-connections";
     /** A primeira data é longe o bastante para o relógio da suíte não a alcançar, e dentro dos 5 anos. */
     private static final Map<String, Object> RECORRENCIA = Map.of("accountId", "{id}", "amount",
             Map.of("amount", "1.00", "currency", "BRL"), "direction", "DEBIT", "description", "Teste Matriz",
@@ -177,7 +178,14 @@ public final class PreparosDaMatriz {
             Map.entry("PATCH " + RECORRENCIAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
                     PreparosDaMatriz::recorrenciaCriada, Map.of("description", "Teste Nova"))),
             Map.entry("DELETE " + RECORRENCIAS + "/{id}",
-                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::recorrenciaCriada, null)));
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::recorrenciaCriada, null)),
+            Map.entry("GET /api/v1/integrations/providers", new Preparo(Posse.PROPRIO, semNada(), null)),
+            Map.entry("GET " + CONEXOES,
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::conexaoCriada, null)),
+            Map.entry("POST " + CONEXOES,
+                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::consentimentoVigente, Map.of())),
+            Map.entry("GET " + CONEXOES + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::conexaoCriada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -276,6 +284,16 @@ public final class PreparosDaMatriz {
         String concedidoEm = r.jsonPath().getString("grantedAt");
         assertThat(concedidoEm).isNotBlank();
         return new Recurso(Map.of("purpose", "BANK_SHARING"), Map.of(), null, concedidoEm);
+    }
+
+    /** M-0064: precisa do agregador ligado ({@code ComAgregador}) e do consentimento. */
+    private static Recurso conexaoCriada(ApiClient api, String token) {
+        consentimentoVigente(api, token);
+        Response r = api.requisicao().header("Authorization", "Bearer " + token).contentType("application/json")
+                .body("{}").post(CONEXOES);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        String id = r.jsonPath().getString("id");
+        return new Recurso(Map.of("id", id), Map.of(), CONEXOES + "/" + id, id);
     }
 
     /** M-0048: não há GET por id; o dono a vê na lista, que cabe numa página com as do sistema. */

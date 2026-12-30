@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.FilterType;
 import org.springframework.core.env.MapPropertySource;
 
 /**
@@ -33,7 +34,10 @@ public final class AgregadorDeTeste {
 
     /** {@code @TestConfiguration}: a varredura da aplicação real não a enxerga. */
     @TestConfiguration(proxyBeanMethods = false)
-    @ComponentScan(basePackages = "com.fintrack.integrations.infrastructure")
+    @ComponentScan(basePackages = "com.fintrack.integrations.infrastructure",
+            // M-0064: a fiação das conexões precisa de banco, e este contexto só tem o relógio e o Jackson
+            excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX,
+                    pattern = "com\\.fintrack\\.integrations\\.infrastructure\\.connections\\..*"))
     public static class Fiacao {
     }
 

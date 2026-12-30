@@ -101,7 +101,12 @@ public final class MatrizDeAutorizacao {
             new Linha("GET", "/api/v1/recurrences", Nivel.USER),
             new Linha("POST", "/api/v1/recurrences", Nivel.USER),
             new Linha("PATCH", "/api/v1/recurrences/{id}", Nivel.USER),
-            new Linha("DELETE", "/api/v1/recurrences/{id}", Nivel.USER));
+            new Linha("DELETE", "/api/v1/recurrences/{id}", Nivel.USER),
+            // M-0064: provedores e conexões bancárias (ADR-0001 seção 4)
+            new Linha("GET", "/api/v1/integrations/providers", Nivel.USER),
+            new Linha("GET", "/api/v1/bank-connections", Nivel.USER),
+            new Linha("POST", "/api/v1/bank-connections", Nivel.USER),
+            new Linha("GET", "/api/v1/bank-connections/{id}", Nivel.USER));
 
     /** {@code /error} é o despacho de erro do contêiner, não um endpoint do produto. */
     static final Set<String> IGNORADAS = Set.of("/error");

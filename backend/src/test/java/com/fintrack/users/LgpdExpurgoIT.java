@@ -132,6 +132,16 @@ class LgpdExpurgoIT {
                         + "now(), 'Teste', 'NONE', 'MANUAL', false, now(), now(), 0, ?, '2026-01-08')",
                         UUID.randomUUID(), id, conta, viva);
             }),
+            // M-0064: com instituição, sem instituição, excluída e revogada que ainda guarda a credencial
+            Map.entry("bank_connections", id -> {
+                String insert = "insert into bank_connections (id, user_id, institution_id, provider, status, "
+                        + "credentials_enc, credentials_key_id, created_at, updated_at, version, deleted_at) "
+                        + "values (?, ?, cast(? as uuid), 'simulado', ?, convert_to('test-cifrado', 'UTF8'), 'test-kid', "
+                        + "now(), now(), 0, case when ? then now() end)";
+                dono.update(insert, UUID.randomUUID(), id, "019b76da-a800-7000-8000-000000000001", "ACTIVE", false);
+                dono.update(insert, UUID.randomUUID(), id, null, "REVOKED", false);
+                dono.update(insert, UUID.randomUUID(), id, null, "PENDING", true);
+            }),
             Map.entry("consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, "
                     + "granted_at, created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
                     UUID.randomUUID(), id)),
