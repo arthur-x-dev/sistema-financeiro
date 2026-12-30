@@ -2,9 +2,9 @@
 id: M-0060
 titulo: Criar o conector simulado, a suíte de contrato do conector e a escolha por configuração
 origem: docs/fases/fase-3.md, seção «M-0060», com a decisão D1 (aprovada pelo Arthur em 2026-12-30) e docs/integrations.md
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 3c1483d
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/infrastructure/aggregator/**
   - backend/src/main/java/com/fintrack/integrations/infrastructure/IntegrationsConfig.java
