@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fintrack.testsupport.BancoProprio;
 import com.fintrack.testsupport.ChavesDeTeste;
 import com.fintrack.testsupport.RabbitAtrasDoProxy;
+import com.fintrack.testsupport.RabbitDeTeste;
 import com.fintrack.testsupport.RelogioDeTeste;
 import java.time.Duration;
 import java.util.Map;
@@ -98,10 +99,15 @@ class RabbitMudoIT {
             gravar();
         }
         int antes = saida.getAll().length();
+        // Visto por fora do proxy: a chegada ao broker é a prova de que há confirmação pendente quando a conexão cai.
+        RabbitDeTeste porFora = RabbitDeTeste.padraoDe(RabbitAtrasDoProxy.broker());
+        porFora.esvaziar("integrations.sync-requested");
         RabbitAtrasDoProxy.pendurar();
         try {
             CompletableFuture<Integer> rodada = CompletableFuture.supplyAsync(relay::publishPending);
-            Thread.sleep(1500);
+            Awaitility.await().atMost(Duration.ofSeconds(4))
+                    .until(() -> !porFora.esvaziar("integrations.sync-requested").isEmpty());
+            assertThat(rodada).as("a rodada espera a confirmação").isNotDone();
             RabbitAtrasDoProxy.derrubar();
 
             assertThat(rodada.get(30, TimeUnit.SECONDS)).isZero();
@@ -111,6 +117,8 @@ class RabbitMudoIT {
                     .singleElement().asString().contains("broker indisponivel");
         } finally {
             RabbitAtrasDoProxy.devolver();
+            // O broker é um só na classe: o caso vizinho não pode herdar as pendentes.
+            jdbc.update("delete from outbox_events");
         }
     }
 

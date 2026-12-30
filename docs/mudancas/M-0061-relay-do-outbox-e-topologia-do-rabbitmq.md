@@ -270,3 +270,41 @@ Um por vez, pelo `Edit`, com o `sha256sum` de volta ao de antes. Todos morreram.
 - Fila divergente sem `x-dead-letter-exchange` descarta o que for recusado (custo da G7).
 - Seguem sem caso: broker lento perto do prazo, ShedLock entre contêineres e alarme de memória do broker.
 - Não rodados aqui: `cover`, `mutation:diff`, `lint` e `api:check` (loop principal), nem os demais filtros da ficha.
+
+### 2026-12-30, segundo: CONFORME
+
+Os dois defeitos estão consertados (`eb09179..fd69fc6`, só em `arquivos:`; `a65f83b` grava o hash). Com uma ressalva, abaixo,
+que o Arthur pode preferir tratar como DIVERGE.
+
+- **Desligamento:** em 16 paradas, com um e com dois consumidores (um deles com 3 threads), com e sem o relay publicando,
+  nenhuma mensagem se perdeu nem foi à DLQ. Quinta tentativa cortada: volta à fila. Quinta que falha de verdade durante a
+  parada: DLQ, como deve. Consumidor que se interrompe: 5 tentativas e DLQ, sem reentrega sem fim.
+- **Por contêiner:** 30 mensagens em 3 threads, 6 delas com duas falhas e `interrupt()`: tentativas certas por mensagem, sem
+  correlação nem flag herdada.
+- **Canal:** com 2079 itens em 404 (mais que os 2047 canais de uma conexão), os 21 comandos entre eles saíram; recriada a
+  exchange, saiu o resto.
+
+**Ressalva (causa proposta `I`):** na quinta tentativa, o consumidor cortado pela parada que **não** leva a
+`InterruptedException` como causa (restaura a flag e lança a sua, ou lança `InterruptedIOException`) é tratado como esgotado:
+o log diz «recusada para a dlq» e, em 1 de 8 sondas, a mensagem foi à DLQ; nas outras voltou porque o canal fechou antes.
+Antes da quinta, volta à fila. Ainda não há consumidor. **Conserto sugerido, não provado:** com o contêiner parando, olhar
+também `Thread.currentThread().isInterrupted()` no recuperador (o `InterruptedIOException` sem a flag pede o tipo na lista).
+Sem caso: o desfecho é uma corrida.
+
+**Emenda dos testes:** `RetryEDlqIT` ganhou o consumidor que se interrompe e as duas quintas tentativas na parada; os dois
+casos de devolução passaram a exigir o registro «devolvida», porque só a fila deixava passar, por corrida, o código sem a
+marca da interrupção. `OutboxRelayIT` ganhou os canais. No `RabbitMudoIT`, o `Thread.sleep` (R10) virou a espera pela
+mensagem chegar ao broker, e o caso apaga as pendentes que deixava para o vizinho. `RetryEDlqIT`, `OutboxRelayIT`,
+`RabbitMudoIT` e `ArchitectureRulesTest`: 49/49.
+
+**Mutantes** (um por vez; `sha256sum` de volta ao de antes):
+
+| Mutante | Quem matou |
+|---|---|
+| sem a marca da interrupção na espera | o caso do desligamento (só depois de exigir o registro) |
+| sem limpar a flag do consumidor | o do consumidor que se interrompe |
+| parando, devolver tudo à fila | o da quinta que falha de verdade |
+| sem olhar a `InterruptedException` na cadeia | o da quinta cortada |
+| canal fechado contado como broker fora | o do canal, no `OutboxRelayIT` |
+
+Não rodados aqui: `cover`, `mutation:diff`, `lint` e `api:check`, nem os demais filtros da ficha.

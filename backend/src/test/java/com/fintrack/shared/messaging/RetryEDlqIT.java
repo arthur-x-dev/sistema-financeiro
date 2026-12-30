@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -208,7 +210,7 @@ class RetryEDlqIT {
 
     @Test
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
-    void deve_devolver_a_fila_a_mensagem_interrompida_pelo_desligamento() {
+    void deve_devolver_a_fila_a_mensagem_interrompida_pelo_desligamento(CapturedOutput saida) {
         // prova: a 5.ª tentativa não foi gasta e a falha não é da mensagem, então o deploy não cria morta · mata:
         // recuperador que manda à DLQ a espera interrompida
         String id = enviar(n -> {
@@ -224,6 +226,74 @@ class RetryEDlqIT {
         assertThat(rabbit.esvaziar(FILA + ".dlq")).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
         assertThat(rabbit.esperar(FILA, 1, Duration.ofSeconds(10)))
                 .extracting(m -> m.getProps().getMessageId()).containsExactly(id);
+        // A fila pode salvar por corrida (o canal fecha antes da recusa); o registro diz o que foi decidido.
+        assertThat(saida).contains("devolvida a fila: id=" + id).doesNotContain("recusada para a dlq: id=" + id);
+    }
+
+    @Test
+    void deve_gastar_as_5_tentativas_do_consumidor_que_se_interrompe() {
+        // prova: `interrupt()` do próprio consumidor, com o contêiner ativo, não é parada · mata: flag que fica na
+        // thread, derruba a espera e devolve a mensagem sem fim
+        String id = enviar(n -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("test-interrompe-a-si");
+        });
+
+        naDlq(id);
+
+        assertThat(consumidor.tentativas(id)).hasSize(5);
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void deve_devolver_a_fila_a_quinta_tentativa_que_a_parada_interrompe(CapturedOutput saida) {
+        // prova: a última tentativa cortada no meio não foi gasta · mata: olhar só a interrupção na espera
+        var nuncaAbre = new CountDownLatch(1);
+        String id = enviar(n -> {
+            if (n == 5) {
+                try {
+                    nuncaAbre.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException("test-cortada", e);
+                }
+            }
+            throw new IllegalStateException("test-sempre-falha");
+        });
+        Awaitility.await().atMost(ATE).pollInterval(Duration.ofMillis(100))
+                .until(() -> consumidor.tentativas(id).size() == 5);
+
+        contexto.stop();
+
+        assertThat(rabbit.esvaziar(FILA + ".dlq")).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
+        assertThat(rabbit.esperar(FILA, 1, Duration.ofSeconds(10)))
+                .extracting(m -> m.getProps().getMessageId()).containsExactly(id);
+        // A fila pode salvar por corrida (o canal fecha antes da recusa); o registro diz o que foi decidido.
+        assertThat(saida).contains("devolvida a fila: id=" + id).doesNotContain("recusada para a dlq: id=" + id);
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void deve_mandar_a_dlq_a_quinta_tentativa_que_falha_de_verdade_durante_a_parada() {
+        // prova: esgotou sem ser interrompida, mesmo parando · mata: devolver à fila tudo o que falha na parada
+        var parando = new CountDownLatch(1);
+        String id = enviar(n -> {
+            if (n == 5) {
+                try {
+                    // A falha vem dentro dos 5 s que a parada espera antes de interromper.
+                    parando.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    throw new AssertionError("test-interrompida-cedo-demais", e);
+                }
+            }
+            throw new IllegalStateException("test-sempre-falha");
+        });
+        Awaitility.await().atMost(ATE).pollInterval(Duration.ofMillis(100))
+                .until(() -> consumidor.tentativas(id).size() == 5);
+
+        contexto.stop();
+
+        naDlq(id);
+        assertThat(rabbit.esvaziar(FILA)).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
     }
 
     private String enviar(Comportamento comportamento) {

@@ -274,6 +274,33 @@ class OutboxRelayIT {
     }
 
     @Test
+    void deve_soltar_os_presos_quando_a_exchange_volta_sem_esgotar_os_canais() {
+        // prova: mais itens com 404 que os 2047 canais de uma conexão, e os bons entre eles saem · mata: canal morto
+        // reaproveitado ou nunca devolvido, que vira «sem broker» no meio da rodada
+        gravar(evento(COMANDO));
+        relay.publishPending();
+        rabbit.esvaziar(COMANDO);
+        rabbit.comCanal(canal -> {
+            canal.exchangeDelete("fintrack.events");
+            return null;
+        });
+        try {
+            Instant base = relogio.instant().minus(Duration.ofHours(1));
+            for (int i = 0; i < 2100; i++) {
+                inserir(i % 100 == 99 ? COMANDO : "TransactionCreated", base.plusMillis(i), null);
+            }
+
+            assertThat(relay.publishPending()).as("os 21 comandos entre os que falham").isEqualTo(21);
+            assertThat(pendentes()).isEqualTo(2079);
+        } finally {
+            rabbit.comCanal(canal -> canal.exchangeDeclare("fintrack.events", "topic", true));
+        }
+
+        assertThat(relay.publishPending()).isEqualTo(2079);
+        assertThat(pendentes()).isZero();
+    }
+
+    @Test
     void deve_manter_pendente_o_lote_cujo_commit_falha_e_publicar_de_novo() {
         // prova: ao menos uma vez quando a transação cai depois de publicar · mata: marca fora da transação do lote;
         // engolir a falha do commit e dar a linha por publicada
