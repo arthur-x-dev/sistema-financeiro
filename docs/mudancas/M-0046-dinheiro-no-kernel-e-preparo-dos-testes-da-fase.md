@@ -2,9 +2,9 @@
 id: M-0046
 titulo: Criar Money e CurrencyCode no kernel e preparar os testes de varredura para as rotas da Fase 2
 origem: docs/fases/fase-2.md, seção «M-0046», com as decisões D3 e D4 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: b0e00d2
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/shared/money/**
