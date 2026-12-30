@@ -40,6 +40,7 @@ testes:
   - backend/src/test/java/com/fintrack/users/LgpdExpurgoIT.java
   - backend/src/test/java/com/fintrack/migration/IndicesERestricoesIT.java
   - backend/src/test/java/com/fintrack/build/EsquemaDocumentadoTest.java
+  - backend/src/test/java/com/fintrack/contract/ExemplosDeErroReaisE2E.java   # emenda de 2026-12-30, em «Testes»
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
@@ -156,6 +157,13 @@ rota fora do contrato e `relation "accounts" does not exist`.
 **Os quatro que não compilam** foram conferidos numa cópia descartada, com esqueletos vazios de `accounts`: compilam, e os
 casos de `accounts` falham (`ContaServiceTest`, `ContasWebTest` e as linhas novas do `AcceptNaoAtendidoWebTest`). O
 `ContaNaPortaIT` só foi compilado.
+
+**Emendas depois da expectativa (2026-12-30):**
+
+- `EsquemaDocumentadoTest`, causa proposta `E`: ordenava as migrations como texto, e `V10__` vinha antes de `V1__`; ordena
+  pela versão, com o mesmo texto da M-0048.
+- `ExemplosDeErroReaisE2E` (entrou em `testes:`), causa proposta `E`: o 409 de versão era pedido sem recurso, e id que não
+  existe é 404; rota com `If-Match` e exemplo no id genérico agora é pedida sobre o recurso da matriz, com versão velha.
 
 **Mutantes do confronto além dos dos casos:** os itens (d) e (e) da matriz (leitura, edição, exclusão e listagem sem
 `user_id`); o ouvinte de `AccountPurging` removido (`LgpdExpurgoIT`); rota de gravação fora da recusa de `Accept`.

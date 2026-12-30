@@ -31,7 +31,10 @@ class EsquemaDocumentadoTest {
     private static List<String> migrations() throws IOException {
         Path pasta = Repo.backend().resolve("src/main/resources/db/migration");
         try (Stream<Path> arquivos = Files.list(pasta)) {
-            return arquivos.map(p -> p.getFileName().toString()).filter(n -> n.matches("V\\d+__.+\\.sql")).sorted().toList();
+            return arquivos.map(p -> p.getFileName().toString()).filter(n -> n.matches("V\\d+__.+\\.sql"))
+                    // pela versão: como texto, V10 e V11 viriam antes de V1
+                    .sorted(java.util.Comparator.comparingInt(n -> Integer.parseInt(n.substring(1, n.indexOf('_')))))
+                    .toList();
         }
     }
 
