@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
@@ -85,7 +86,7 @@ public final class OfxParser implements StatementParser {
 
         List<ExternalTransaction> itens = new ArrayList<>();
         List<LineError> erros = new ArrayList<>();
-        Map<String, Set<Conteudo>> vistos = new HashMap<>();
+        Map<String, Set<String>> vistos = new HashMap<>();
         for (Transacao transacao : marcas.transacoes) {
             try {
                 itens.add(converter(transacao, conta, context, vistos));
@@ -140,12 +141,8 @@ public final class OfxParser implements StatementParser {
         throw new InvalidPayloadException(Reason.INVALID_CURRENCY);
     }
 
-    /** O que distingue dois lançamentos com o mesmo {@code FITID}. */
-    private record Conteudo(Instant quando, BigDecimal valor, String descricao, String estabelecimento) {
-    }
-
     private static ExternalTransaction converter(Transacao transacao, Conta conta, StatementContext contexto,
-            Map<String, Set<Conteudo>> vistos) {
+            Map<String, Set<String>> vistos) {
         if (transacao.tamanho > Leitura.MAXIMO_POR_LINHA) {
             throw new LinhaRecusada(LineError.Code.LINE_TOO_LONG);
         }
@@ -165,8 +162,8 @@ public final class OfxParser implements StatementParser {
             throw new LinhaRecusada(LineError.Code.MISSING_DESCRIPTION);
         }
         // a ordem da repetição conta só o que foi aceito
-        Set<Conteudo> doFitid = vistos.computeIfAbsent(fitid, chave -> new HashSet<>());
-        if (!doFitid.add(new Conteudo(quando, valor, descricao, nome))) {
+        Set<String> doFitid = vistos.computeIfAbsent(fitid, chave -> new HashSet<>());
+        if (!doFitid.add(conteudo(quando, valor, descricao, nome))) {
             throw new LinhaRecusada(LineError.Code.REPEATED_ID);
         }
         String id = doFitid.size() == 1
@@ -178,6 +175,15 @@ public final class OfxParser implements StatementParser {
     }
 
     /** Sinal, dígitos e, depois de vírgula ou ponto, a fração. Sem milhar. */
+    /**
+     * O que distingue dois lançamentos com o mesmo {@code FITID}. É texto, e não record, porque o arquivo escolhe textos
+     * de mesmo {@code hashCode}, e o {@code HashMap} só não degrada para busca linear com chave {@code Comparable}. O
+     * texto limpo não tem {@code \0} nem é vazio: o vazio é a falta do nome.
+     */
+    private static String conteudo(Instant quando, BigDecimal valor, String descricao, String nome) {
+        return String.join("\0", quando.toString(), valor.toPlainString(), descricao, Objects.toString(nome, ""));
+    }
+
     private static BigDecimal valor(String texto, CurrencyCode moeda) {
         boolean negativo = texto.startsWith("-");
         String numero = negativo || texto.startsWith("+") ? texto.substring(1) : texto;
