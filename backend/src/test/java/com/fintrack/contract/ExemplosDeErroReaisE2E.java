@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DynamicTest;
@@ -31,8 +32,9 @@ import org.yaml.snakeyaml.Yaml;
  * M-0035: o exemplo de erro do {@code docs/artifacts/api.yml} é uma resposta que a rota DÁ. Para toda operação do
  * contrato, presente e futura: o par {@code field}/{@code message} de cada 400 sai da aplicação real quando aquele campo
  * do pedido de exemplo é estragado; e, nas rotas com parâmetro no caminho, pedir o {@code instance} do exemplo devolve o
- * status e o código dele. O 409 de versão é a exceção: precisa de um recurso, e o instance é o dele. O cliente vai sem o
- * filtro de contrato porque manda pedido inválido de propósito.
+ * status e o código dele. O 409 com o id genérico é a exceção, porque precisa de um recurso, e o instance é o dele: o de
+ * versão ({@code If-Match}) sai do recurso da matriz; o de estado (M-0049), do preparo explícito da operação. O cliente
+ * vai sem o filtro de contrato porque manda pedido inválido de propósito.
  */
 @E2ETest
 @Tag("contrato")
@@ -45,6 +47,14 @@ class ExemplosDeErroReaisE2E {
     private static final String ID_DE_EXEMPLO = "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     /** Versão bem formada que nenhum recurso recém-criado tem. */
     private static final String VERSAO_VELHA = "\"999999\"";
+
+    /**
+     * M-0049: o 409 que depende de estado, sem {@code If-Match}. Cada operação põe o seu recurso no estado que o provoca e
+     * devolve o caminho dele. Sem linha aqui e sem id próprio no exemplo, a operação continua reprovando (404).
+     */
+    private final Map<String, BiFunction<ApiClient, String, String>> conflitosDeEstado = Map.of(
+            "DELETE /api/v1/accounts/{id}", this::contaComTransacaoViva,
+            "DELETE /api/v1/transactions/{id}", this::transacaoQueEstouraAoDesfazer);
 
     @Autowired
     JdbcTemplate jdbc;
@@ -94,6 +104,8 @@ class ExemplosDeErroReaisE2E {
         ApiClient api = ApiClient.semContrato(comContrato.porta());
         List<Operacao> comParametro = operacoes().stream().filter(o -> o.caminho().contains("{")).toList();
         assertThat(comParametro).as("operações com parâmetro no caminho").isNotEmpty();
+        assertThat(comParametro.stream().map(Operacao::toString)).as("preparo de 409 sem operação no contrato")
+                .containsAll(conflitosDeEstado.keySet());
         return comParametro.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
             String token = token(api, o);
             List<String> errados = new ArrayList<>();
@@ -107,6 +119,12 @@ class ExemplosDeErroReaisE2E {
                     if (conflitoDeVersao(o, status, instance)) {
                         tentativa = comVersaoVelha(api, o, token);
                         instance = tentativa.caminho();
+                    } else if (conflitoDeEstado(o, status, instance)) {
+                        // prova: o 409 publicado sai da rota · mata: exclusão que não recusa a conta em uso (204);
+                        // estouro ao desfazer como 500; type ou status do exemplo que a rota não dá
+                        instance = conflitosDeEstado.get(o.toString()).apply(api, token);
+                        Pedido base = pedido(o, Recurso.NENHUM);
+                        tentativa = new Pedido(instance, base.consulta(), base.cabecalhos(), base.corpo());
                     } else {
                         // sem o recurso prévio: o exemplo de erro fala de quem não tem nada
                         Pedido base = pedido(o, Recurso.NENHUM);
@@ -130,9 +148,41 @@ class ExemplosDeErroReaisE2E {
      * que não existe é 404. Rota que declara um id próprio ({@code @ExemploDeCaminho}) é pedida no instance dela.
      */
     private static boolean conflitoDeVersao(Operacao o, String status, String instance) {
-        return status.equals("409")
-                && parametros(o).stream().anyMatch(p -> "If-Match".equals(p.get("name")))
-                && instance.equals(o.caminho().replaceAll("\\{[^}]+}", ID_DE_EXEMPLO));
+        return status.equals("409") && temIfMatch(o) && idGenerico(o, instance);
+    }
+
+    private boolean conflitoDeEstado(Operacao o, String status, String instance) {
+        return status.equals("409") && !temIfMatch(o) && idGenerico(o, instance)
+                && conflitosDeEstado.containsKey(o.toString());
+    }
+
+    private static boolean temIfMatch(Operacao o) {
+        return parametros(o).stream().anyMatch(p -> "If-Match".equals(p.get("name")));
+    }
+
+    private static boolean idGenerico(Operacao o, String instance) {
+        return instance.equals(o.caminho().replaceAll("\\{[^}]+}", ID_DE_EXEMPLO));
+    }
+
+    private String contaComTransacaoViva(ApiClient api, String token) {
+        return "/api/v1/accounts/" + contaDe(lancamento(api, token));
+    }
+
+    /** O lançamento da matriz é um débito de 1.00: desfazê-lo soma sobre o saldo já no topo do NUMERIC(19,4). */
+    private String transacaoQueEstouraAoDesfazer(ApiClient api, String token) {
+        Recurso lancamento = lancamento(api, token);
+        assertThat(jdbc.update("update accounts set balance = 999999999999999.00 where id = ?", contaDe(lancamento)))
+                .isEqualTo(1);
+        return lancamento.leitura();
+    }
+
+    private static Recurso lancamento(ApiClient api, String token) {
+        return PreparosDaMatriz.de(linhaDe("delete", "/api/v1/transactions/{id}")).semente().criar(api, token);
+    }
+
+    private UUID contaDe(Recurso lancamento) {
+        return jdbc.queryForObject("select account_id from transactions where id = cast(? as uuid)", UUID.class,
+                lancamento.parametros().get("id"));
     }
 
     /**
@@ -219,8 +269,12 @@ class ExemplosDeErroReaisE2E {
     }
 
     private static MatrizDeAutorizacao.Linha linhaDe(Operacao o) {
+        return linhaDe(o.metodo(), o.caminho());
+    }
+
+    private static MatrizDeAutorizacao.Linha linhaDe(String metodo, String caminho) {
         return MatrizDeAutorizacao.LINHAS.stream()
-                .filter(l -> l.metodo().equalsIgnoreCase(o.metodo()) && l.caminho().equals(o.caminho()))
+                .filter(l -> l.metodo().equalsIgnoreCase(metodo) && l.caminho().equals(caminho))
                 .findFirst().orElse(null);
     }
 
