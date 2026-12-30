@@ -2,9 +2,9 @@
 id: M-0055
 titulo: Lançar parcelado e com data futura, e efetivar por job o que venceu
 origem: docs/fases/fase-2.md, seção «M-0055», com as seções 1, 4.2 e 4.5 e as decisões D5 e D8
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: 25e9c23
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/**
