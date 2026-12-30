@@ -33,6 +33,16 @@ class CategoryRuleStoreJdbc implements CategoryRuleStore {
             + "values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0) "
             + "on conflict (user_id, match_field, match_type, pattern) where deleted_at is null do nothing";
 
+    // num comando só, sem ler antes: duas correções juntas não se cruzam. A regra da pessoa nunca muda
+    private static final String APRENDE = "insert into category_rules (id, user_id, category_id, match_field, "
+            + "match_type, pattern, priority, source, hit_count, created_at, updated_at, created_by, version) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0) "
+            + "on conflict (user_id, match_field, match_type, pattern) where deleted_at is null "
+            + "do update set category_id = excluded.category_id, updated_at = excluded.updated_at, "
+            + "version = category_rules.version + 1 "
+            + "where category_rules.source = 'LEARNED' and category_rules.category_id <> excluded.category_id "
+            + "returning " + COLUNAS;
+
     // a única chave única que a edição alcança é a da condição
     private static final String EDITA = "update category_rules set category_id = ?, match_field = ?, match_type = ?, "
             + "pattern = ?, priority = ?, source = ?, updated_at = ?, version = version + 1 "
@@ -73,6 +83,14 @@ class CategoryRuleStoreJdbc implements CategoryRuleStore {
         if (gravadas == 0) {
             throw new ConflitoException();
         }
+    }
+
+    @Override
+    public Optional<CategoryRule> learn(UUID user, CategoryRule rule, Instant when) {
+        Timestamp quando = Timestamp.from(when);
+        return jdbc.query(APRENDE, CategoryRuleStoreJdbc::regra, rule.id(), user, rule.categoryId(),
+                rule.matchField().name(), rule.matchType().name(), rule.pattern(), rule.priority(),
+                rule.source().name(), quando, quando, user).stream().findFirst();
     }
 
     @Override

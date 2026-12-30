@@ -3,7 +3,10 @@ package com.fintrack.transactions.application;
 import com.fintrack.accounts.application.port.in.AccountView;
 import com.fintrack.accounts.application.port.in.FindAccount;
 import com.fintrack.accounts.application.port.in.MoveBalance;
+import com.fintrack.categories.application.port.in.Categorizer;
 import com.fintrack.categories.application.port.in.Category;
+import com.fintrack.categories.application.port.in.CategoryRule;
+import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
@@ -12,6 +15,7 @@ import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.shared.problem.NaoAutenticadoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
@@ -38,11 +42,11 @@ import java.util.UUID;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * As transações da pessoa e o efeito delas no saldo. A trava segue uma ordem só: a categoria, a linha da transação e
- * as contas, pelo id. A trilha guarda a ação, o id e nomes de campos, nunca valores nem textos.
+ * As transações da pessoa e o efeito delas no saldo. A trava segue uma ordem só: a categoria, a linha da transação,
+ * as contas, pelo id, e a regra aprendida. A trilha guarda a ação, o id e nomes de campos, nunca valores nem textos.
  */
 public final class TransactionService
-        implements CreateTransaction, FindTransaction, UpdateTransaction, DeleteTransaction {
+        implements CreateTransaction, FindTransaction, UpdateTransaction, DeleteTransaction, CategorizeTransaction {
 
     private static final String ENTIDADE = "transaction";
     private static final LocalDate PRIMEIRO_DIA = LocalDate.of(1900, 1, 1);
@@ -53,18 +57,22 @@ public final class TransactionService
     private final FindAccount contas;
     private final MoveBalance saldos;
     private final LockCategory categorias;
+    private final Categorizer motor;
+    private final LearnCategory aprendizado;
     private final FindProfile perfis;
     private final TrilhaDeAuditoria trilha;
     private final Clock clock;
     private final TransactionOperations transacao;
 
     public TransactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
-            LockCategory categorias, FindProfile perfis, TrilhaDeAuditoria trilha, Clock clock,
-            TransactionOperations transacao) {
+            LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
+            TrilhaDeAuditoria trilha, Clock clock, TransactionOperations transacao) {
         this.transacoes = Objects.requireNonNull(transacoes);
         this.contas = Objects.requireNonNull(contas);
         this.saldos = Objects.requireNonNull(saldos);
         this.categorias = Objects.requireNonNull(categorias);
+        this.motor = Objects.requireNonNull(motor);
+        this.aprendizado = Objects.requireNonNull(aprendizado);
         this.perfis = Objects.requireNonNull(perfis);
         this.trilha = Objects.requireNonNull(trilha);
         this.clock = Objects.requireNonNull(clock);
@@ -91,6 +99,11 @@ public final class TransactionService
     }
 
     @Override
+    public Transaction categorize(CategorizeTransaction.Command comando) {
+        return transacao.execute(status -> corrigir(comando));
+    }
+
+    @Override
     public void delete(UUID userId, UUID id, String ip) {
         transacao.executeWithoutResult(status -> {
             // o que se desfaz é o que a linha diz na hora de apagar, não o que uma leitura anterior viu
@@ -113,16 +126,60 @@ public final class TransactionService
             exigirCombinacao(categorias.lock(comando.userId(), comando.categoryId())
                     .orElseThrow(TransactionService::categoriaDesconhecida), comando.direction(), "categoryId");
         }
+        UUID categoria = comando.categoryId();
+        Transaction.CategorySource origemDaCategoria = Transaction.CategorySource.USER;
+        if (categoria == null) {
+            Optional<Categorizer.Match> sugerida = sugerir(comando);
+            categoria = sugerida.map(Categorizer.Match::categoryId).orElse(null);
+            origemDaCategoria = sugerida.map(match -> origemDe(match.source()))
+                    .orElse(Transaction.CategorySource.NONE);
+        }
         Instant agora = agora();
         Transaction nova = new Transaction(UuidCreator.getTimeOrderedEpoch(agora), comando.accountId(),
                 comando.amount(), comando.direction(), Transaction.Status.POSTED, instante(comando.bookedAt()),
-                comando.description(), comando.merchantName(), comando.categoryId(),
-                comando.categoryId() == null ? Transaction.CategorySource.NONE : Transaction.CategorySource.USER,
+                comando.description(), comando.merchantName(), categoria, origemDaCategoria,
                 Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0);
         transacoes.insert(comando.userId(), nova);
         mover(comando.userId(), nova.accountId(), efeito(nova));
         registrar(comando.userId(), "TRANSACTION_CREATED", nova.id(), comando.ip(), null);
         return nova;
+    }
+
+    /** A categoria que as regras dão ao lançamento sem categoria; o motor a segura até o fim da transação. */
+    private Optional<Categorizer.Match> sugerir(CreateTransaction.Command comando) {
+        Category.Kind tipo = comando.direction() == Direction.DEBIT ? Category.Kind.EXPENSE : Category.Kind.INCOME;
+        return motor.categorize(new Categorizer.Text(comando.userId(), comando.merchantName(), comando.description()),
+                tipo);
+    }
+
+    private static Transaction.CategorySource origemDe(CategoryRule.Source regra) {
+        return switch (regra) {
+            case USER -> Transaction.CategorySource.RULE;
+            case LEARNED -> Transaction.CategorySource.LEARNED;
+        };
+    }
+
+    private Transaction corrigir(CategorizeTransaction.Command comando) {
+        UUID dono = comando.userId();
+        Transaction atual = transacoes.find(dono, comando.id()).orElseThrow(RecursoNaoEncontradoException::new);
+        if (atual.version() != comando.expectedVersion()) {
+            throw new ConflitoException();
+        }
+        // a categoria antes da linha: quem a está excluindo passa na frente sem que esta correção segure nada
+        Category categoria = categorias.lock(dono, comando.categoryId())
+                .orElseThrow(TransactionService::categoriaDesconhecida);
+        exigirCombinacao(categoria, atual.direction(), "categoryId");
+        Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
+                atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
+                Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
+                atual.createdAt(), atual.version());
+        Transaction gravada = transacoes.update(dono, corrigida, comando.expectedVersion(), agora())
+                .orElseThrow(() -> recusaDe(dono, comando.id()));
+        registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
+        // por último: a regra vem depois da linha da transação na ordem de trava
+        aprendizado.learn(new LearnCategory.Command(dono, gravada.merchantName(), gravada.description(),
+                comando.categoryId(), comando.ip()));
+        return gravada;
     }
 
     private Transaction editar(UpdateTransaction.Command comando) {
@@ -140,7 +197,7 @@ public final class TransactionService
             travarCategoria(dono, mudada, comando.categoryId() != null);
         }
         Transaction gravada = transacoes.update(dono, mudada, comando.expectedVersion(), agora())
-                .orElseThrow(() -> recusaDe(comando));
+                .orElseThrow(() -> recusaDe(dono, comando.id()));
         moverDiferenca(dono, atual, gravada);
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", camposDe(comando)));
         return gravada;
@@ -240,8 +297,8 @@ public final class TransactionService
         return new CampoInvalidoException("categoryId", "validation.categoria");
     }
 
-    private RuntimeException recusaDe(UpdateTransaction.Command comando) {
-        return transacoes.find(comando.userId(), comando.id()).isPresent() ? new ConflitoException()
+    private RuntimeException recusaDe(UUID dono, UUID id) {
+        return transacoes.find(dono, id).isPresent() ? new ConflitoException()
                 : new RecursoNaoEncontradoException();
     }
 

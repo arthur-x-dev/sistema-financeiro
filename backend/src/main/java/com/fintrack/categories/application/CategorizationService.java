@@ -1,8 +1,10 @@
 package com.fintrack.categories.application;
 
 import com.fintrack.categories.application.port.in.Categorizer;
+import com.fintrack.categories.application.port.in.Category;
 import com.fintrack.categories.application.port.in.CategoryRule;
 import com.fintrack.categories.application.port.out.CategoryRuleStore;
+import com.fintrack.categories.application.port.out.CategoryStore;
 import com.fintrack.categories.domain.TextNormalizer;
 import java.util.Comparator;
 import java.util.Objects;
@@ -26,12 +28,15 @@ public final class CategorizationService implements Categorizer {
 
     private final CategoryRuleStore regras;
 
-    public CategorizationService(CategoryRuleStore regras) {
+    private final CategoryStore categorias;
+
+    public CategorizationService(CategoryRuleStore regras, CategoryStore categorias) {
         this.regras = Objects.requireNonNull(regras);
+        this.categorias = Objects.requireNonNull(categorias);
     }
 
     @Override
-    public Optional<Categorizer.Match> categorize(Categorizer.Text text) {
+    public Optional<Categorizer.Match> categorize(Categorizer.Text text, Category.Kind kind) {
         String estabelecimento = normalizar(text.merchant());
         String descricao = normalizar(text.description());
         return regras.all(text.userId()).stream()
@@ -39,8 +44,20 @@ public final class CategorizationService implements Categorizer {
                     case MERCHANT -> estabelecimento;
                     case DESCRIPTION -> descricao;
                 }))
-                .min(VITORIA)
+                .sorted(VITORIA)
+                .filter(regra -> serve(text, regra, kind))
+                .findFirst()
                 .map(regra -> new Categorizer.Match(regra.categoryId(), regra.id(), regra.source()));
+    }
+
+    /**
+     * Relê a categoria com trava compartilhada: a excluída depois da leitura das regras fica de fora. A trava é a de
+     * quem só usa, e não enfileira os lançamentos.
+     */
+    private boolean serve(Categorizer.Text text, CategoryRule regra, Category.Kind kind) {
+        return categorias.share(text.userId(), regra.categoryId())
+                .filter(categoria -> categoria.kind() == kind)
+                .isPresent();
     }
 
     private static String normalizar(String texto) {

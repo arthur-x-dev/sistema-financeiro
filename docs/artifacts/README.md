@@ -35,6 +35,8 @@ Desde a M-0051, `GET` e `POST /api/v1/category-rules` e `PATCH` e `DELETE /api/v
 
 Desde a M-0050, `GET /api/v1/transactions` (busca e listagem) está no `api.yml`; o `schema.yml` não muda.
 
+Desde a M-0052, `PUT /api/v1/transactions/{id}/category` está no `api.yml`; o `schema.yml` não muda.
+
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
 

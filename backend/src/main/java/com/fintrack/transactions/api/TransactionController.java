@@ -6,6 +6,7 @@ import com.fintrack.shared.paging.Pagina;
 import com.fintrack.shared.paging.PedidoDePagina;
 import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
+import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -76,14 +78,16 @@ public class TransactionController {
     private final UpdateTransaction edicao;
     private final DeleteTransaction exclusao;
     private final SearchTransactions busca;
+    private final CategorizeTransaction correcao;
 
     public TransactionController(CreateTransaction criacao, FindTransaction leitura, UpdateTransaction edicao,
-            DeleteTransaction exclusao, SearchTransactions busca) {
+            DeleteTransaction exclusao, SearchTransactions busca, CategorizeTransaction correcao) {
         this.criacao = criacao;
         this.leitura = leitura;
         this.edicao = edicao;
         this.exclusao = exclusao;
         this.busca = busca;
+        this.correcao = correcao;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -239,6 +243,42 @@ public class TransactionController {
                 pedido.limpos(), http.getRemoteAddr())), resposta);
     }
 
+    @PutMapping(path = "/{id}/category", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(operationId = "categorizarTransacao", summary = "openapi.transacoes.categorizar.resumo",
+            description = "openapi.transacoes.categorizar.descricao",
+            security = @SecurityRequirement(name = "bearer"),
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = CategorizeTransactionRequest.class),
+                            examples = @ExampleObject(name = "correcao", value = EXEMPLO_CORRECAO))))
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "openapi.transacoes.categorizar.200",
+                headers = @Header(name = HttpHeaders.ETAG, schema = @Schema(type = "string")),
+                content = @Content(mediaType = "application/json",
+                        schema = @Schema(implementation = TransactionResponse.class),
+                        examples = @ExampleObject(name = "transacao", value = EXEMPLO_CORRIGIDA))),
+        @ApiResponse(responseCode = "400", description = "openapi.transacoes.categorizar.400",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "401", description = "openapi.eu.401",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "404", description = "openapi.transacoes.404",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class))),
+        @ApiResponse(responseCode = "409", description = "openapi.transacoes.categorizar.409",
+                content = @Content(mediaType = PROBLEMA, schema = @Schema(implementation = Problema.class)))
+    })
+    @ExemploDeCampo(campo = "id", chave = "validation.tipo")
+    TransactionResponse categorizar(Principal quem,
+            @Parameter(description = "openapi.transacoes.id") @PathVariable("id") UUID id,
+            // o exemplo é lido como JSON: uma camada de aspas é do JSON, a outra é da ETag
+            @Parameter(description = "openapi.transacoes.if-match", example = "\"\\\"0\\\"\"")
+            @RequestHeader(HttpHeaders.IF_MATCH) String versao,
+            @Valid @RequestBody CategorizeTransactionRequest pedido, HttpServletRequest http,
+            HttpServletResponse resposta) {
+        return comEtag(correcao.categorize(new CategorizeTransaction.Command(dono(quem), id, versaoDe(versao),
+                pedido.categoryId(), http.getRemoteAddr())), resposta);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(operationId = "excluirTransacao", summary = "openapi.transacoes.excluir.resumo",
@@ -336,6 +376,17 @@ public class TransactionController {
              "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado", "merchantName": "Mercado",
              "categorySource": "NONE", "origin": "MANUAL", "international": false, "version": 0,
              "createdAt": "2026-01-15T12:00:00Z"}""";
+
+    /** «Mercado», do sistema: id fixo na V11. */
+    private static final String EXEMPLO_CORRECAO = """
+            {"categoryId": "01940000-0000-7000-8000-000000000002"}""";
+
+    private static final String EXEMPLO_CORRIGIDA = """
+            {"id": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c", "accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+             "amount": {"amount": "54.90", "currency": "BRL"}, "direction": "DEBIT", "status": "POSTED",
+             "bookedAt": "2026-01-10T12:00:00Z", "description": "Compra no mercado", "merchantName": "Mercado",
+             "categoryId": "01940000-0000-7000-8000-000000000002", "categorySource": "USER", "origin": "MANUAL",
+             "international": false, "version": 1, "createdAt": "2026-01-15T12:00:00Z"}""";
 
     private static final String EXEMPLO_LISTA = "{\"content\": [" + EXEMPLO
             + "], \"page\": {\"number\": 0, \"size\": 20, \"totalElements\": 1, \"totalPages\": 1}}";

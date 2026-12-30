@@ -32,6 +32,11 @@ class OuvintesDasTransacoesJdbc {
         }
     }
 
+    /**
+     * Antes das regras da categoria: a linha da transação vem antes da regra na ordem de trava, como na correção, e a
+     * ordem inversa dá deadlock.
+     */
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     @EventListener
     public void aoExcluirCategoria(CategoryDeleted evento) {
         transacoes.uncategorize(evento.userId(), evento.categoryId(), clock.instant());

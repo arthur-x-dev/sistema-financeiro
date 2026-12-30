@@ -28,6 +28,12 @@ public interface CategoryRuleStore {
     /** @throws com.fintrack.shared.problem.RecursoNaoEncontradoException se a regra já não está viva */
     void delete(UUID user, UUID id, Instant when);
 
+    /**
+     * Num comando só: insere a regra ou, se já há uma viva com o mesmo campo, tipo e padrão, troca a categoria dela e
+     * sobe a versão. Só a aprendida com outra categoria muda. Devolve a gravada; vazio se nada foi gravado.
+     */
+    Optional<CategoryRule> learn(UUID user, CategoryRule rule, Instant when);
+
     List<CategoryRule> page(UUID user, PedidoDePagina page);
 
     long count(UUID user);

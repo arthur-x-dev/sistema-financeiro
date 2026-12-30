@@ -57,8 +57,8 @@ class CategoriesConfig {
         }
 
         @Bean
-        CategorizationService categorizationService(CategoryRuleStore regras) {
-            return new CategorizationService(regras);
+        CategorizationService categorizationService(CategoryRuleStore regras, CategoryStore categorias) {
+            return new CategorizationService(regras, categorias);
         }
 
         @Bean
