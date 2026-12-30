@@ -87,7 +87,7 @@ class TransacoesWebTest {
     private static Transaction transacao() {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.POSTED, QUANDO,
                 "Teste Compra", null, null, Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of(), null, null);
+                Instant.parse("2026-01-15T12:00:00Z"), 7, List.of(), null, null, null);
     }
 
     @BeforeEach
@@ -136,7 +136,8 @@ class TransacoesWebTest {
         ArgumentCaptor<CreateTransaction.Command> comando = ArgumentCaptor.forClass(CreateTransaction.Command.class);
         verify(criar).create(comando.capture());
         assertThat(comando.getValue()).isEqualTo(new CreateTransaction.Command(DONO, CONTA, Money.of("10.00", "BRL"),
-                Direction.DEBIT, QUANDO, "Teste Compra", "Teste Loja", null, null, false, List.of(), null, "203.0.113.7"));
+                Direction.DEBIT, QUANDO, "Teste Compra", "Teste Loja", null, null, false, List.of(),
+                        null, null, "203.0.113.7"));
         assertThat((Map<String, Object>) JsonPath.read(resposta, "$")).isEqualTo(Map.ofEntries(
                 Map.entry("id", ID.toString()), Map.entry("accountId", CONTA.toString()),
                 Map.entry("amount", Map.of("amount", "10.00", "currency", "BRL")), Map.entry("direction", "DEBIT"),

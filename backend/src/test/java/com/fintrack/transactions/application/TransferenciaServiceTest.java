@@ -74,11 +74,11 @@ class TransferenciaServiceTest {
         assertThat(par.debit()).isEqualTo(new Transaction(par.debit().id(), MAIOR, Money.of("30.00", "BRL"),
                 Direction.DEBIT, Transaction.Status.POSTED, ONTEM, "test-descricao-reservada", null, DO_SISTEMA,
                 Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false, AGORA, 0, List.of(),
-                par.transferGroupId(), null));
+                par.transferGroupId(), null, null));
         assertThat(par.credit()).isEqualTo(new Transaction(par.credit().id(), MENOR, Money.of("30.00", "BRL"),
                 Direction.CREDIT, Transaction.Status.POSTED, ONTEM, "test-descricao-reservada", null, DO_SISTEMA,
                 Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false, AGORA, 0, List.of(),
-                par.transferGroupId(), null));
+                par.transferGroupId(), null, null));
         assertThat(par.transferGroupId()).isNotNull().isNotIn(par.debit().id(), par.credit().id());
         assertThat(livro.linhas).containsOnlyKeys(par.debit().id(), par.credit().id());
         assertThat(livro.saldos.get(MAIOR)).isEqualByComparingTo("70.00");
@@ -191,7 +191,7 @@ class TransferenciaServiceTest {
     private Transaction pernaGravada(String id, UUID conta, Direction sentido, UUID grupo) {
         Transaction perna = new Transaction(UUID.fromString(id), conta, Money.of("10.00", "BRL"), sentido,
                 Transaction.Status.POSTED, ONTEM, "Teste", null, DO_SISTEMA, Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, null, false, AGORA, 0, List.of(), grupo, null);
+                Transaction.Origin.MANUAL, null, false, AGORA, 0, List.of(), grupo, null, null);
         livro.linhas.put(perna.id(), perna);
         return perna;
     }
@@ -230,7 +230,7 @@ class TransferenciaServiceTest {
         // prova: o par é o do grupo · mata: apagar toda linha com grupo, ou tratar o comum como perna
         Transfer par = par();
         Transaction comum = servico.create(new CreateTransaction.Command(ANA, MENOR, Money.of("5.00", "BRL"),
-                Direction.DEBIT, ONTEM, "Teste", null, null, null, false, List.of(), null, IP));
+                Direction.DEBIT, ONTEM, "Teste", null, null, null, false, List.of(), null, null, IP));
         Transfer outro = transferir(MAIOR, MENOR, "2.00", ONTEM);
 
         servico.delete(ANA, comum.id(), IP);

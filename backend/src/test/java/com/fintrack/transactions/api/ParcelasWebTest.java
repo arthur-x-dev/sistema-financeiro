@@ -74,7 +74,7 @@ class ParcelasWebTest {
         return new Transaction(ID, CONTA, Money.of("10.00", "BRL"), Direction.DEBIT, Transaction.Status.PENDING,
                 Instant.parse("2026-02-10T13:00:00Z"), "Teste", null, null, Transaction.CategorySource.NONE,
                 Transaction.Origin.MANUAL, null, false, Instant.parse("2026-01-15T12:00:00Z"), 0, List.of(), null,
-                parcela);
+                parcela, null);
     }
 
     @BeforeEach

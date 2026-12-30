@@ -46,7 +46,8 @@ class CategorizacaoServiceTest {
 
     private Transaction lancado(Direction direcao, UUID categoria, String estabelecimento) {
         return servico.create(new CreateTransaction.Command(ANA, MENOR, Money.of("10.00", "BRL"), direcao,
-                AGORA.minusSeconds(3600), "Teste Compra", estabelecimento, categoria, null, false, List.of(), null, IP));
+                AGORA.minusSeconds(3600), "Teste Compra", estabelecimento, categoria,
+                        null, false, List.of(), null, null, IP));
     }
 
     private Transaction corrigir(Transaction t, UUID categoria) {
@@ -147,7 +148,7 @@ class CategorizacaoServiceTest {
         assertThat(corrigida).isEqualTo(new Transaction(criada.id(), criada.accountId(), criada.amount(),
                 criada.direction(), criada.status(), criada.bookedAt(), criada.description(), estabelecimento, GASTO,
                 Transaction.CategorySource.USER, criada.origin(), null, false, criada.createdAt(), 1, List.of(),
-                null, null));
+                null, null, null));
         assertThat(livro.ensinados).containsExactly(
                 new LearnCategory.Command(ANA, estabelecimento, "Teste Compra", GASTO, IP));
         assertThat(livro.passos).containsSubsequence("categoria", "linha", "regra")

@@ -50,7 +50,7 @@ class ParcelasServiceTest {
     private Transaction criar(UUID conta, Money valor, Instant quando, Integer parcelas, UUID categoria,
             List<String> tags) {
         return servico.create(new CreateTransaction.Command(ANA, conta, valor, Direction.DEBIT, quando,
-                "Teste Compra", "Teste Loja", categoria, "test-nota-reservada", true, tags, parcelas, IP));
+                "Teste Compra", "Teste Loja", categoria, "test-nota-reservada", true, tags, parcelas, null, IP));
     }
 
     private Transaction criar(String valor, Instant quando, Integer parcelas) {
@@ -390,7 +390,7 @@ class ParcelasServiceTest {
         String textos = t.toString() + t.installment()
                 + new CreateTransaction.Command(ANA, MENOR, new Money(new BigDecimal("12.34"),
                         t.amount().currency()), Direction.DEBIT, ONTEM, "Teste Compra", null, null, null, false,
-                        List.of(), 2, IP);
+                        List.of(), 2, null, IP);
 
         assertThat(textos).doesNotContain("12.34", "6.17", "Teste Compra", "test-nota-reservada");
     }

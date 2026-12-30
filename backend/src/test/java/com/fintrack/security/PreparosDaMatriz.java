@@ -89,6 +89,12 @@ public final class PreparosDaMatriz {
             "{destino}", "amount", Map.of("amount", "1.00", "currency", "BRL"), "bookedAt", "2026-01-10T12:00:00Z",
             "description", "Teste Matriz");
 
+    private static final String RECORRENCIAS = "/api/v1/recurrences";
+    /** A primeira data é longe o bastante para o relógio da suíte não a alcançar, e dentro dos 5 anos. */
+    private static final Map<String, Object> RECORRENCIA = Map.of("accountId", "{id}", "amount",
+            Map.of("amount", "1.00", "currency", "BRL"), "direction", "DEBIT", "description", "Teste Matriz",
+            "frequency", "MONTHLY", "startDate", "2028-01-10");
+
     static final Map<String, Preparo> PREPAROS = Map.ofEntries(
             Map.entry("GET " + EU, proprio(null)),
             Map.entry("POST /api/v1/auth/logout", proprio(null)),
@@ -151,7 +157,16 @@ public final class PreparosDaMatriz {
                     new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::tagEmUso, null)),
             // M-0054
             Map.entry("POST /api/v1/transfers",
-                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::duasContas, TRANSFERENCIA)));
+                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::duasContas, TRANSFERENCIA)),
+            // M-0056
+            Map.entry("GET " + RECORRENCIAS,
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::recorrenciaCriada, null)),
+            Map.entry("POST " + RECORRENCIAS,
+                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::contaCriada, RECORRENCIA)),
+            Map.entry("PATCH " + RECORRENCIAS + "/{id}", new Preparo(Posse.RECURSO_DE_DONO,
+                    PreparosDaMatriz::recorrenciaCriada, Map.of("description", "Teste Nova"))),
+            Map.entry("DELETE " + RECORRENCIAS + "/{id}",
+                    new Preparo(Posse.RECURSO_DE_DONO, PreparosDaMatriz::recorrenciaCriada, null)));
 
     private PreparosDaMatriz() {
     }
@@ -319,6 +334,19 @@ public final class PreparosDaMatriz {
                 .post(TRANSACOES);
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         return new Recurso(Map.of(), Map.of(), null, nome);
+    }
+
+    /** M-0056: não há GET por id; o dono a vê na lista, pela descrição, que só ela tem. */
+    private static Recurso recorrenciaCriada(ApiClient api, String token) {
+        String descricao = "test-rec-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        Map<String, Object> corpo = new LinkedHashMap<>(RECORRENCIA);
+        corpo.put("description", descricao);
+        Response r = pedido(api, new Preparo(Posse.PROPRIO, semNada(), corpo), contaCriada(api, token), token)
+                .post(RECORRENCIAS);
+        assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
+        return new Recurso(Map.of("id", r.jsonPath().getString("id")),
+                Map.of("If-Match", "\"" + r.jsonPath().getLong("version") + "\""), RECORRENCIAS + "?size=100",
+                descricao);
     }
 
     private static Recurso transacaoComEtag(ApiClient api, String token) {
