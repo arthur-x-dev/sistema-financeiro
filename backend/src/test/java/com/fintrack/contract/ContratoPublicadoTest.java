@@ -61,6 +61,8 @@ class ContratoPublicadoTest {
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
+            // M-0065: só a conta conectada diz de qual conexão veio
+            "AccountResponse.bankConnectionId",
             // M-0049: o lançamento sem estabelecimento, sem categoria ou sem nota
             "TransactionResponse.merchantName", "TransactionResponse.categoryId", "TransactionResponse.notes");
 

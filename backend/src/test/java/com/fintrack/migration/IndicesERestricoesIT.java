@@ -615,7 +615,9 @@ class IndicesERestricoesIT {
                 Map.entry("closing_day", "smallint NULL"), Map.entry("due_day", "smallint NULL"),
                 Map.entry("created_at", instante), Map.entry("updated_at", instante),
                 Map.entry("created_by", "uuid NULL"), Map.entry("version", "bigint NOT NULL"),
-                Map.entry("deleted_at", "timestamp with time zone NULL")));
+                Map.entry("deleted_at", "timestamp with time zone NULL"),
+                // M-0065 (V18): as duas da conta conectada
+                Map.entry("bank_connection_id", "uuid NULL"), Map.entry("external_id", "text NULL")));
         assertThat(consulta("select distinct numeric_precision || ',' || numeric_scale as forma from "
                 + "information_schema.columns where table_name = 'accounts' and data_type = 'numeric'"))
                 .extracting(l -> l.get("forma")).containsExactly("19,4");
@@ -655,7 +657,38 @@ class IndicesERestricoesIT {
         recusado("delete from users where id = '" + dono + "'", "23503");
         assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
                 + "and conrelid = 'public.accounts'::regclass"))
-                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r");
+                // a terceira é a da conexão (V18)
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r");
+    }
+
+    // ---- M-0065: conta conectada (V18) --------------------------------------------------------------------------
+
+    @Test
+    void deve_recusar_no_banco_meia_ligacao_conexao_inexistente_e_a_mesma_conta_do_banco_duas_vezes()
+            throws SQLException {
+        // prova: os dois campos juntos, a FK e a chave que impede duplicar, também com a excluída · mata: sem o CHECK,
+        // a FK ou o índice único; índice parcial em «deleted_at is null» (a excluída renasceria)
+        UUID dono = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        UUID conexao = UUID.randomUUID();
+        UUID outra = UUID.randomUUID();
+        for (UUID id : List.of(conexao, outra)) {
+            executar("insert into bank_connections (id, user_id, provider, status, created_at, updated_at, version) "
+                    + "values ('" + id + "', '" + dono + "', 'simulado', 'ACTIVE', now(), now(), 0)");
+        }
+        String ligada = ", bank_connection_id, external_id";
+        executar(conta(dono, ligada + ", deleted_at", ", '" + conexao + "', 'test-ext-1', now()"));
+        executar(conta(dono, ligada, ", '" + conexao + "', 'test-ext-2'"));
+        executar(conta(dono, ligada, ", '" + outra + "', 'test-ext-1'"));
+
+        recusado(conta(dono, ligada, ", '" + conexao + "', 'test-ext-1'"), "23505");
+        recusado(conta(dono, ", bank_connection_id", ", '" + conexao + "'"), "23514");
+        recusado(conta(dono, ", external_id", ", 'test-ext-3'"), "23514");
+        recusado(conta(dono, ligada, ", '" + UUID.randomUUID() + "', 'test-ext-3'"), "23503");
+        recusado("delete from bank_connections where id = '" + conexao + "'", "23503");
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'accounts' "
+                + "and indexname = 'ux_accounts_external'")).extracting(l -> l.get("indexdef")).singleElement()
+                .asString().contains("UNIQUE", "(bank_connection_id, external_id)").doesNotContain("WHERE");
     }
 
     @Test

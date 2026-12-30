@@ -138,9 +138,15 @@ class LgpdExpurgoIT {
                         + "credentials_enc, credentials_key_id, created_at, updated_at, version, deleted_at) "
                         + "values (?, ?, cast(? as uuid), 'simulado', ?, convert_to('test-cifrado', 'UTF8'), 'test-kid', "
                         + "now(), now(), 0, case when ? then now() end)";
-                dono.update(insert, UUID.randomUUID(), id, "019b76da-a800-7000-8000-000000000001", "ACTIVE", false);
+                UUID conexao = UUID.randomUUID();
+                dono.update(insert, conexao, id, "019b76da-a800-7000-8000-000000000001", "ACTIVE", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "REVOKED", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "PENDING", true);
+                // M-0065: conta presa à conexão pela FK: o expurgo só passa se as contas saírem antes
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version, bank_connection_id, "
+                        + "external_id) values (?, ?, 'CASH', 'Teste conectada', 0, 0, 'BRL', now(), now(), now(), 0, "
+                        + "?, 'test-ext-1')", UUID.randomUUID(), id, conexao);
             }),
             Map.entry("consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, "
                     + "granted_at, created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
