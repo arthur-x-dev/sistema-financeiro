@@ -220,7 +220,8 @@ paths:
                     instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/category
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "409":
-          description: Versão desatualizada.
+          description: "Versão desatualizada, ou a transação é perna de uma transferê\
+            ncia, cuja categoria não se corrige; nada foi gravado."
           content:
             application/problem+json:
               schema:
@@ -484,6 +485,135 @@ paths:
                     detail: O recurso foi alterado por outra operação ou está em um
                       estado que não permite esta ação. Atualize e tente de novo.
                     instance: /api/v1/users/me/consents
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/transfers:
+    post:
+      tags:
+      - transfer-controller
+      summary: Transfere entre contas próprias
+      description: "Cria um débito na origem e um crédito no destino, na categoria\
+        \ de transferência, e move os dois saldos na mesma operação. Apagar uma perna\
+        \ apaga as duas."
+      operationId: criarTransferencia
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransferRequest"
+            examples:
+              transferencia:
+                description: transferencia
+                value:
+                  fromAccountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  toAccountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                  amount:
+                    amount: "250.00"
+                    currency: BRL
+                  bookedAt: 2026-01-10T12:00:00Z
+                  description: Reserva mensal
+        required: true
+      responses:
+        "201":
+          description: "As duas pernas criadas, com os saldos já atualizados."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferResponse"
+              examples:
+                par:
+                  description: par
+                  value:
+                    transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+                    debit:
+                      id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5f
+                      accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      amount:
+                        amount: "250.00"
+                        currency: BRL
+                      direction: DEBIT
+                      status: POSTED
+                      bookedAt: 2026-01-10T12:00:00Z
+                      description: Reserva mensal
+                      categoryId: 01940000-0000-7000-8000-000000000017
+                      categorySource: USER
+                      origin: MANUAL
+                      international: false
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                      tags: []
+                      transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+                    credit:
+                      id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                      accountId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d
+                      amount:
+                        amount: "250.00"
+                        currency: BRL
+                      direction: CREDIT
+                      status: POSTED
+                      bookedAt: 2026-01-10T12:00:00Z
+                      description: Reserva mensal
+                      categoryId: 01940000-0000-7000-8000-000000000017
+                      categorySource: USER
+                      origin: MANUAL
+                      international: false
+                      version: 0
+                      createdAt: 2026-01-15T12:00:00Z
+                      tags: []
+                      transferGroupId: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e
+        "400":
+          description: "Corpo inválido, conta desconhecida, repetida ou de outra moeda,\
+            \ ou data fora do intervalo."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/transfers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: não pode ser nulo
+                      field: fromAccountId
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/transfers
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: O saldo de uma das contas passaria do limite que o sistema
+            guarda; nada foi gravado.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/transfers
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -2117,7 +2247,8 @@ paths:
           format: uuid
       responses:
         "204":
-          description: Transação excluída e o efeito dela desfeito no saldo.
+          description: "Transação excluída e o efeito dela desfeito no saldo; se era\
+            \ perna de uma transferência, as duas saem juntas."
         "400":
           description: Identificador que não é um UUID.
           content:
@@ -2192,7 +2323,8 @@ paths:
       - transaction-controller
       summary: Edita uma transação
       description: "Campo ausente fica como está; null limpa só merchantName, categoryId,\
-        \ notes e tags. O saldo desfaz o efeito antigo e aplica o novo."
+        \ notes e tags. O saldo desfaz o efeito antigo e aplica o novo. Na perna de\
+        \ uma transferência só notes e tags se editam, e valem só nela."
       operationId: editarTransacao
       parameters:
       - name: id
@@ -2304,7 +2436,8 @@ paths:
                     instance: /api/v1/transactions/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "409":
-          description: "A transação mudou depois da versão do If-Match, ou o saldo\
+          description: "A transação mudou depois da versão do If-Match, é perna de\
+            \ uma transferência e o pedido traz algo além de notes e tags, ou o saldo\
             \ passaria do limite; nada foi gravado."
           content:
             application/problem+json:
@@ -3711,6 +3844,11 @@ components:
             \ vazia sem tag."
           items:
             type: string
+        transferGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as duas pernas de uma transferência; ausente
+            nos demais lançamentos.
       required:
       - accountId
       - amount
@@ -3819,6 +3957,55 @@ components:
       - mandatory
       - purpose
       - status
+    CreateTransferRequest:
+      type: object
+      properties:
+        fromAccountId:
+          type: string
+          format: uuid
+          description: Conta de onde o dinheiro sai.
+        toAccountId:
+          type: string
+          format: uuid
+          description: Conta que recebe; diferente da de origem e da mesma moeda.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "Valor, maior que zero e na moeda das contas."
+        bookedAt:
+          type: string
+          format: date-time
+          description: "Data e hora ISO 8601 com fuso, a partir de 1900 e até o fim\
+            \ de hoje no fuso do perfil."
+          example: 2026-01-10T12:00:00Z
+        description:
+          type: string
+          description: "Descrição, de 1 a 100 caracteres; os espaços das pontas sã\
+            o retirados."
+          example: Reserva mensal
+          maxLength: 100
+          minLength: 1
+      required:
+      - amount
+      - bookedAt
+      - description
+      - fromAccountId
+      - toAccountId
+    TransferResponse:
+      type: object
+      properties:
+        transferGroupId:
+          type: string
+          format: uuid
+          description: Grupo que liga as duas pernas de uma transferência; ausente
+            nos demais lançamentos.
+        debit:
+          $ref: "#/components/schemas/TransactionResponse"
+        credit:
+          $ref: "#/components/schemas/TransactionResponse"
+      required:
+      - credit
+      - debit
+      - transferGroupId
     CreateTransactionRequest:
       type: object
       properties:

@@ -85,6 +85,10 @@ public final class PreparosDaMatriz {
             Map.of("amount", "1.00", "currency", "BRL"), "direction", "DEBIT", "bookedAt", "2026-01-10T12:00:00Z",
             "description", "Teste Matriz");
 
+    private static final Map<String, Object> TRANSFERENCIA = Map.of("fromAccountId", "{origem}", "toAccountId",
+            "{destino}", "amount", Map.of("amount", "1.00", "currency", "BRL"), "bookedAt", "2026-01-10T12:00:00Z",
+            "description", "Teste Matriz");
+
     static final Map<String, Preparo> PREPAROS = Map.ofEntries(
             Map.entry("GET " + EU, proprio(null)),
             Map.entry("POST /api/v1/auth/logout", proprio(null)),
@@ -144,7 +148,10 @@ public final class PreparosDaMatriz {
                     Map.of("categoryId", "01940000-0000-7000-8000-000000000002"))),
             // M-0053
             Map.entry("GET /api/v1/tags",
-                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::tagEmUso, null)));
+                    new Preparo(Posse.LISTAGEM_DE_DONO, PreparosDaMatriz::tagEmUso, null)),
+            // M-0054
+            Map.entry("POST /api/v1/transfers",
+                    new Preparo(Posse.PROPRIO, PreparosDaMatriz::duasContas, TRANSFERENCIA)));
 
     private PreparosDaMatriz() {
     }
@@ -280,6 +287,12 @@ public final class PreparosDaMatriz {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         String id = r.jsonPath().getString("id");
         return new Recurso(Map.of("id", id), Map.of(), CONTAS + "/" + id, id);
+    }
+
+    /** M-0054: as duas contas da transferência. */
+    private static Recurso duasContas(ApiClient api, String token) {
+        return new Recurso(Map.of("origem", contaCriada(api, token).parametros().get("id"), "destino",
+                contaCriada(api, token).parametros().get("id")), Map.of(), null, null);
     }
 
     /** M-0049: o lançamento do dono, numa conta dele. */

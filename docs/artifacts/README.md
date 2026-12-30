@@ -40,6 +40,9 @@ Desde a M-0052, `PUT /api/v1/transactions/{id}/category` está no `api.yml`; o `
 Desde a M-0053, `GET /api/v1/tags`, o campo `tags` das transações e o filtro `tag` da busca estão no `api.yml`, e a V14
 (`tags` e `transaction_tags`) está no `schema.yml`.
 
+Desde a M-0054, `POST /api/v1/transfers` e o campo `transferGroupId` das transações estão no `api.yml`; o `schema.yml` não
+muda.
+
 O par `db/migration` ↔ `schema.yml` e o par controllers ↔ `api.yml` são declarados em `artefatos` de
 `.claude/hooks/config.json`, para o `artifact-reminder.py` avisar quando a fonte muda sem o artefato.
 

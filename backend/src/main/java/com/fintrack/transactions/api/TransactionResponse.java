@@ -44,7 +44,9 @@ record TransactionResponse(
         Instant createdAt,
         @ArraySchema(arraySchema = @Schema(description = "openapi.transacoes.tags-resposta",
                 requiredMode = Schema.RequiredMode.REQUIRED))
-        List<String> tags) {
+        List<String> tags,
+        @Schema(description = "openapi.transacoes.transferGroupId") @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID transferGroupId) {
 
     TransactionResponse {
         tags = List.copyOf(tags);
@@ -53,7 +55,8 @@ record TransactionResponse(
     static TransactionResponse de(Transaction t) {
         return new TransactionResponse(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
-                t.international(), t.version(), t.createdAt(), t.tags());
+                t.international(), t.version(), t.createdAt(), t.tags(),
+                t.transferGroupId());
     }
 
     @Override

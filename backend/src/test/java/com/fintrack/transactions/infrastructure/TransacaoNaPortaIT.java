@@ -58,7 +58,7 @@ class TransacaoNaPortaIT {
         return new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, CRIADA, "Teste", "Teste Loja", categoria,
                 categoria == null ? Transaction.CategorySource.NONE : Transaction.CategorySource.USER,
-                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of());
+                Transaction.Origin.MANUAL, "test-nota", true, CRIADA, 0, List.of(), null);
     }
 
     private Transaction gravada(Dono dono, UUID categoria) {
@@ -84,6 +84,36 @@ class TransacaoNaPortaIT {
         assertThat(transacoes.find(a.usuario(), t.id())).isEmpty();
     }
 
+    private Transaction pernaGravada(Dono dono, UUID grupo, Direction sentido) {
+        Transaction t = new Transaction(UUID.randomUUID(), dono.conta(), Money.of("12.34", "BRL"), sentido,
+                Transaction.Status.POSTED, CRIADA, "Teste", null, ALIMENTACAO, Transaction.CategorySource.USER,
+                Transaction.Origin.MANUAL, null, false, CRIADA, 0, List.of(), grupo);
+        transacoes.insert(dono.usuario(), t);
+        return t;
+    }
+
+    @Test
+    void deve_devolver_so_as_pernas_vivas_do_dono_com_o_grupo_tambem_na_exclusao() {
+        // prova (M-0054): a porta do par · mata: findTransfer sem user_id, sem deleted_at ou sem o grupo; o returning
+        // da exclusão sem transfer_group_id; o grupo fora da gravação ou da leitura
+        Dono a = dono();
+        Dono b = dono();
+        UUID grupo = UUID.randomUUID();
+        Transaction debito = pernaGravada(a, grupo, Direction.DEBIT);
+        Transaction credito = pernaGravada(a, grupo, Direction.CREDIT);
+        // o mesmo grupo noutra pessoa, que o serviço não produz: o filtro do dono é da porta
+        Transaction alheia = pernaGravada(b, grupo, Direction.DEBIT);
+        pernaGravada(a, UUID.randomUUID(), Direction.DEBIT);
+        gravada(a, null);
+
+        assertThat(transacoes.findTransfer(a.usuario(), grupo)).containsExactlyInAnyOrder(debito, credito);
+        assertThat(transacoes.findTransfer(b.usuario(), grupo)).containsExactly(alheia);
+
+        assertThat(transacoes.softDelete(a.usuario(), debito.id(), DEPOIS))
+                .hasValueSatisfying(apagada -> assertThat(apagada.transferGroupId()).isEqualTo(grupo));
+        assertThat(transacoes.findTransfer(a.usuario(), grupo)).containsExactly(credito);
+    }
+
     @Test
     void deve_editar_so_na_versao_esperada_do_dono_e_sem_apagar() {
         // prova: o WHERE da edição · mata: sem version; sem user_id; sem deleted_at; version que não sobe
@@ -92,7 +122,7 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, null);
         Transaction mudada = new Transaction(t.id(), t.accountId(), Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), t.bookedAt(), "Teste Nova", null, null, t.categorySource(), t.origin(), null, false,
-                t.createdAt(), 0, List.of());
+                t.createdAt(), 0, List.of(), null);
 
         assertThat(transacoes.update(b.usuario(), mudada, 0, DEPOIS)).isEmpty();
         assertThat(transacoes.update(a.usuario(), mudada, 1, DEPOIS)).isEmpty();
@@ -118,10 +148,10 @@ class TransacaoNaPortaIT {
         Transaction t = gravada(a, ALIMENTACAO);
         Transaction trocada = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", "Teste Outra", MERCADO, Transaction.CategorySource.USER, t.origin(),
-                "test-outra-nota", false, t.createdAt(), 1, List.of());
+                "test-outra-nota", false, t.createdAt(), 1, List.of(), null);
         Transaction limpa = new Transaction(t.id(), outraConta, Money.of("1.00", "BRL"), Direction.CREDIT,
                 t.status(), DEPOIS, "Teste Nova", null, null, Transaction.CategorySource.NONE, t.origin(), null, true,
-                t.createdAt(), 2, List.of());
+                t.createdAt(), 2, List.of(), null);
 
         assertThat(transacoes.update(a.usuario(), trocada, 0, DEPOIS)).contains(trocada);
         assertThat(transacoes.update(a.usuario(), limpa, 1, DEPOIS)).contains(limpa);

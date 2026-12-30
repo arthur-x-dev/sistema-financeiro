@@ -146,7 +146,8 @@ class CategorizacaoServiceTest {
 
         assertThat(corrigida).isEqualTo(new Transaction(criada.id(), criada.accountId(), criada.amount(),
                 criada.direction(), criada.status(), criada.bookedAt(), criada.description(), estabelecimento, GASTO,
-                Transaction.CategorySource.USER, criada.origin(), null, false, criada.createdAt(), 1, List.of()));
+                Transaction.CategorySource.USER, criada.origin(), null, false, criada.createdAt(), 1, List.of(),
+                null));
         assertThat(livro.ensinados).containsExactly(
                 new LearnCategory.Command(ANA, estabelecimento, "Teste Compra", GASTO, IP));
         assertThat(livro.passos).containsSubsequence("categoria", "linha", "regra")

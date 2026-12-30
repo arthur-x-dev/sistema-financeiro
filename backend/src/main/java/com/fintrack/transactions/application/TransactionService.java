@@ -17,9 +17,11 @@ import com.fintrack.shared.problem.NaoAutenticadoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
 import com.fintrack.transactions.application.port.in.CategorizeTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransaction;
+import com.fintrack.transactions.application.port.in.CreateTransfer;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
 import com.fintrack.transactions.application.port.in.Transaction;
+import com.fintrack.transactions.application.port.in.Transfer;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.transactions.application.port.out.TransactionStore;
 import com.fintrack.transactions.domain.Direction;
@@ -43,12 +45,19 @@ import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * As transações da pessoa e o efeito delas no saldo. A trava segue uma ordem só: a categoria, a linha da transação,
- * as contas, pelo id, e por último as tags, na criação e na edição, ou a regra aprendida, na correção. A trilha guarda a ação, o id e nomes de campos, nunca valores nem textos.
+ * as contas, pelo id, e por último as tags, na criação e na edição, ou a regra aprendida, na correção. A trilha guarda a
+ * ação, o id e nomes de campos, nunca valores nem textos.
+ *
+ * <p>A transferência é um par de linhas com o mesmo grupo: na criação as duas são inseridas antes das contas; na
+ * exclusão as duas são travadas pelo id, seja qual for a perna pedida, e só então as contas.
  */
 public final class TransactionService
-        implements CreateTransaction, FindTransaction, UpdateTransaction, DeleteTransaction, CategorizeTransaction {
+        implements CreateTransaction, CreateTransfer, FindTransaction, UpdateTransaction, DeleteTransaction,
+        CategorizeTransaction {
 
     private static final String ENTIDADE = "transaction";
+    /** «Transferência», a categoria de sistema da V11: não se exclui, e por isso não se trava. */
+    private static final UUID CATEGORIA_DE_TRANSFERENCIA = UUID.fromString("01940000-0000-7000-8000-000000000017");
     private static final LocalDate PRIMEIRO_DIA = LocalDate.of(1900, 1, 1);
     /** Folga maior que qualquer fuso, para recusar antes de converter o que o {@code LocalDate} não representa. */
     private static final Duration FOLGA_DE_FUSO = Duration.ofDays(2);
@@ -86,6 +95,12 @@ public final class TransactionService
     }
 
     @Override
+    public Transfer transfer(CreateTransfer.Command comando) {
+        exigirPositivo(comando.amount());
+        return transacao.execute(status -> transferir(comando));
+    }
+
+    @Override
     public Optional<Transaction> find(UUID userId, UUID id) {
         return transacoes.find(userId, id);
     }
@@ -106,14 +121,102 @@ public final class TransactionService
     @Override
     public void delete(UUID userId, UUID id, String ip) {
         transacao.executeWithoutResult(status -> {
-            // o que se desfaz é o que a linha diz na hora de apagar, não o que uma leitura anterior viu
-            Transaction apagada = transacoes.softDelete(userId, id, agora())
-                    .orElseThrow(RecursoNaoEncontradoException::new);
-            if (!saldos.move(userId, apagada.accountId(), desfazer(apagada))) {
-                throw new ConflitoException();
+            // sem trava: só para saber se há um par, e o grupo de uma linha não muda
+            UUID grupo = transacoes.find(userId, id).orElseThrow(RecursoNaoEncontradoException::new)
+                    .transferGroupId();
+            if (grupo == null) {
+                apagar(userId, id, ip);
+            } else {
+                apagarPar(userId, grupo, ip);
             }
-            registrar(userId, "TRANSACTION_DELETED", id, ip, null);
         });
+    }
+
+    private void apagar(UUID userId, UUID id, String ip) {
+        // o que se desfaz é o que a linha diz na hora de apagar, não o que uma leitura anterior viu
+        Transaction apagada = excluirLinha(userId, id);
+        devolver(userId, apagada);
+        registrar(userId, "TRANSACTION_DELETED", id, ip, null);
+    }
+
+    private void apagarPar(UUID userId, UUID grupo, String ip) {
+        List<Transaction> pernas = transacoes.findTransfer(userId, grupo);
+        if (pernas.size() != 2) {
+            throw new RecursoNaoEncontradoException();
+        }
+        // as duas linhas pelo id, e não a pedida primeiro: o pedido pela outra perna esperaria em cruz
+        List<Transaction> apagadas = pernas.stream()
+                .map(Transaction::id)
+                .sorted(TransactionService::naOrdemDoBanco)
+                .map(id -> excluirLinha(userId, id))
+                .toList();
+        apagadas.stream()
+                .sorted((a, b) -> naOrdemDoBanco(a.accountId(), b.accountId()))
+                .forEach(perna -> devolver(userId, perna));
+        apagadas.forEach(perna -> registrar(userId, "TRANSACTION_DELETED", perna.id(), ip, null));
+    }
+
+    private Transaction excluirLinha(UUID userId, UUID id) {
+        return transacoes.softDelete(userId, id, agora()).orElseThrow(RecursoNaoEncontradoException::new);
+    }
+
+    private void devolver(UUID userId, Transaction apagada) {
+        if (!saldos.move(userId, apagada.accountId(), desfazer(apagada))) {
+            throw new ConflitoException();
+        }
+    }
+
+    private Transfer transferir(CreateTransfer.Command comando) {
+        exigirContas(comando);
+        exigirData(comando.userId(), comando.bookedAt());
+        Instant agora = agora();
+        UUID grupo = UuidCreator.getTimeOrderedEpoch(agora);
+        Transaction debito = perna(comando, comando.fromAccountId(), Direction.DEBIT, grupo, agora);
+        Transaction credito = perna(comando, comando.toAccountId(), Direction.CREDIT, grupo, agora);
+        // as duas linhas antes das contas, e as contas pelo id, nunca na direção da transferência
+        transacoes.insert(comando.userId(), debito);
+        transacoes.insert(comando.userId(), credito);
+        if (naOrdemDoBanco(debito.accountId(), credito.accountId()) < 0) {
+            mover(comando.userId(), debito, "fromAccountId");
+            mover(comando.userId(), credito, "toAccountId");
+        } else {
+            mover(comando.userId(), credito, "toAccountId");
+            mover(comando.userId(), debito, "fromAccountId");
+        }
+        registrar(comando.userId(), "TRANSACTION_CREATED", debito.id(), comando.ip(), null);
+        registrar(comando.userId(), "TRANSACTION_CREATED", credito.id(), comando.ip(), null);
+        return new Transfer(grupo, debito, credito);
+    }
+
+    private void exigirContas(CreateTransfer.Command comando) {
+        AccountView origem = contas.find(comando.userId(), comando.fromAccountId())
+                .orElseThrow(() -> new CampoInvalidoException("fromAccountId", "validation.conta"));
+        AccountView destino = contas.find(comando.userId(), comando.toAccountId())
+                .orElseThrow(() -> new CampoInvalidoException("toAccountId", "validation.conta"));
+        if (comando.fromAccountId().equals(comando.toAccountId())) {
+            throw new CampoInvalidoException("toAccountId", "validation.contas-iguais");
+        }
+        if (!origem.openingBalance().currency().equals(comando.amount().currency())) {
+            throw new CampoInvalidoException("amount", "validation.moeda-da-conta");
+        }
+        if (!destino.openingBalance().currency().equals(comando.amount().currency())) {
+            throw new CampoInvalidoException("toAccountId", "validation.moeda-do-destino");
+        }
+    }
+
+    /** Sem consultar o motor: a categoria de uma perna é sempre a de transferência. */
+    private static Transaction perna(CreateTransfer.Command comando, UUID conta, Direction sentido, UUID grupo,
+            Instant agora) {
+        return new Transaction(UuidCreator.getTimeOrderedEpoch(agora), conta, comando.amount(), sentido,
+                Transaction.Status.POSTED, instante(comando.bookedAt()), comando.description(), null,
+                CATEGORIA_DE_TRANSFERENCIA, Transaction.CategorySource.USER, Transaction.Origin.MANUAL, null, false,
+                agora, 0, List.of(), grupo);
+    }
+
+    private void mover(UUID dono, Transaction perna, String campo) {
+        if (!saldos.move(dono, perna.accountId(), efeito(perna))) {
+            throw new CampoInvalidoException(campo, "validation.conta");
+        }
     }
 
     private Transaction criar(CreateTransaction.Command comando) {
@@ -138,7 +241,7 @@ public final class TransactionService
         Transaction nova = new Transaction(UuidCreator.getTimeOrderedEpoch(agora), comando.accountId(),
                 comando.amount(), comando.direction(), Transaction.Status.POSTED, instante(comando.bookedAt()),
                 comando.description(), comando.merchantName(), categoria, origemDaCategoria,
-                Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0, List.of());
+                Transaction.Origin.MANUAL, comando.notes(), comando.international(), agora, 0, List.of(), null);
         transacoes.insert(comando.userId(), nova);
         mover(comando.userId(), nova.accountId(), efeito(nova));
         // as tags depois do saldo: vêm depois das contas na ordem de trava
@@ -165,7 +268,7 @@ public final class TransactionService
     private Transaction corrigir(CategorizeTransaction.Command comando) {
         UUID dono = comando.userId();
         Transaction atual = transacoes.find(dono, comando.id()).orElseThrow(RecursoNaoEncontradoException::new);
-        if (atual.version() != comando.expectedVersion()) {
+        if (atual.version() != comando.expectedVersion() || atual.transferGroupId() != null) {
             throw new ConflitoException();
         }
         // a categoria antes da linha: quem a está excluindo passa na frente sem que esta correção segure nada
@@ -175,7 +278,7 @@ public final class TransactionService
         Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
                 atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
                 Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
-                atual.createdAt(), atual.version(), atual.tags());
+                atual.createdAt(), atual.version(), atual.tags(), atual.transferGroupId());
         Transaction gravada = transacoes.update(dono, corrigida, comando.expectedVersion(), agora())
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
@@ -189,6 +292,9 @@ public final class TransactionService
         UUID dono = comando.userId();
         Transaction atual = transacoes.find(dono, comando.id()).orElseThrow(RecursoNaoEncontradoException::new);
         if (atual.version() != comando.expectedVersion()) {
+            throw new ConflitoException();
+        }
+        if (atual.transferGroupId() != null && !soNotaETags(comando)) {
             throw new ConflitoException();
         }
         Transaction mudada = aplicar(atual, comando);
@@ -239,14 +345,23 @@ public final class TransactionService
             return;
         }
         Money devolvido = desfazer(antes);
-        // a ordem do texto é a do banco; o compareTo do UUID compara com sinal
-        if (antes.accountId().toString().compareTo(depois.accountId().toString()) < 0) {
+        if (naOrdemDoBanco(antes.accountId(), depois.accountId()) < 0) {
             mover(dono, antes.accountId(), devolvido);
             mover(dono, depois.accountId(), efeito(depois));
         } else {
             mover(dono, depois.accountId(), efeito(depois));
             mover(dono, antes.accountId(), devolvido);
         }
+    }
+
+    /** A ordem do texto é a do banco; o {@code compareTo} do UUID compara com sinal. */
+    private static int naOrdemDoBanco(UUID um, UUID outro) {
+        return um.toString().compareTo(outro.toString());
+    }
+
+    /** O que se edita numa perna sem desfazer o par: campo presente conta, mesmo igual ao atual. */
+    private static boolean soNotaETags(UpdateTransaction.Command c) {
+        return camposDe(c).stream().allMatch(campo -> campo.equals("notes") || campo.equals("tags"));
     }
 
     /** Sem linha alterada, a conta foi excluída: a recusa desfaz o que a transação de banco já fez. */
@@ -330,7 +445,8 @@ public final class TransactionService
                 c.cleared().contains("merchantName") ? null : ou(c.merchantName(), atual.merchantName()),
                 categoria, origemDaCategoria, atual.origin(),
                 c.cleared().contains("notes") ? null : ou(c.notes(), atual.notes()),
-                ou(c.international(), atual.international()), atual.createdAt(), atual.version(), atual.tags());
+                ou(c.international(), atual.international()), atual.createdAt(), atual.version(), atual.tags(),
+                atual.transferGroupId());
     }
 
     private static <T> T ou(T novo, T atual) {

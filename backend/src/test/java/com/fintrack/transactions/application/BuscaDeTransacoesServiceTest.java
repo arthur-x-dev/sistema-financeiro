@@ -135,7 +135,7 @@ class BuscaDeTransacoesServiceTest {
         Transaction uma = new Transaction(UUID.randomUUID(), CONTA, Money.of("1.00", "BRL"), Direction.DEBIT,
                 Transaction.Status.POSTED, Instant.parse("2026-01-10T12:00:00Z"), "Teste", null, null,
                 Transaction.CategorySource.NONE, Transaction.Origin.MANUAL, null, false,
-                Instant.parse("2026-01-15T12:00:00Z"), 0, List.of());
+                Instant.parse("2026-01-15T12:00:00Z"), 0, List.of(), null);
         when(transacoes.count(org.mockito.ArgumentMatchers.eq(DONO), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(5L);
         when(transacoes.find(org.mockito.ArgumentMatchers.eq(DONO), org.mockito.ArgumentMatchers.any(),

@@ -40,17 +40,21 @@ final class LivroDeTeste implements TransactionStore {
     static final UUID GASTO = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0000000000c1");
     static final UUID RECEITA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0000000000c2");
     static final UUID TRANSFERENCIA = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-0000000000c3");
+    /** M-0054: a «Transferência» do sistema, de id fixo na V11. */
+    static final UUID DO_SISTEMA = UUID.fromString("01940000-0000-7000-8000-000000000017");
     static final BigDecimal ABERTURA = new BigDecimal("100.00");
 
     final Map<UUID, Transaction> linhas = new LinkedHashMap<>();
     final Map<UUID, BigDecimal> saldos = new LinkedHashMap<>(
             Map.of(MENOR, ABERTURA, MAIOR, ABERTURA, EM_DOLAR, ABERTURA));
     final Map<UUID, Category.Kind> categorias = Map.of(GASTO, Category.Kind.EXPENSE, RECEITA, Category.Kind.INCOME,
-            TRANSFERENCIA, Category.Kind.TRANSFER);
+            TRANSFERENCIA, Category.Kind.TRANSFER, DO_SISTEMA, Category.Kind.TRANSFER);
     /** O que aconteceu, na ordem, com «fora:» quando não havia transação. */
     final List<String> passos = new ArrayList<>();
     final List<EventoDeAuditoria> auditados = new ArrayList<>();
     UUID contaSumida;
+    /** M-0054: os ids, na ordem em que a exclusão os pediu. */
+    final List<UUID> excluidas = new ArrayList<>();
     /** M-0052: o que o motor responde, e o que ele e o aprendizado receberam. */
     Categorizer.Match sugestao;
     final List<Categorizer.Text> consultados = new ArrayList<>();
@@ -169,13 +173,22 @@ final class LivroDeTeste implements TransactionStore {
     private static Transaction comTags(Transaction t, long versao, Instant criada, List<String> nomes) {
         return new Transaction(t.id(), t.accountId(), t.amount(), t.direction(), t.status(), t.bookedAt(),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource(), t.origin(), t.notes(),
-                t.international(), criada, versao, nomes);
+                t.international(), criada, versao, nomes, t.transferGroupId());
     }
 
     @Override
     public Optional<Transaction> softDelete(UUID userId, UUID id, Instant agora) {
         passo("linha");
+        excluidas.add(id);
         return find(userId, id).map(t -> linhas.remove(t.id()));
+    }
+
+    @Override
+    public List<Transaction> findTransfer(UUID userId, UUID transferGroupId) {
+        // na ordem inversa dos ids: quem exclui ordena por conta própria
+        return linhas.values().stream()
+                .filter(t -> userId.equals(ANA) && transferGroupId.equals(t.transferGroupId()))
+                .sorted(Comparator.comparing((Transaction t) -> t.id().toString()).reversed()).toList();
     }
 
     @Override

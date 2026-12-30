@@ -8,11 +8,13 @@ import java.util.UUID;
 
 /**
  * A transação como quem a possui a vê. {@code merchantName}, {@code categoryId} e {@code notes} são nulos sem valor;
- * {@code tags} é vazia sem tag e vem na ordem do banco, sem olhar a caixa.
+ * {@code tags} é vazia sem tag e vem na ordem do banco, sem olhar a caixa. {@code transferGroupId} é nulo fora de
+ * transferência, e igual nas duas pernas de uma.
  */
 public record Transaction(UUID id, UUID accountId, Money amount, Direction direction, Status status,
         Instant bookedAt, String description, String merchantName, UUID categoryId, CategorySource categorySource,
-        Origin origin, String notes, boolean international, Instant createdAt, long version, List<String> tags) {
+        Origin origin, String notes, boolean international, Instant createdAt, long version, List<String> tags,
+        UUID transferGroupId) {
 
     public enum Status { PENDING, POSTED }
 
@@ -26,7 +28,8 @@ public record Transaction(UUID id, UUID accountId, Money amount, Direction direc
 
     public Transaction withTags(List<String> novas) {
         return new Transaction(id, accountId, amount, direction, status, bookedAt, description, merchantName,
-                categoryId, categorySource, origin, notes, international, createdAt, version, novas);
+                categoryId, categorySource, origin, notes, international, createdAt, version, novas,
+                transferGroupId);
     }
 
     /** Sem o valor e sem os textos da pessoa. */

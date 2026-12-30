@@ -114,6 +114,9 @@
 - [x] **M-0051** (regras de categoria e motor): fechada CONFORME em 2026-12-30.
 - [x] **M-0052** (categoria automática e aprendizado): fechada CONFORME em 2026-12-30. A G4 (a última correção vence, mesmo entre débito e crédito) espera a revisão do Arthur.
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
+- [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
+- [ ] `transactions.transfer_group_id` sem índice: apagar uma transferência percorre as transações da pessoa. Criar na próxima migration de `transactions`.
+- [ ] No `api.yml`, `TransferResponse.transferGroupId` herda a descrição «ausente nos demais lançamentos», mas ali é obrigatório: chave própria nos bundles.
 - [ ] Na M-0058, ajustar `openapi.transacoes.categorizar.descricao`: a próxima não nasce com a categoria escolhida quando uma regra da pessoa também casa, o texto tem menos de 3 caracteres ou o sentido é o oposto.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
