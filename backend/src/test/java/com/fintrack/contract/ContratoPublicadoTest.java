@@ -43,7 +43,9 @@ class ContratoPublicadoTest {
             "Problema.errors",
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
-            "AccountResponse.closingDay", "AccountResponse.dueDay");
+            "AccountResponse.closingDay", "AccountResponse.dueDay",
+            // M-0049: o lançamento sem estabelecimento, sem categoria ou sem nota
+            "TransactionResponse.merchantName", "TransactionResponse.categoryId", "TransactionResponse.notes");
 
     private record Exemplo(String operacao, String caminho, Map<String, Object> op, String status,
             Map<String, Object> corpo) {

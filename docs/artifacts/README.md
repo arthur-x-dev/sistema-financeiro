@@ -27,6 +27,9 @@ descreve até a V10 (`shedlock`, `outbox_events`, `audit_log`, `users`, `consent
 Desde a M-0048, `GET` e `POST /api/v1/categories` e `PATCH` e `DELETE /api/v1/categories/{id}` estão no `api.yml`, e a
 V11 (`categories`) está no `schema.yml`.
 
+Desde a M-0049, `POST /api/v1/transactions` e `GET`, `PATCH` e `DELETE /api/v1/transactions/{id}` estão no `api.yml`, e a
+V12 (`transactions`) está no `schema.yml`.
+
 Desde a M-0051, `GET` e `POST /api/v1/category-rules` e `PATCH` e `DELETE /api/v1/category-rules/{id}` estão no
 `api.yml`, e a V13 (`category_rules`) está no `schema.yml`.
 

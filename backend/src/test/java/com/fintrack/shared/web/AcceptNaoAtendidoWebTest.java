@@ -28,6 +28,10 @@ import com.fintrack.auth.application.port.in.RequestOwnDataExport;
 import com.fintrack.auth.application.port.in.RequestPasswordReset;
 import com.fintrack.auth.application.port.in.ResetPassword;
 import com.fintrack.testsupport.FundacaoHttpDoSlice;
+import com.fintrack.transactions.application.port.in.CreateTransaction;
+import com.fintrack.transactions.application.port.in.DeleteTransaction;
+import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.UpdateTransaction;
 import com.fintrack.users.application.port.in.FindDataExport;
 import com.fintrack.users.application.port.in.FindProfile;
 import com.fintrack.users.application.port.in.GrantConsent;
@@ -91,6 +95,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.users.api.admin.AdminUsersController.class,
     com.fintrack.accounts.api.AccountController.class, com.fintrack.accounts.api.InstitutionController.class,
     com.fintrack.categories.api.CategoryController.class,
+    com.fintrack.transactions.api.TransactionController.class,
     com.fintrack.categories.api.CategoryRuleController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
@@ -175,6 +180,14 @@ class AcceptNaoAtendidoWebTest {
             rota("PATCH", "/api/v1/categories/{id}", """
                     {"name": "Teste"}""", true),
             rota("DELETE", "/api/v1/categories/{id}", null, false),
+            rota("POST", "/api/v1/transactions", """
+                    {"accountId": "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "amount": {"amount": "1.00",
+                    "currency": "BRL"}, "direction": "DEBIT", "bookedAt": "2026-01-10T12:00:00Z",
+                    "description": "Teste"}""", true),
+            rota("GET", "/api/v1/transactions/{id}", null, true),
+            rota("PATCH", "/api/v1/transactions/{id}", """
+                    {"notes": "Teste"}""", true),
+            rota("DELETE", "/api/v1/transactions/{id}", null, false),
             rota("GET", "/api/v1/category-rules", null, true),
             rota("POST", "/api/v1/category-rules", """
                     {"matchField": "DESCRIPTION", "matchType": "CONTAINS", "pattern": "Teste",
@@ -218,6 +231,10 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.categories.application.port.in.CreateCategory criarCategoria;
     @MockitoBean com.fintrack.categories.application.port.in.RenameCategory renomearCategoria;
     @MockitoBean com.fintrack.categories.application.port.in.DeleteCategory excluirCategoria;
+    @MockitoBean CreateTransaction lancar;
+    @MockitoBean FindTransaction lerTransacao;
+    @MockitoBean UpdateTransaction editarTransacao;
+    @MockitoBean DeleteTransaction excluirTransacao;
     @MockitoBean com.fintrack.categories.application.port.in.ListCategoryRules listarRegras;
     @MockitoBean com.fintrack.categories.application.port.in.CreateCategoryRule criarRegra;
     @MockitoBean com.fintrack.categories.application.port.in.UpdateCategoryRule editarRegra;
@@ -233,6 +250,7 @@ class AcceptNaoAtendidoWebTest {
                         excluirConta, lerPerfil, editarPerfil, listarConsentimentos, conceder, revogar, pedirExportacao,
                         lerExportacao, listarUsuarios, listarInstituicoes, criarConta, lerConta, listarContas, editarConta,
                         excluirDeConta, listarCategorias, criarCategoria, renomearCategoria, excluirCategoria,
+                        lancar, lerTransacao, editarTransacao, excluirTransacao,
                         listarRegras, criarRegra, editarRegra, excluirRegra)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();

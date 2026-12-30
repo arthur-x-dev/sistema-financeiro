@@ -46,7 +46,12 @@ class LgpdColetaIT {
                     "correlation_id", "details"),
             "accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
                     "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
-                    "created_at", "updated_at", "created_by", "version", "deleted_at"));
+                    "created_at", "updated_at", "created_by", "version", "deleted_at"),
+            "transactions", Set.of("id", "user_id", "account_id", "amount", "currency", "direction", "status",
+                    "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
+                    "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
+                    "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
+                    "deleted_at"));
 
     @BeforeAll
     static void migrar() {
@@ -103,6 +108,11 @@ class LgpdColetaIT {
                 + "1, 'BRL', now(), now(), now(), 1, now())", conta, dono);
         jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
                 + "values (?, ?, 'Teste Categoria', 'EXPENSE', now(), now(), 0)", categoria, dono);
+        UUID transacao = UUID.randomUUID();
+        jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
+                + "values (?, ?, ?, 1, 'BRL', 'DEBIT', 'POSTED', now(), 'Teste', 'NONE', 'MANUAL', false, now(), "
+                + "now(), 0)", transacao, dono, conta);
         jdbc.update("insert into category_rules (id, user_id, category_id, match_field, match_type, pattern, "
                 + "priority, source, hit_count, created_at, updated_at, version) values (?, ?, ?, 'MERCHANT', "
                 + "'EQUALS', 'teste padaria', 100, 'LEARNED', 0, now(), now(), 0)", regra, dono, categoria);
@@ -112,7 +122,7 @@ class LgpdColetaIT {
         return new Semeado(dono, email,
                 List.of(dono.toString(), consentimento.toString(), refresh.toString(), reset.toString(),
                         export.toString(), entidade.toString(), conta.toString(), categoria.toString(),
-                        regra.toString()),
+                        transacao.toString(), regra.toString()),
                 List.of(hashDaSenha, hex(semente1), hex(semente2), semente1.toString(), semente2.toString(), conteudo,
                         ip, HexFormat.of().formatHex(ip.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }

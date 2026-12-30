@@ -226,6 +226,25 @@ class EsquemaDocumentadoTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void deve_documentar_transactions_quando_a_v12_existe() {
+        // prova: M-0049, o artefato mostra a tabela nova · mata: migration sem o schema.yml
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("transactions");
+        Map<String, Object> transacoes = (Map<String, Object>) tabelas.get("transactions");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) transacoes.get("colunas");
+        assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "account_id", "amount", "currency",
+                "direction", "status", "booked_at", "description", "merchant_name", "category_id", "category_source",
+                "origin", "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
+                "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
+                "deleted_at");
+        assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
+        assertThat(colunas.get("account_id")).containsEntry("referencia", "accounts.id");
+        assertThat(colunas.get("category_id")).containsEntry("referencia", "categories.id");
+        assertThat(colunas.get("duplicate_of_id")).containsEntry("referencia", "transactions.id");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void deve_documentar_category_rules_quando_a_v13_existe() {
         // prova (M-0051): o artefato acompanha a migration · mata: schema.yml sem a tabela ou sem os índices
         Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");

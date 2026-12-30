@@ -60,6 +60,23 @@ class LgpdExpurgoIT {
                 dono.update(insert + "null)", UUID.randomUUID(), id);
                 dono.update(insert + "now())", UUID.randomUUID(), id);
             },
+            // M-0049: uma viva e uma apagada, presas por FK à conta e a uma categoria da própria pessoa: o expurgo só
+            // passa se as transações saírem antes das duas
+            "transactions", id -> {
+                UUID conta = UUID.randomUUID();
+                UUID categoria = UUID.randomUUID();
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version) "
+                        + "values (?, ?, 'CASH', 'Teste', 0, 0, 'BRL', now(), now(), now(), 0)", conta, id);
+                dono.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) "
+                        + "values (?, ?, 'Teste do lançamento', 'EXPENSE', now(), now(), 0)", categoria, id);
+                String insert = "insert into transactions (id, user_id, account_id, category_id, amount, currency, "
+                        + "direction, status, booked_at, description, category_source, origin, international, "
+                        + "created_at, updated_at, version, deleted_at) values (?, ?, ?, ?, 1, 'BRL', 'DEBIT', "
+                        + "'POSTED', now(), 'Teste', 'USER', 'MANUAL', false, now(), now(), 0, ";
+                dono.update(insert + "null)", UUID.randomUUID(), id, conta, categoria);
+                dono.update(insert + "now())", UUID.randomUUID(), id, conta, categoria);
+            },
             "consents", id -> dono.update("insert into consents (id, user_id, purpose, policy_version, granted_at, "
                     + "created_at, updated_at, version) values (?, ?, 'TERMS', 'v1', now(), now(), now(), 0)",
                     UUID.randomUUID(), id),

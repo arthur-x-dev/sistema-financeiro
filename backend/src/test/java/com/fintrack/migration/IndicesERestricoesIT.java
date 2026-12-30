@@ -773,6 +773,90 @@ class IndicesERestricoesIT {
         assertThat(consulta(sql)).containsExactlyInAnyOrderElementsOf(primeiro);
     }
 
+    // ---- M-0049: transactions (V12) -----------------------------------------------------------------------------
+
+    /** Uma linha válida do dono na conta, com as colunas e os valores trocados pelo caso. */
+    private static String transacao(UUID dono, UUID conta, String colunas, String valores) {
+        return "insert into transactions (id, user_id, account_id, amount, currency, direction, status, booked_at, "
+                + "description, category_source, origin, international, created_at, updated_at, version" + colunas
+                + ") values ('" + UUID.randomUUID() + "', '" + dono + "', '" + conta + "', 1, 'BRL', 'DEBIT', "
+                + "'POSTED', now(), 'Teste', 'NONE', 'MANUAL', false, now(), now(), 0" + valores + ")";
+    }
+
+    @Test
+    void deve_ter_as_colunas_da_transacao_quando_a_v12_roda() throws SQLException {
+        // prova: o DER menos o que a D2 adiou · mata: coluna da Fase 3 ou da V16 antes da hora; anulável onde não pode;
+        // dinheiro fora de NUMERIC(19,4)
+        String instante = "timestamp with time zone NOT NULL";
+        assertThat(colunas("transactions", "")).isEqualTo(Map.ofEntries(Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"), Map.entry("account_id", "uuid NOT NULL"),
+                Map.entry("amount", "numeric NOT NULL"), Map.entry("currency", "character NOT NULL"),
+                Map.entry("direction", "text NOT NULL"), Map.entry("status", "text NOT NULL"),
+                Map.entry("booked_at", instante), Map.entry("description", "text NOT NULL"),
+                Map.entry("merchant_name", "text NULL"), Map.entry("category_id", "uuid NULL"),
+                Map.entry("category_source", "text NOT NULL"), Map.entry("origin", "text NOT NULL"),
+                Map.entry("transfer_group_id", "uuid NULL"), Map.entry("installment_group_id", "uuid NULL"),
+                Map.entry("installment_number", "smallint NULL"), Map.entry("installment_total", "smallint NULL"),
+                Map.entry("international", "boolean NOT NULL"), Map.entry("duplicate_of_id", "uuid NULL"),
+                Map.entry("notes", "text NULL"), Map.entry("created_at", instante),
+                Map.entry("updated_at", instante), Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(consulta("select numeric_precision || ',' || numeric_scale as forma from "
+                + "information_schema.columns where table_name = 'transactions' and column_name = 'amount'"))
+                .extracting(l -> l.get("forma")).containsExactly("19,4");
+        assertThat(colunasDaChavePrimaria("transactions")).containsExactly("id");
+    }
+
+    @Test
+    void deve_recusar_no_banco_o_que_a_transacao_nao_pode_ter() throws SQLException {
+        // prova: CHECKs do ADR-0001 e dos domínios, e as FKs com RESTRICT · mata: sem um dos CHECKs; FK ausente
+        UUID dono = UUID.randomUUID();
+        UUID conta = UUID.randomUUID();
+        executar(usuario(dono, "test-" + dono + "@exemplo.com", "null"));
+        executar(conta(dono, "", "").replaceFirst("values \\('[^']+'", "values ('" + conta + "'"));
+        String boa = transacao(dono, conta, "", "");
+        executar(boa);
+        executar(transacao(dono, conta, ", installment_number, installment_total", ", 1, 2"));
+
+        recusado(transacao(dono, conta, "", "").replace(", 1, 'BRL'", ", 0, 'BRL'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace(", 1, 'BRL'", ", -1, 'BRL'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'BRL'", "'brl'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'DEBIT'", "'OUT'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'POSTED'", "'DONE'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'NONE'", "'AUTO'"), "23514");
+        recusado(transacao(dono, conta, "", "").replace("'MANUAL'", "'API'"), "23514");
+        recusado(transacao(dono, conta, ", installment_number", ", 1"), "23514");
+        recusado(transacao(dono, conta, ", installment_total", ", 2"), "23514");
+        recusado(transacao(UUID.randomUUID(), conta, "", ""), "23503");
+        recusado(transacao(dono, UUID.randomUUID(), "", ""), "23503");
+        recusado(transacao(dono, conta, ", category_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado(transacao(dono, conta, ", duplicate_of_id", ", '" + UUID.randomUUID() + "'"), "23503");
+        recusado("delete from accounts where id = '" + conta + "'", "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.transactions'::regclass"))
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r");
+    }
+
+    @Test
+    void deve_ter_os_indices_do_adr_e_um_que_sirva_a_cada_fk_da_transacao() throws SQLException {
+        // prova: as três linhas do ADR-0001 e o expurgo sem varredura · mata: índice do ADR ausente; só o composto
+        // (user_id, category_id, …) para category_id; duplicate_of_id sem índice; índice parcial no lugar do de FK
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'transactions'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(d -> assertThat(d).contains("(user_id, booked_at DESC)"))
+                .anySatisfy(d -> assertThat(d).contains("(account_id, booked_at DESC)"))
+                .anySatisfy(d -> assertThat(d).contains("(user_id, category_id, booked_at)"));
+        // pelo catálogo, e não pelo plano: o Postgres varre o composto inteiro por uma coluna que não é a primeira e
+        // ainda mostra «Index Cond»
+        for (String coluna : List.of("user_id", "account_id", "category_id", "duplicate_of_id")) {
+            assertThat(consulta("select 1 as ok from pg_index i join pg_attribute a on a.attrelid = i.indrelid "
+                    + "and a.attnum = i.indkey[0] where i.indrelid = 'public.transactions'::regclass "
+                    + "and i.indpred is null and a.attname = '" + coluna + "'"))
+                    .as("índice não parcial que comece por %s", coluna).isNotEmpty();
+        }
+    }
+
     // ---- M-0051: category_rules (V13) ---------------------------------------------------------------------------
 
     private static String regra(UUID dono, String categoria, String campo, String tipo, String padrao, String origem) {
