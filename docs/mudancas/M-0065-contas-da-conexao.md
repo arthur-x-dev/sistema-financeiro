@@ -134,8 +134,8 @@ A recomendada vem primeiro.
 por um só, com o mesmo resultado; a G1 deixa à M-0069 desligar a conta ao desconectar.
 
 **Emenda de 2026-12-30, do 1º confronto** (sob a autorização geral do Arthur; vale sobre o «Como»):
-- **Índice:** `ux_accounts_external (bank_connection_id, external_id) where external_id is not null`, com o mesmo predicado no
-  `on conflict`. A excluída continua ocupando o par. Sem o predicado, o Postgres trata `external_id` como coluna de chave, e a adoção
+- **Índice:** `ux_accounts_external (bank_connection_id, external_id) where bank_connection_id is not null`, com o mesmo predicado no
+  `on conflict`: pelo `CHECK` equivale a `external_id`, e ainda serve à busca por conexão. A excluída continua ocupando o par. Sem o predicado, o Postgres trata `external_id` como coluna de chave, e a adoção
   entra em deadlock com a transferência, que trava a conta pela chave estrangeira.
 - **Adoção:** o `UPDATE` repete a condição da busca (instituição, tipo, moeda e final). Conta editada no meio não é adotada, e cria-se
   outra. `AccountStore.adopt(userId, id, connectionId, institutionId, BankAccount, now)`.

@@ -7,5 +7,7 @@ alter table accounts
         on delete restrict,
     add constraint ck_accounts_external check ((bank_connection_id is null) = (external_id is null));
 
--- não parcial: a excluída continua ocupando o par, e por isso não renasce
-create unique index ux_accounts_external on accounts (bank_connection_id, external_id);
+-- o predicado não filtra as excluídas: a excluída continua ocupando o par, e por isso não renasce. Ele existe porque, sem
+-- ele, o Postgres trata external_id como coluna de chave, a adoção toma a trava que conflita com a da chave estrangeira das
+-- transações, e entra em deadlock com a transferência
+create unique index ux_accounts_external on accounts (bank_connection_id, external_id) where bank_connection_id is not null;

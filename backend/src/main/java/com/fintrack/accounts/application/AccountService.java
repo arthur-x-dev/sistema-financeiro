@@ -126,13 +126,16 @@ public final class AccountService implements CreateAccount, FindAccount, ListAcc
 
     private Map<String, UUID> ligar(LinkBankAccountsCommand comando) {
         Instant agora = agora();
-        Map<Identidade, Long> disputas = comando.accounts().stream()
+        // o conector não garante id único: a repetição sai antes de tudo, e vale a última ocorrência
+        Map<String, BankAccount> entregues = new LinkedHashMap<>();
+        comando.accounts().forEach(externa -> entregues.put(externa.externalId(), externa));
+        Map<Identidade, Long> disputas = entregues.values().stream()
                 .map(Identidade::de)
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
         Map<String, UUID> ids = new LinkedHashMap<>();
         List<Existente> existentes = new ArrayList<>();
         List<BankAccount> novas = new ArrayList<>();
-        for (BankAccount externa : comando.accounts()) {
+        for (BankAccount externa : entregues.values()) {
             Optional<AccountStore.Linked> ligada = contas.findByExternalId(comando.userId(), comando.connectionId(),
                     externa.externalId());
             if (ligada.isPresent()) {
@@ -151,8 +154,8 @@ public final class AccountService implements CreateAccount, FindAccount, ListAcc
         for (Existente existente : existentes) {
             BankAccount externa = existente.externa();
             if (existente.adotar()) {
-                if (!contas.adopt(comando.userId(), existente.id(), comando.connectionId(), externa.externalId(),
-                        agora)) {
+                if (!contas.adopt(comando.userId(), existente.id(), comando.connectionId(), comando.institutionId(),
+                        externa, agora)) {
                     criarConectada(comando, externa, agora, ids);
                     continue;
                 }
@@ -164,7 +167,7 @@ public final class AccountService implements CreateAccount, FindAccount, ListAcc
         return ids;
     }
 
-    /** Só há candidata se for uma, e se uma única conta da entrega a disputar: errar misturaria duas contas. */
+    /** Só há candidata se for uma, e se um único id externo da entrega a disputar: errar misturaria duas contas. */
     private Optional<UUID> candidata(LinkBankAccountsCommand comando, BankAccount externa,
             Map<Identidade, Long> disputas) {
         if (comando.institutionId() == null || externa.numberLast4() == null
