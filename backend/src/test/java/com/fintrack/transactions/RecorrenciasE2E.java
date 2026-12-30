@@ -10,6 +10,7 @@ import com.fintrack.testsupport.TestClock;
 import com.fintrack.transactions.application.port.in.GenerateDueTransactions;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -42,7 +43,11 @@ class RecorrenciasE2E {
     @Autowired
     GenerateDueTransactions geracao;
 
-    private record Sessao(String access, String conta) {
+    private record Sessao(String access, String conta, String email) {
+
+        Sessao(String access, String conta) {
+            this(access, conta, null);
+        }
     }
 
     private static Sessao entrar(ApiClient api) {
@@ -58,7 +63,13 @@ class RecorrenciasE2E {
                 "type", "CHECKING", "name", "Teste",
                 "openingBalance", Map.of("amount", "100.00", "currency", "BRL")))).post(CONTAS);
         assertThat(conta.statusCode()).as(conta.asString()).isEqualTo(201);
-        return new Sessao(access, conta.jsonPath().getString("id"));
+        return new Sessao(access, conta.jsonPath().getString("id"), email);
+    }
+
+    private static String token(ApiClient api, Sessao s) {
+        return api.requisicao().contentType("application/json")
+                .body(Cadastros.json(Map.of("email", s.email(), "password", Cadastros.SENHA)))
+                .post("/api/v1/auth/login").jsonPath().getString("accessToken");
     }
 
     private static RequestSpecification pedido(ApiClient api, Sessao s) {
@@ -140,6 +151,85 @@ class RecorrenciasE2E {
                 + "('RECURRENCE_CREATED', 'RECURRENCE_UPDATED', 'RECURRENCE_DELETED') and coalesce(details::text, '') "
                 + "not like '%45.00%' and coalesce(details::text, '') not like '%test-descricao%'", Integer.class, id))
                 .isEqualTo(3);
+    }
+
+    @Test
+    void deve_gravar_cada_campo_editado_e_o_null_que_limpa(ApiClient api) {
+        // prova: o que o 200 da edição diz é o que a leitura seguinte devolve · mata: coluna fora do UPDATE; null que
+        // não limpa a coluna; frequência não gravada na rrule
+        Sessao s = entrar(api);
+        Response segunda = pedido(api, s).contentType("application/json").body(Cadastros.json(Map.of("type",
+                "CHECKING", "name", "Outra", "openingBalance", Map.of("amount", "0.00", "currency", "BRL"))))
+                .post(CONTAS);
+        assertThat(segunda.statusCode()).as(segunda.asString()).isEqualTo(201);
+        Map<String, Object> corpo = corpo(s, "test-antes", hoje().plusDays(10));
+        corpo.put("merchantName", "test-loja-antes");
+        corpo.put("categoryId", "01940000-0000-7000-8000-000000000002");
+        corpo.put("endDate", hoje().plusYears(1).toString());
+        String id = criada(api, s, corpo);
+
+        Map<String, Object> tudo = new LinkedHashMap<>();
+        tudo.put("accountId", segunda.jsonPath().getString("id"));
+        tudo.put("amount", Map.of("amount", "45.00", "currency", "BRL"));
+        tudo.put("description", "test-depois");
+        tudo.put("merchantName", "test-loja-depois");
+        tudo.put("categoryId", "01940000-0000-7000-8000-000000000003");
+        tudo.put("frequency", "WEEKLY");
+        tudo.put("endDate", hoje().plusYears(2).toString());
+        Response editada = editar(api, s, id, "\"0\"", tudo);
+        assertThat(editada.statusCode()).as(editada.asString()).isEqualTo(200);
+
+        Response lida = pedido(api, s).get(ROTA);
+        assertThat(lida.jsonPath().getMap("content[0]")).isEqualTo(editada.jsonPath().getMap("$"))
+                .containsEntry("accountId", segunda.jsonPath().getString("id"))
+                .containsEntry("description", "test-depois").containsEntry("merchantName", "test-loja-depois")
+                .containsEntry("categoryId", "01940000-0000-7000-8000-000000000003")
+                .containsEntry("frequency", "WEEKLY").containsEntry("nextDate", hoje().plusDays(10).toString())
+                .containsEntry("endDate", hoje().plusYears(2).toString());
+
+        Map<String, Object> limpos = new LinkedHashMap<>();
+        limpos.put("merchantName", null);
+        limpos.put("categoryId", null);
+        limpos.put("endDate", null);
+        assertThat(editar(api, s, id, "\"1\"", limpos).statusCode()).isEqualTo(200);
+
+        assertThat(pedido(api, s).get(ROTA).jsonPath().getMap("content[0]"))
+                .doesNotContainKeys("merchantName", "categoryId", "endDate");
+    }
+
+    @Test
+    void deve_gravar_a_proxima_data_da_encerrada_que_volta_a_valer(ApiClient api) {
+        // prova: a retomada chega ao banco, e o job não cria o intervalo · mata: next_occurrence fora do UPDATE
+        Sessao s = entrar(api);
+        LocalDate primeira = hoje();
+        Map<String, Object> corpo = corpo(s, "test-retomada", primeira);
+        corpo.put("endDate", primeira.toString());
+        String id = criada(api, s, corpo);
+        geracao.generateDue();
+        assertThat(pedido(api, s).get(ROTA).jsonPath().getMap("content[0]")).doesNotContainKey("nextDate");
+
+        Map<String, Object> semFim = new LinkedHashMap<>();
+        semFim.put("endDate", null);
+        relogio.avancar(Duration.ofDays(40));
+        Sessao depois = new Sessao(token(api, s), s.conta());
+        long versao = pedido(api, depois).get(ROTA).jsonPath().getLong("content[0].version");
+        assertThat(editar(api, depois, id, "\"" + versao + "\"", semFim).statusCode()).isEqualTo(200);
+        geracao.generateDue();
+
+        assertThat(pedido(api, depois).get(ROTA).jsonPath().getString("content[0].nextDate"))
+                .isEqualTo(primeira.plusMonths(2).toString());
+        assertThat(ids(pedido(api, depois).get(TRANSACOES))).hasSize(1);
+    }
+
+    @Test
+    void deve_responder_404_ao_editar_a_recorrencia_excluida(ApiClient api) {
+        // prova: excluída é a que não existe · mata: leitura sem deleted_at (a edição dela responderia 409)
+        Sessao s = entrar(api);
+        String id = criada(api, s, corpo(s, "test-excluida", hoje().plusDays(10)));
+        assertThat(pedido(api, s).delete(ROTA + "/" + id).statusCode()).isEqualTo(204);
+
+        ProblemaHttp.exige(editar(api, s, id, "\"0\"", Map.of("description", "Outra")), 404, "not-found",
+                ROTA + "/" + id);
     }
 
     @Test

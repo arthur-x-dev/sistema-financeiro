@@ -41,12 +41,15 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -66,6 +69,7 @@ import org.springframework.test.context.DynamicPropertySource;
 // justificativa (ADR-0002 seção 7): banco próprio, porque o job lança as recorrências de qualquer pessoa
 @DirtiesContext
 @Tag("concorrencia")
+@ExtendWith(OutputCaptureExtension.class)
 class GeracaoDeRecorrenciasIT {
 
     private static final int TRAVA_DO_TESTE = 880_056;
@@ -347,9 +351,11 @@ class GeracaoDeRecorrenciasIT {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void deve_lancar_sem_categoria_quando_ela_e_excluida_no_meio(boolean jobPrimeiro) throws Exception {
-        // prova: job contra a exclusão de categoria, nas duas ordens · mata: deadlock (linha antes da categoria);
-        // recorrência que segue apontando a excluída e falha para sempre
+    void deve_lancar_sem_categoria_quando_ela_e_excluida_no_meio(boolean jobPrimeiro, CapturedOutput saida)
+            throws Exception {
+        // prova: job contra a exclusão de categoria, nas duas ordens, sem WARN · mata: deadlock (linha antes da
+        // categoria), que sem olhar o log passa quando a vítima é o job; recorrência que segue apontando a excluída
+        // e falha para sempre
         Sessao s = entrar();
         UUID categoria = idDe(pedir("POST", "/api/v1/categories",
                 "{\"name\":\"Teste " + UUID.randomUUID() + "\",\"kind\":\"EXPENSE\"}", s.access()));
@@ -361,6 +367,7 @@ class GeracaoDeRecorrenciasIT {
         geracao.generateDue();
 
         assertThat(resultado).contains(204);
+        assertThat(saida.getAll()).doesNotContain("Falha ao lancar a recorrencia " + r);
         assertThat(ocorrencias(r)).singleElement()
                 .satisfies(o -> assertThat(o.get("category_id")).isNull());
         assertThat(coluna("category_id", r)).isNull();

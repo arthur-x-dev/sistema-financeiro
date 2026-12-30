@@ -6,6 +6,7 @@ import com.fintrack.testsupport.Mensagens;
 import com.fintrack.testsupport.Repo;
 import java.io.IOException;
 import java.io.StringReader;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -64,6 +65,20 @@ class ContratoPublicadoTest {
     }
 
     private final Map<String, Object> doc = mapa(new Yaml().load(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml"))));
+
+    @Test
+    void deve_publicar_no_cadastro_de_recorrencia_uma_primeira_data_que_a_rota_aceita() {
+        // prova (M-0056): o exemplo do POST é aceito pela própria rota · mata: startDate no passado. O piso é o dia da
+        // entrega, e o teto, cinco anos depois do relógio dos testes, com que o exemplo é enviado nos E2E.
+        Object no = OpenApiSnapshotIT.lerYaml(Repo.ler(Repo.doRepositorio("docs/artifacts/api.yml")));
+        for (String chave : List.of("paths", "/api/v1/recurrences", "post", "requestBody", "content",
+                "application/json", "examples", "criacao", "value", "startDate")) {
+            no = mapa(no).get(chave);
+        }
+
+        assertThat(LocalDate.parse(String.valueOf(no))).isBetween(LocalDate.parse("2026-12-30"),
+                LocalDate.parse("2031-01-15"));
+    }
 
     @Test
     void deve_dar_a_cada_operacao_um_nome_proprio_sem_o_sufixo_de_colisao() {

@@ -236,11 +236,34 @@ class EsquemaDocumentadoTest {
                 "direction", "status", "booked_at", "description", "merchant_name", "category_id", "category_source",
                 "origin", "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                 "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                "deleted_at");
+                "deleted_at", "recurrence_id", "occurrence_date");
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
         assertThat(colunas.get("account_id")).containsEntry("referencia", "accounts.id");
         assertThat(colunas.get("category_id")).containsEntry("referencia", "categories.id");
         assertThat(colunas.get("duplicate_of_id")).containsEntry("referencia", "transactions.id");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void deve_documentar_recurrences_e_o_unico_da_ocorrencia_quando_a_v16_existe() {
+        // prova (M-0056): o artefato acompanha a migration · mata: schema.yml sem a tabela, sem a referência ou com o
+        // único da ocorrência parcial
+        Map<String, Object> tabelas = (Map<String, Object>) esquema.get("tabelas");
+        assertThat(tabelas).containsKey("recurrences");
+        Map<String, Object> recorrencias = (Map<String, Object>) tabelas.get("recurrences");
+        assertThat(((Map<String, Object>) recorrencias.get("colunas")).keySet()).containsExactlyInAnyOrder("id",
+                "user_id", "account_id", "amount", "currency", "direction", "description", "merchant_name",
+                "category_id", "rrule", "next_occurrence", "end_date", "created_at", "updated_at", "created_by",
+                "version", "deleted_at");
+        Map<String, Object> transacoes = (Map<String, Object>) tabelas.get("transactions");
+        Map<String, Map<String, Object>> colunas = (Map<String, Map<String, Object>>) transacoes.get("colunas");
+        assertThat(colunas.get("recurrence_id")).containsEntry("referencia", "recurrences.id")
+                .containsEntry("nulo", true);
+        assertThat(colunas.get("occurrence_date")).containsEntry("tipo", "date").containsEntry("nulo", true);
+        assertThat((List<Map<String, Object>>) transacoes.get("indices")).anySatisfy(i -> {
+            assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[recurrence_id, occurrence_date]");
+            assertThat(i).containsEntry("unico", true).doesNotContainKey("parcial");
+        });
     }
 
     @SuppressWarnings("unchecked")
