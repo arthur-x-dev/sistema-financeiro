@@ -350,6 +350,192 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
+  /api/v1/category-rules:
+    get:
+      tags:
+      - category-rule-controller
+      summary: Lista as suas regras de categoria
+      description: Por prioridade ou por padrão; o empate segue a ordem do identificador.
+      operationId: listarRegrasDeCategoria
+      parameters:
+      - name: page
+        in: query
+        description: "Número da página, a partir de 0."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 0
+      - name: size
+        in: query
+        description: "Itens por página, de 1 a 100; o padrão é 20."
+        required: false
+        schema:
+          type: integer
+          format: int32
+        example: 20
+      - name: sort
+        in: query
+        description: "priority ou pattern, com asc ou desc; o padrão é priority,asc."
+        required: false
+        schema:
+          type: string
+        example: "priority,asc"
+      responses:
+        "200":
+          description: A página pedida; vazia quando passa do fim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaCategoryRuleResponse"
+              examples:
+                regras:
+                  description: regras
+                  value:
+                    content:
+                    - id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                      matchField: DESCRIPTION
+                      matchType: CONTAINS
+                      pattern: padaria
+                      categoryId: 01940000-0000-7000-8000-000000000002
+                      priority: 100
+                      source: USER
+                      version: 0
+                    page:
+                      number: 0
+                      size: 20
+                      totalElements: 1
+                      totalPages: 1
+        "400":
+          description: Parâmetro fora do contrato.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Parâmetro de paginação inválido.
+                      field: size
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    post:
+      tags:
+      - category-rule-controller
+      summary: Cria uma regra de categoria
+      description: "O padrão é comparado sem diferenciar maiúsculas, acentos nem espaç\
+        os repetidos; %, _ e \\ são texto comum."
+      operationId: criarRegraDeCategoria
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCategoryRuleRequest"
+            examples:
+              regra:
+                description: regra
+                value:
+                  matchField: DESCRIPTION
+                  matchType: CONTAINS
+                  pattern: padaria
+                  categoryId: 01940000-0000-7000-8000-000000000002
+        required: true
+      responses:
+        "201":
+          description: Regra criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryRuleResponse"
+              examples:
+                regra:
+                  description: regra
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    matchField: DESCRIPTION
+                    matchType: CONTAINS
+                    pattern: padaria
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    priority: 100
+                    source: USER
+                    version: 0
+        "400":
+          description: "Corpo inválido, padrão curto ou categoria que não serve."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: Use MERCHANT ou DESCRIPTION.
+                      field: matchField
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Já há uma regra sua com o mesmo campo, tipo e padrão."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/category-rules
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
   /api/v1/categories:
     get:
       tags:
@@ -1383,6 +1569,204 @@ paths:
                     detail: O recurso foi alterado por outra operação ou está em um
                       estado que não permite esta ação. Atualize e tente de novo.
                     instance: /api/v1/users/me
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+  /api/v1/category-rules/{id}:
+    delete:
+      tags:
+      - category-rule-controller
+      summary: Exclui uma regra sua
+      description: A regra deixa de valer e a mesma condição pode ser criada de novo.
+      operationId: excluirRegraDeCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da regra.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      responses:
+        "204":
+          description: Regra excluída.
+        "400":
+          description: Id inválido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A regra não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+      security:
+      - bearer: []
+    patch:
+      tags:
+      - category-rule-controller
+      summary: Edita uma regra sua
+      description: "Muda só o que vier, exige no If-Match a versão lida e torna a\
+        \ regra sua."
+      operationId: editarRegraDeCategoria
+      parameters:
+      - name: id
+        in: path
+        description: Identificador da regra.
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+      - name: If-Match
+        in: header
+        description: "A versão lida, entre aspas."
+        required: true
+        schema:
+          type: string
+        example: '"0"'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryRuleRequest"
+            examples:
+              prioridade:
+                description: prioridade
+                value:
+                  priority: 10
+        required: true
+      responses:
+        "200":
+          description: Regra editada; a ETag traz a versão nova.
+          headers:
+            ETag:
+              style: simple
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryRuleResponse"
+              examples:
+                regra:
+                  description: regra
+                  value:
+                    id: 0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    matchField: DESCRIPTION
+                    matchType: CONTAINS
+                    pattern: padaria
+                    categoryId: 01940000-0000-7000-8000-000000000002
+                    priority: 100
+                    source: USER
+                    version: 0
+        "400":
+          description: "Corpo, id, If-Match ou categoria inválidos."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                validation:
+                  value:
+                    type: urn:fintrack:problem:validation
+                    title: Requisição inválida
+                    status: 400
+                    detail: Os dados enviados não são válidos. Corrija os campos indicados
+                      e tente de novo.
+                    instance: /api/v1/category-rules/exemplo-invalido
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                    errors:
+                    - message: O valor informado não tem o formato esperado.
+                      field: id
+        "401":
+          description: "Access token ausente ou que não vale, ou conta que não está\
+            \ ativa; a resposta não diz qual."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                unauthenticated:
+                  value:
+                    type: urn:fintrack:problem:unauthenticated
+                    title: Não autenticado
+                    status: 401
+                    detail: É preciso se autenticar para acessar este recurso.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "404":
+          description: A regra não existe.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                not-found:
+                  value:
+                    type: urn:fintrack:problem:not-found
+                    title: Não encontrado
+                    status: 404
+                    detail: O recurso pedido não foi encontrado.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                    correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+        "409":
+          description: "Versão desatualizada, ou já há outra regra com o mesmo campo,\
+            \ tipo e padrão."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problema"
+              examples:
+                conflict:
+                  value:
+                    type: urn:fintrack:problem:conflict
+                    title: Conflito
+                    status: 409
+                    detail: O recurso foi alterado por outra operação ou está em um
+                      estado que não permite esta ação. Atualize e tente de novo.
+                    instance: /api/v1/category-rules/0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
       security:
       - bearer: []
@@ -2471,6 +2855,101 @@ components:
       - mandatory
       - purpose
       - status
+    CreateCategoryRuleRequest:
+      type: object
+      properties:
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+          example: DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+          example: CONTAINS
+        pattern:
+          type: string
+          description: "Texto procurado, de 3 a 100 caracteres; o mínimo vale depois\
+            \ de normalizar."
+          example: padaria
+          maxLength: 100
+          minLength: 3
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          default: 100
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+          maximum: 1000
+          minimum: 0
+      required:
+      - categoryId
+      - matchField
+      - matchType
+      - pattern
+    CategoryRuleResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identificador da regra.
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+        pattern:
+          type: string
+          description: "Texto procurado, já normalizado."
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+        source:
+          type: string
+          description: USER (escrita ou editada por você) ou LEARNED (aprendida).
+          enum:
+          - USER
+          - LEARNED
+        version:
+          type: integer
+          format: int64
+          description: "Versão, para o If-Match."
+      required:
+      - categoryId
+      - id
+      - matchField
+      - matchType
+      - pattern
+      - priority
+      - source
+      - version
     CreateCategoryRequest:
       type: object
       properties:
@@ -2819,6 +3298,42 @@ components:
       - locale
       - roles
       - timezone
+    UpdateCategoryRuleRequest:
+      type: object
+      properties:
+        matchField:
+          type: string
+          description: "Campo comparado: MERCHANT (estabelecimento) ou DESCRIPTION\
+            \ (descrição)."
+          enum:
+          - MERCHANT
+          - DESCRIPTION
+        matchType:
+          type: string
+          description: "Comparação: EQUALS (igual), CONTAINS (contém) ou STARTS_WITH\
+            \ (começa com)."
+          enum:
+          - EQUALS
+          - CONTAINS
+          - STARTS_WITH
+        pattern:
+          type: string
+          description: "Texto procurado, de 3 a 100 caracteres; o mínimo vale depois\
+            \ de normalizar."
+          example: padaria
+          maxLength: 100
+          minLength: 3
+        categoryId:
+          type: string
+          format: uuid
+          description: Categoria que a regra dá.
+        priority:
+          type: integer
+          format: int32
+          description: De 0 a 1000; a menor vence. O padrão é 100.
+          example: 10
+          maximum: 1000
+          minimum: 0
     RenameCategoryRequest:
       type: object
       properties:
@@ -2967,6 +3482,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/InstitutionResponse"
+        page:
+          $ref: "#/components/schemas/Metadados"
+      required:
+      - content
+      - page
+    PaginaCategoryRuleResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryRuleResponse"
         page:
           $ref: "#/components/schemas/Metadados"
       required:
