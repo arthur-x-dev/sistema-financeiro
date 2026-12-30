@@ -197,3 +197,7 @@ porta é a 8080; `/tmp` é o único disco gravável. O `--no-request-journal` n�
 - Das observações do primeiro confronto, a vazia com CRLF ou aspas e o kid com comentário ficaram resolvidas; as outras duas
   seguem. O contêiner e o `smoke.sh` continuam condicionados ao `task smoke` do CI do PR.
 - Commits: os casos e este bloco, a commitar por quem pediu.
+
+**Suíte completa, loop principal (2026-12-30), com a M-0060 fechada junto:** `task lint`, `task cover` (3149 testes de unidade e
+1114 de integração e E2E) e `task api:check` verdes; `gitleaks` sobre o histórico, sem achado. `task mutation:diff` não rodou: a
+ficha não tem classe Java de produção. Falta o `task smoke`, no CI do PR.
