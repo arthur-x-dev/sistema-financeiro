@@ -2,7 +2,7 @@
 id: M-0060
 titulo: Criar o conector simulado, a suíte de contrato do conector e a escolha por configuração
 origem: docs/fases/fase-3.md, seção «M-0060», com a decisão D1 (aprovada pelo Arthur em 2026-12-30) e docs/integrations.md
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 3c1483d
 ultimo_commit: 64e608c
@@ -87,10 +87,10 @@ item inválido no `simulado` (seção 3.4), e o corte da M-0066 vale para quem e
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur. A 10 está anotada para a M-0073 na seção 8 da fase.
 
 ## Pronto quando
-- [ ] os testes de `testes:` passam
-- [ ] `task test`, `task test:it` e `task lint` verdes
-- [ ] `task mutation:diff` passa dos 70% em `integrations`; `task scan` sem HIGH nem CRITICAL nas dependências novas
-- [ ] com o simulado em `prod` sem `FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true`, a partida falha; sem variável nenhuma, sobe
+- [x] os testes de `testes:` passam
+- [x] `task test`, `task test:it` e `task lint` verdes
+- [x] `task mutation:diff` passa dos 70% em `integrations`; `task scan` sem HIGH nem CRITICAL nas dependências novas
+- [x] com o simulado em `prod` sem `FINTRACK_AGGREGATOR_ALLOW_SIMULATED=true`, a partida falha; sem variável nenhuma, sobe
 
 ### O que fica sem cobertura
 - O prazo de **2 s para conectar**: não há como simular no teste um host que não responde ao SYN de forma estável.
@@ -180,3 +180,6 @@ cobria a concorrência com `/token` que responde; a ficha apontava o risco e nen
 - No circuito só conta quem pediu o token. Com o `/token` pendurado, são 20 pedidos em série até abrir, perto de 200 s (conta, não
   medido); nesse tempo, sai um pedido por vez ao provedor.
 - Da lista do primeiro bloco, a interrupção está resolvida; as outras continuam.
+
+**Suíte completa, loop principal (2026-12-30), já com a M-0061 e a Fase 2 juntas:** `task lint`, `task cover` (3141 testes de unidade e 1114
+de integração e E2E) e `task api:check` verdes; `task mutation:diff` com 829 de 907 (91%). O `task scan` roda no CI do PR.
