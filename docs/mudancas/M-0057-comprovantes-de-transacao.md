@@ -2,9 +2,9 @@
 id: M-0057
 titulo: Anexar, baixar, listar e apagar os comprovantes de uma transação
 origem: docs/fases/fase-2.md, seção «M-0057», com a seção 1, as 4.2 e 4.5, a janela J3 e as decisões D2, D6 e D9 (aprovadas pelo Arthur em 2026-12-29)
-status: expectativa
+status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
-expectativa_commit:
+expectativa_commit: fd6c83f
 ultimo_commit:
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/*/attachments/**
