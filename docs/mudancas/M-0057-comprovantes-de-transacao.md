@@ -5,7 +5,7 @@ origem: docs/fases/fase-2.md, seção «M-0057», com a seção 1, as 4.2 e 4.5,
 status: em-execucao
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: fd6c83f
-ultimo_commit: 8500031
+ultimo_commit: 24f10b8
 arquivos:
   - backend/src/main/java/com/fintrack/transactions/*/attachments/**
   - backend/src/main/java/com/fintrack/transactions/infrastructure/OuvintesDasTransacoesJdbc.java   # só a ordem do expurgo
