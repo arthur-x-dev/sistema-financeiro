@@ -2,7 +2,7 @@
 id: M-0059
 titulo: Fixar as portas do conector bancário, os estados da conexão e o cofre de credenciais
 origem: docs/fases/fase-3.md, seção «M-0059», com as decisões D2 e D3 (aprovadas pelo Arthur em 2026-12-30)
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 060b1ab
 ultimo_commit: 7fa166a
@@ -104,10 +104,10 @@ ser gravada em claro (ADR-0001, seção 5). Hoje não há nenhuma classe do mód
 **Gate de 2026-12-30:** seguiram as recomendadas, sob a autorização geral do Arthur.
 
 ## Pronto quando
-- [ ] os testes de `testes:` passam (vermelhos em `expectativa_commit`, salvo os marcados)
-- [ ] `task test` e `task lint` verdes
-- [ ] `task mutation:diff` mede `integrations` e passa dos 70%
-- [ ] `README.md` diz que o `task mutation` mede `integrations`
+- [x] os testes de `testes:` passam (vermelhos em `expectativa_commit`, salvo os marcados)
+- [x] `task test` e `task lint` verdes
+- [x] `task mutation:diff` mede `integrations` e passa dos 70%
+- [x] `README.md` diz que o `task mutation` mede `integrations`
 
 ### Vermelho
 `task test:filtro` com os testes novos: a compilação dos testes falha, porque `com.fintrack.integrations` não existe (`cannot find
@@ -185,3 +185,5 @@ Nenhum sobreviveu aos testes como ficaram.
 - M-0064: sem as chaves não há bean `CredentialCipher`; o serviço que o exigir derruba a aplicação que hoje sobe sem ele.
 - Rotação (M-0069): a porta não diz qual é o `kid` ativo, que o job precisa para escolher as linhas a regravar.
 - `EncryptedCredential.equals` compara a referência do vetor; a cópia defensiva só é cobrada pelo SpotBugs.
+
+**Suíte completa, loop principal, com os casos do confronto:** `cover` 2664 + 978, `lint` e `api:check` verdes; `mutation:diff` 59 de 60 (98%).
