@@ -145,6 +145,42 @@ class IngestaoConcorrenteIT {
         assertThat(apoio.saldo(conta)).isEqualByComparingTo("-30");
     }
 
+    @Test
+    void nao_deve_reviver_na_adocao_o_que_a_pessoa_apaga_ao_mesmo_tempo() throws Exception {
+        // prova: a candidata é lida sem trava, e a versão no WHERE é o que segura «apagada não volta» · mata: escrever
+        // sem conferir a versão (a adoção desfaz a exclusão e o saldo deixa de fechar)
+        ingestao.ingest(doBanco(dono, conexao, item("test-velho", conta, "30.00", Status.POSTED)));
+        UUID transacao = apoio.id(dono, "test-velho");
+        UUID nova = apoio.conexao(dono);
+        jdbc.update("update accounts set bank_connection_id = ? where id = ?", nova, conta);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection apagando = banco.getConnection()) {
+            apagando.setAutoCommit(false);
+            try {
+                sql(apagando, "update transactions set deleted_at = now(), version = version + 1 where id = '"
+                        + transacao + "'");
+                sql(apagando, "update accounts set balance = balance + 30 where id = '" + conta + "'");
+                Future<Report> ingerindo = pool.submit(() -> ingestao
+                        .ingest(doBanco(dono, nova, item("test-novo", conta, "30.00", Status.POSTED))));
+                Awaits.PADRAO.until(() -> ingerindo.isDone() || esperandoTrava() >= 1);
+                apagando.commit();
+
+                assertThat(ingerindo.get(20, TimeUnit.SECONDS)).isEqualTo(new Report(0, 0, 1, 0, 0));
+            } finally {
+                apagando.rollback();
+                apagando.setAutoCommit(true);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(apoio.linhas(dono)).singleElement().satisfies(l -> {
+            assertThat(l.get("deleted_at")).isNotNull();
+            assertThat(l).containsEntry("external_id", "test-novo").containsEntry("bank_connection_id", nova);
+        });
+        assertThat(apoio.saldo(conta)).isEqualByComparingTo("0");
+        assertThat(apoio.sobra(conta)).isEqualByComparingTo("0");
+    }
+
     private static void sql(Connection c, String comando) throws SQLException {
         try (Statement s = c.createStatement()) {
             s.execute(comando);

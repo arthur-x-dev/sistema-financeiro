@@ -67,6 +67,10 @@ final class LivroDeIngestao implements IngestionStore {
     String fuso = "America/Sao_Paulo";
     /** O que outro pedido grava entre a trava e a primeira inserção. */
     Consumer<Stored> antesDeInserir = nova -> { };
+    /** O que outro pedido grava entre a trava e a leitura das parecidas. */
+    Runnable antesDeLerParecidas = () -> { };
+    /** O que outro pedido grava antes da primeira tentativa de mudar uma linha, já tudo lido. */
+    Runnable antesDeMudar = () -> { };
     private boolean emTransacao;
 
     private final TransactionOperations transacao = new TransactionOperations() {
@@ -199,7 +203,9 @@ final class LivroDeIngestao implements IngestionStore {
     @Override
     public List<Candidate> candidates(UUID userId, UUID accountId, Instant from, Instant until, Money amount,
             Direction direction) {
-        return linhas.values().stream()
+        antesDeLerParecidas.run();
+        antesDeLerParecidas = () -> { };
+        List<Candidate> lidas = linhas.values().stream()
                 .filter(s -> {
                     Transaction t = s.transaction();
                     return userId.equals(ANA) && t.accountId().equals(accountId) && !t.bookedAt().isBefore(from)
@@ -210,10 +216,13 @@ final class LivroDeIngestao implements IngestionStore {
                         || suspeitas.entrySet().stream().anyMatch(e -> e.getValue().equals(s.transaction().id())
                                 && !linhas.get(e.getKey()).deleted())))
                 .toList();
+        return lidas;
     }
 
     @Override
     public boolean update(UUID userId, Stored mudada, long versaoEsperada, Instant agora) {
+        antesDeMudar.run();
+        antesDeMudar = () -> { };
         passo("linha:" + mudada.externalId());
         Stored atual = linhas.get(mudada.transaction().id());
         if (atual == null || atual.transaction().version() != versaoEsperada) {

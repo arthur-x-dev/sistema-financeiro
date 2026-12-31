@@ -10,6 +10,7 @@ import com.fintrack.accounts.application.port.in.BankAccount;
 import com.fintrack.accounts.application.port.in.LinkBankAccounts;
 import com.fintrack.accounts.application.port.in.LinkBankAccountsCommand;
 import com.fintrack.accounts.domain.AccountType;
+import com.fintrack.categories.application.port.in.DeleteCategory;
 import com.fintrack.shared.money.CurrencyCode;
 import com.fintrack.shared.money.Money;
 import com.fintrack.testsupport.IntegrationTest;
@@ -44,6 +45,9 @@ class IngestaoIT {
 
     @Autowired
     LinkBankAccounts ligar;
+
+    @Autowired
+    DeleteCategory excluirCategoria;
 
     @Autowired
     PlatformTransactionManager gerente;
@@ -193,6 +197,97 @@ class IngestaoIT {
             assertThat(l.get("withdrawn_at")).isNull();
         });
         assertThat(apoio.saldo(conta)).isEqualByComparingTo("-12");
+        assertThat(apoio.sobra(conta)).isEqualByComparingTo("0");
+    }
+
+    private IngestTransactions.Window tudo(UUID quem, UUID qual) {
+        // «de since em diante»: a do próprio instante entra
+        return new IngestTransactions.Window(quem, qual, QUANDO, Set.of());
+    }
+
+    @Test
+    void deve_retirar_tudo_so_da_conexao_de_quem_pede_quando_nada_foi_visto() {
+        // prova: isolamento e `seen` vazio · mata: sem o dono no SQL; sem a conexão; lista vazia que não retira nada
+        UUID intruso = apoio.pessoa();
+        UUID segunda = apoio.conexao(dono);
+        ingestao.ingest(doBanco(dono, segunda, item("test-segunda", apoio.conta(dono, segunda), "1.00",
+                Status.PENDING)));
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "5.00", Status.PENDING)));
+
+        assertThat(ingestao.withdraw(tudo(intruso, conexao))).isZero();
+        assertThat(apoio.linhas(dono)).extracting(l -> l.get("deleted_at")).containsOnlyNulls();
+        assertThat(ingestao.withdraw(tudo(dono, conexao))).isOne();
+        assertThat(apoio.linhas(dono)).filteredOn(l -> l.get("withdrawn_at") != null).singleElement()
+                .satisfies(l -> assertThat(l).containsEntry("external_id", "test-1"));
+    }
+
+    @Test
+    void nao_deve_devolver_com_a_categoria_excluida_a_que_estava_retirada() {
+        // prova: regra 7 com a exclusão de categoria: a retirada volta, então a categoria também tem de soltá-la ·
+        // mata: a exclusão que só solta as linhas com `deleted_at` nulo
+        UUID categoria = UUID.randomUUID();
+        jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) values "
+                + "(?, ?, 'Teste Some', 'EXPENSE', now(), now(), 0)", categoria, dono);
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "5.00", Status.PENDING)));
+        jdbc.update("update transactions set category_id = ?, category_source = 'USER' where user_id = ?", categoria,
+                dono);
+        ingestao.withdraw(tudo(dono, conexao));
+        excluirCategoria.delete(new DeleteCategory.Command(dono, categoria, "203.0.113.7"));
+
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "5.00", Status.POSTED)));
+
+        assertThat(apoio.linhas(dono)).singleElement().satisfies(l -> {
+            assertThat(l.get("deleted_at")).isNull();
+            assertThat(l.get("category_id")).isNull();
+            assertThat(l).containsEntry("category_source", "NONE");
+        });
+    }
+
+    @Test
+    void nao_deve_deixar_duas_suspeitas_da_mesma_linha_quando_a_retirada_volta() {
+        // prova: regra 9, uma linha participa de uma suspeita só, também depois de retirar e devolver · mata: a
+        // retirada contada como se nunca fosse voltar
+        UUID manual = UUID.randomUUID();
+        jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
+                + "values (?, ?, ?, 30, 'BRL', 'DEBIT', 'POSTED', '2026-01-10T13:00:00Z', 'Teste Padaria', 'NONE', "
+                + "'MANUAL', false, now(), now(), 0)", manual, dono, conta);
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.PENDING)));
+        ingestao.withdraw(tudo(dono, conexao));
+        ingestao.ingest(doBanco(dono, conexao, item("test-2", conta, "30.00", Status.PENDING)));
+
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.POSTED)));
+
+        assertThat(apoio.linhas(dono)).filteredOn(l -> manual.equals(l.get("duplicate_of_id"))
+                && l.get("deleted_at") == null).hasSizeLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void deve_manter_o_saldo_igual_as_efetivadas_em_cada_passo() {
+        // prova: criar, atualizar, inverter, retirar, devolver e adotar · mata: saldo pelo valor inteiro; volta que
+        // soma a diferença; adoção que soma de novo
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "10.00", Status.PENDING),
+                item("test-2", conta, "20.00", Status.POSTED)));
+        fecha("-20");
+        ingestao.ingest(doBanco(dono, conexao, item("test-2", conta, "25.00", Status.POSTED)));
+        fecha("-25");
+        ingestao.ingest(doBanco(dono, conexao, new IngestTransactions.Item("test-2", conta, Money.of("25.00", "BRL"),
+                IngestTransactions.Direction.CREDIT, Status.POSTED, QUANDO, "Teste Padaria", null)));
+        fecha("25");
+        ingestao.withdraw(tudo(dono, conexao));
+        fecha("25");
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "11.00", Status.POSTED)));
+        fecha("14");
+        UUID nova = apoio.conexao(dono);
+        jdbc.update("update accounts set bank_connection_id = ? where id = ?", nova, conta);
+        assertThat(ingestao.ingest(doBanco(dono, nova, item("test-novo", conta, "11.00", Status.PENDING))))
+                .isEqualTo(new Report(0, 1, 0, 0, 0));
+        fecha("14");
+        assertThat(apoio.linhas(dono)).hasSize(2);
+    }
+
+    private void fecha(String saldo) {
+        assertThat(apoio.saldo(conta)).isEqualByComparingTo(saldo);
         assertThat(apoio.sobra(conta)).isEqualByComparingTo("0");
     }
 

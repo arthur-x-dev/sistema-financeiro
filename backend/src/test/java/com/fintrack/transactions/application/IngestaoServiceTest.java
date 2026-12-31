@@ -341,7 +341,9 @@ class IngestaoServiceTest {
     @ParameterizedTest
     @CsvSource({
         "Teste Outra, , 2026-03-03T15:00:00Z", "Teste Padaria, Teste Loja, 2026-03-03T15:00:00Z",
-        "Teste Padaria, , 2026-03-03T18:00:00Z"})
+        "Teste Padaria, , 2026-03-03T18:00:00Z",
+        // 23h de ontem em São Paulo: outro dia em UTC
+        "Teste Padaria, , 2026-03-04T02:00:00Z"})
     void deve_contar_como_igual_quando_so_o_texto_ou_a_hora_mudam_no_arquivo(String descricao, String loja,
             Instant quando) {
         // prova: G12, o texto varia entre exportações, e a data é o dia no fuso · mata: recusar pela descrição (1ª) ou
@@ -422,12 +424,25 @@ class IngestaoServiceTest {
         assertThat(livro.unica("test-1").deleted()).isFalse();
     }
 
+    @Test
+    void nao_deve_devolver_a_retirada_quando_a_conta_some_no_meio() {
+        // prova: a que volta trava a conta mesmo sem nada a somar · mata: só mover a conta quando há diferença (a
+        // pendente volta numa conta excluída)
+        doBanco(pendente("test-1", "5.00"));
+        retirar(ONTEM.minusSeconds(86_400));
+        livro.contaSumida = MENOR;
+
+        assertThatThrownBy(() -> doBanco(pendente("test-1", "5.00"))).isInstanceOf(ConflitoException.class);
+
+        assertThat(livro.unica("test-1").withdrawn()).isTrue();
+    }
+
     // ---- recusas ------------------------------------------------------------------------------------------------
 
     @ParameterizedTest
     @CsvSource({
         "conta-desconhecida", "conta-manual", "conta-de-outra-conexao", "zero", "negativo", "antes-de-1900",
-        "alem-de-cinco-anos", "id-vazio", "grande-demais"})
+        "alem-de-cinco-anos", "id-vazio", "id-longo-demais", "id-com-nulo", "grande-demais"})
     void deve_recusar_so_o_item_invalido_e_gravar_o_resto(String caso) {
         // prova: cada recusa, sem derrubar o lote · mata: exceção no lote; item gravado; conta fora da conexão aceita
         UUID conta = switch (caso) {
@@ -448,12 +463,25 @@ class IngestaoServiceTest {
             default -> ONTEM;
         };
 
-        Report r = doBanco(item(caso.equals("id-vazio") ? " " : "test-ruim", conta, valor,
+        String idExterno = switch (caso) {
+            case "id-vazio" -> " ";
+            case "id-longo-demais" -> "a".repeat(501);
+            case "id-com-nulo" -> "test-\u0000";
+            default -> "test-ruim";
+        };
+
+        Report r = doBanco(item(idExterno, conta, valor,
                 IngestTransactions.Direction.DEBIT, Status.POSTED, quando, "Teste"), saida("test-boa", "2.00"));
 
         assertThat(r).isEqualTo(new Report(1, 0, 0, 0, 1));
         assertThat(livro.linhas).hasSize(1);
         assertThat(linha("test-boa")).isNotNull();
+    }
+
+    @Test
+    void deve_aceitar_o_id_externo_de_quinhentos_caracteres() {
+        // prova: o teto do id é fechado · mata: limite exclusivo
+        assertThat(doBanco(saida("a".repeat(500), "1.00")).created()).isOne();
     }
 
     @ParameterizedTest
@@ -635,6 +663,84 @@ class IngestaoServiceTest {
 
         assertThat(r).isEqualTo(new Report(1, 2, 0, 0, 0));
         assertThat(livro.linhas).hasSize(3);
+    }
+
+    @Test
+    void deve_adotar_a_linha_viva_antes_da_excluida_igual() {
+        // prova: a apagada não toma o lugar da que a pessoa ainda vê · mata: escolher só pelo id
+        Transaction apagada = livro.semear(comId(1), CONEXAO_ANTIGA, "test-velho-apagado", true);
+        Transaction viva = livro.semear(comId(2), CONEXAO_ANTIGA, "test-velho-vivo", false);
+
+        assertThat(doBanco(saida("test-novo", "30.00"))).isEqualTo(new Report(0, 1, 0, 0, 0));
+
+        assertThat(linha("test-novo").id()).isEqualTo(viva.id());
+        assertThat(livro.unica("test-velho-apagado").transaction().id()).isEqualTo(apagada.id());
+    }
+
+    private static Transaction comId(int n) {
+        return new Transaction(new UUID(0, n), MENOR, Money.of("30.00", "BRL"), Direction.DEBIT, Status.POSTED, ONTEM,
+                "Teste Padaria", null, null, CategorySource.NONE, Origin.AGGREGATOR, null, false, AGORA, 0, List.of(),
+                null, null, null);
+    }
+
+    @Test
+    void nao_deve_adotar_segunda_linha_quando_outro_pedido_adotou_o_mesmo_id() {
+        // prova: antes de adotar, procura de novo a chave do item · mata: adotar sem reler (o id novo em duas linhas,
+        // que no banco é violação do único e desfaz o lote)
+        livro.semear(comId(1), CONEXAO_ANTIGA, "test-velho-1", false);
+        livro.semear(comId(2), CONEXAO_ANTIGA, "test-velho-2", false);
+        livro.antesDeLerParecidas = () -> {
+            Stored s = livro.unica("test-velho-1");
+            livro.linhas.put(s.transaction().id(),
+                    new Stored(s.transaction(), CONEXAO, "test-novo", false, false));
+        };
+
+        assertThat(doBanco(saida("test-novo", "30.00"))).isEqualTo(new Report(0, 0, 1, 0, 0));
+
+        assertThat(livro.unica("test-velho-2").connectionId()).isEqualTo(CONEXAO_ANTIGA);
+        assertThat(livro.unica("test-novo").transaction().id()).isEqualTo(new UUID(0, 1));
+    }
+
+    @Test
+    void deve_ler_de_novo_quando_a_candidata_muda_antes_da_adocao() {
+        // prova: a versão da candidata é a do WHERE · mata: desistir da adoção (gasto em dobro); insistir com a lista
+        // velha (laço sem fim)
+        livro.semear(comId(1), CONEXAO_ANTIGA, "test-velho", false);
+        livro.antesDeMudar = () -> {
+            Stored s = livro.unica("test-velho");
+            Transaction t = s.transaction();
+            livro.linhas.put(t.id(), new Stored(new Transaction(t.id(), t.accountId(), t.amount(), t.direction(),
+                    t.status(), t.bookedAt(), t.description(), null, null, CategorySource.NONE, t.origin(),
+                    "test-nota", false, t.createdAt(), 1, List.of(), null, null, null), CONEXAO_ANTIGA, "test-velho",
+                    false, false));
+        };
+
+        Report r = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> doBanco(saida("test-novo", "30.00")));
+
+        assertThat(r).isEqualTo(new Report(0, 1, 0, 0, 0));
+        assertThat(livro.linhas).hasSize(1);
+        assertThat(linha("test-novo").notes()).isEqualTo("test-nota");
+    }
+
+    @Test
+    void deve_procurar_o_id_de_novo_quando_a_adocao_perde_a_corrida() {
+        // prova: depois da escrita que falha, a chave do item é lida outra vez · mata: reler só as parecidas (adota a
+        // segunda igual com o mesmo id novo)
+        livro.semear(comId(1), CONEXAO_ANTIGA, "test-velho-1", false);
+        livro.semear(comId(2), CONEXAO_ANTIGA, "test-velho-2", false);
+        livro.antesDeMudar = () -> {
+            Transaction t = comId(1);
+            Transaction adotada = new Transaction(t.id(), t.accountId(), t.amount(), t.direction(), t.status(),
+                    t.bookedAt(), t.description(), null, null, CategorySource.NONE, t.origin(), null, false,
+                    t.createdAt(), 1, List.of(), null, null, null);
+            livro.linhas.put(t.id(), new Stored(adotada, CONEXAO, "test-novo", false, false));
+        };
+
+        assertThat(doBanco(saida("test-novo", "30.00"))).isEqualTo(new Report(0, 0, 1, 0, 0));
+
+        assertThat(livro.unica("test-velho-2").connectionId()).isEqualTo(CONEXAO_ANTIGA);
+        assertThat(livro.unica("test-novo").transaction().id()).isEqualTo(new UUID(0, 1));
     }
 
     // ---- ordem e corrida ----------------------------------------------------------------------------------------

@@ -133,6 +133,13 @@ Clock, TransactionOperations)`. `TransactionService` ganha o `Outbox` entre a tr
 - **M-0067:** grava as contas, ingere as páginas, chama `withdraw` só depois de **todas** e informa o saldo por `link()`
   **depois** da ingestão; o saldo só bate com o do banco nesse fim.
 
+### Emenda de 2026-12-31, do 1º confronto
+
+- **Regra 2:** o id externo com mais de 500 caracteres, com U+0000 ou com surrogate sem par também é recusado, só naquele item.
+- **Regra 6:** excluir uma categoria solta também as transações retiradas, porque elas podem voltar.
+- **Regra 9:** a retirada que volta perde o apontamento de suspeita se, enquanto ela esteve fora, outra linha viva passou a
+  apontar para a mesma.
+
 ## Pronto quando
 - [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
 - [ ] O mesmo lote em 20 threads deixa cada transação uma vez, e o saldo bate com a invariante
@@ -210,3 +217,79 @@ Nada pede mudança de ADR. A G15 e a G18 detalham a D2 e o «Decidido aqui» da 
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1º confronto, 2026-12-30: **DIVERGE**
+
+Dois defeitos, os dois na retirada que volta, cada um com um caso vermelho em `IngestaoIT`. O resto da janela
+`66223a9`..`ac216b0` cumpre a ficha, inclusive a G12 do gate. O diff da janela não altera teste. As causas são propostas; quem
+confirma é o Arthur.
+
+1. **A retirada volta com a categoria que a pessoa excluiu, causa `E`.** A exclusão de categoria só solta as linhas com
+   `deleted_at` nulo (`TransactionStoreJdbc`), e a retirada tem `deleted_at`. Se o provedor a manda de novo, a linha volta às
+   listas apontando para uma categoria que não existe mais (a regra 6 manda a categoria ficar, e ela fica). A varredura do raio
+   não olhou as consultas que ignoram excluídas, agora que há excluída que volta. A correção cabe em `arquivos:`: a exclusão
+   alcançar também `withdrawn_at is not null`. Caso: `nao_deve_devolver_com_a_categoria_excluida_a_que_estava_retirada`.
+2. **Duas suspeitas vivas sobre a mesma manual, causa `I`.** Contra a regra 9 («uma linha participa de uma suspeita só»): a
+   consulta das parecidas ignora quem aponta e está excluído, também a retirada. Pendente marca a manual, é retirada, outra igual
+   marca a mesma manual, a primeira volta: as duas apontam. É caso raro (o provedor precisa trazer de volta o id). Duas
+   correções passam no caso: contar a retirada como quem aponta, que deixa a manual ocupada por uma que talvez nunca volte; ou,
+   na volta, apagar o apontamento se a manual já tem outro, que é a que recomendo. Na primeira, o `LivroDeIngestao` muda junto.
+   Caso: `nao_deve_deixar_duas_suspeitas_da_mesma_linha_quando_a_retirada_volta`.
+
+**Os pontos do implementador:**
+
+- **Id externo com mais de 500 caracteres ou com U+0000:** concordo com a recusa. Coberto, com o 500 aceito.
+- **Deadlock na adoção: acontece.** Sonda repetível, em clone: lote A com `n1` (texto X) e `n2` (texto Y), lote B com `n0` (Y)
+  e `n1` (X), duas linhas antigas. Um dos dois termina em `deadlock detected` e é desfeito inteiro; o outro grava. Precisa de
+  dois lotes **diferentes** da mesma conexão ao mesmo tempo: lotes iguais só esperam. É o caso já declarado em «Sem cobertura»,
+  e não entra no veredito. Travar as candidatas num comando só exigiria lê-las todas antes da primeira escrita; como a M-0067
+  serializa pela conexão e só o agregador adota, não recomendo. **A M-0067 precisa** segurar a conexão até o commit da ingestão.
+- **Viva antes da excluída na adoção:** concordo. Não tinha caso (o mutante sobreviveria); agora tem.
+- **Retirada, atualização e adoção fora da trilha:** é o que a regra 10 pede.
+- **`IngestaoConcorrenteIT`:** 5 rodadas seguidas verdes (a primeira com 4 casos, as outras já com o caso novo).
+
+**Casos acrescentados**, verdes salvo os dois acima: id externo longo, com U+0000 e no teto; o dia do arquivo no fuso (hora que
+cai em outro dia em UTC); viva antes da excluída; duas corridas da adoção contra outro pedido; candidata que muda antes da
+escrita; retirada que volta em conta que sumiu; `withdraw` com `seen` vazio, no instante de `since` e de outra pessoa; saldo em
+cada passo de criar, atualizar, inverter, retirar, devolver e adotar; e, em `IngestaoConcorrenteIT`, a adoção contra a pessoa
+que apaga a linha ao mesmo tempo. `LivroDeIngestao` ganhou dois ganchos para as corridas.
+
+**Mutantes:** 38, um por vez, em clone, com `sha256sum` conferido em cada restauração. 37 mortos.
+
+| Mutante | Quem matou |
+|---|---|
+| adota sem reler a chave do item | `nao_deve_adotar_segunda_linha_quando_outro_pedido_adotou_o_mesmo_id` (novo) |
+| depois da escrita que falha, não relê a chave | `deve_procurar_o_id_de_novo_quando_a_adocao_perde_a_corrida` (novo; sobrevivia) |
+| depois da escrita que falha, guarda as parecidas velhas | `deve_ler_de_novo_quando_a_candidata_muda_antes_da_adocao` (novo) |
+| `update` sem a versão no `WHERE` | `nao_deve_reviver_na_adocao_o_que_a_pessoa_apaga_ao_mesmo_tempo` (novo; sobrevivia) |
+| a retirada que volta não trava a conta | `nao_deve_devolver_a_retirada_quando_a_conta_some_no_meio` (novo; sobrevivia) |
+| adoção pelo id, sem a viva primeiro | `deve_adotar_a_linha_viva_antes_da_excluida_igual` (novo) |
+| adoção dentro da mesma conexão | uma suspeita só |
+| a adotada apagada volta | apagada não volta pela conexão nova |
+| apagada pela pessoa muda | apagada não volta (banco e arquivo) |
+| retirada que volta igual fica fora | devolve a retirada que volta igual |
+| efetivada aceita pendente | versão atrasada e a propriedade |
+| «Transferência» recategorizada; sentido novo sem recategorizar | os dois casos de categoria |
+| dia do arquivo em UTC (caso novo); sem o sentido | G12 |
+| conta diferente aceita; arquivo em conta conectada | as duas recusas |
+| primeira ocorrência no lugar da última | id repetido e a propriedade |
+| último dia exclusivo; teto do id em 499 (novo); U+0000 aceito | os limites |
+| candidata já suspeita; suspeita não retirada da lista; sem o `exists` | uma suspeita só |
+| sem ordenar pelo id externo | a ordem das travas |
+| corte que parte o par | o texto |
+| outbox só com ator; `Transferência` na manual; `PATCH` da importada livre | os casos de `TransactionService` |
+| `for update` na trava | `nao_deve_esperar_quem_esta_anexando_um_comprovante_a_linha` |
+| busca pela chave sem as excluídas | retirada e saldo |
+| `withdraw` sem o dono (novo); `booked_at >` no lugar de `>=` (novo) | `withdraw` do intruso e no instante |
+| `findPending` e `post` sem o filtro da conexão | o job não efetiva |
+| `REQUIRES_NEW` | entra na transação de quem chama |
+| `ux_transactions_external` sem predicado | `IndicesERestricoesIT` e o caso do comprovante |
+
+Sobreviveu um, **equivalente**: somar `novo - antes` também na que volta. A retirada é sempre pendente (`CHECK`), e «antes» é zero.
+
+**Rodada final:** `task test` (3501 casos) e `task lint` verdes; `IngestaoServiceTest`, `IngestaoPropriedadeTest`, `IngestaoIT` e
+`IngestaoConcorrenteIT`, 87 casos com só os dois vermelhos. Não rodei `test:it` e `test:e2e` inteiros, `api:check`, `cover` nem
+`mutation:diff`.
+
+**Sem cobertura:** o `SaldoPropriedadeTest` segue sem a ingestão. Por leitura, sem caso: um id externo com surrogate solto
+passaria na recusa e não voltaria igual do banco, e a linha nunca mais seria atualizada.
