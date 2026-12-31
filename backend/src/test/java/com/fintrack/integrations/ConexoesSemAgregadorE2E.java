@@ -18,15 +18,32 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** M-0064: sem agregador nem cofre, a aplicação sobe; o POST é 503 e o que já existe continua legível. */
+/** M-0064: sem agregador nem cofre, a aplicação sobe; o POST é 503, o webhook é 404 e o que já existe
+ * continua legível. */
 @E2ETest
 @Tag("seguranca")
 class ConexoesSemAgregadorE2E {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Value("${local.server.port}")
+    int porta;
+
+    @Test
+    void deve_responder_404_no_webhook_sem_agregador(ApiClient api) {
+        // prova: M-0068, seção 3.3: desligado, a rota não existe, e sem token · mata: 500 sem verificador; 401 do
+        // bearer numa rota pública; aceitar sem segredo
+        try (Webhooks provedor = new Webhooks(porta, "segredo-test-sem-agregador-0000000000")) {
+            var r = provedor.enviar(Webhooks.SIMULADO, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+            assertThat(r.statusCode()).as(r.body()).isEqualTo(404);
+            assertThat(r.body()).contains("urn:fintrack:problem:not-found");
+        }
+    }
 
     private String gravada(UUID usuario, String provedor) {
         String id = UUID.randomUUID().toString();

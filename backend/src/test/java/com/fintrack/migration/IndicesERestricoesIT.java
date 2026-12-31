@@ -1352,4 +1352,77 @@ class IndicesERestricoesIT {
                 .anySatisfy(def -> assertThat(def).contains("(next_sync_at)").containsPattern("WHERE .*ACTIVE"))
                 .anySatisfy(def -> assertThat(def).contains("(user_id, provider, institution_id) NULLS NOT DISTINCT"));
     }
+
+    // ---- M-0068: webhook_events (V20) --------------------------------------------------------------------------
+
+    private static final String AVISO = "insert into webhook_events (id, provider, external_event_id, "
+            + "bank_connection_id, user_id, signed_at, received_at, payload, status, attempts, last_error) values "
+            + "('%s', '%s', '%s', %s, %s, now(), now(), '{}'::jsonb, '%s', %d, %s)";
+
+    private static String aviso(String provedor, String evento, String conexao, String dono, String estado,
+            int tentativas, String erro) {
+        return AVISO.formatted(UUID.randomUUID(), provedor, evento, conexao, dono, estado, tentativas, erro);
+    }
+
+    @Test
+    void deve_ter_as_colunas_da_ficha_quando_webhook_events_e_criada() throws SQLException {
+        // prova: o DER com a nota da D2 · mata: coluna de auditoria de linha; corpo cru guardado; user_id obrigatório
+        assertThat(colunas("webhook_events", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("provider", "text NOT NULL"),
+                Map.entry("external_event_id", "text NOT NULL"),
+                Map.entry("bank_connection_id", "uuid NULL"),
+                Map.entry("user_id", "uuid NULL"),
+                Map.entry("signed_at", "timestamp with time zone NOT NULL"),
+                Map.entry("received_at", "timestamp with time zone NOT NULL"),
+                Map.entry("payload", "jsonb NOT NULL"),
+                Map.entry("status", "text NOT NULL"),
+                Map.entry("attempts", "integer NOT NULL"),
+                Map.entry("last_error", "text NULL")));
+        assertThat(colunasDaChavePrimaria("webhook_events")).containsExactly("id");
+    }
+
+    @Test
+    void deve_recusar_estado_contador_forma_e_vinculo_pela_metade_no_aviso() throws SQLException {
+        // prova: os CHECK, o único por provedor e as FKs restrict · mata: estado livre; dono sem conexão (fora da
+        // LGPD) ou o inverso; texto de exceção em last_error; único só pelo id do evento
+        UUID dono = donoDeConexao();
+        UUID conexao = UUID.randomUUID();
+        executar(CONEXAO.formatted(conexao, dono, "null", "simulado", "null", "ACTIVE", "null"));
+        String c = "'" + conexao + "'";
+        String d = "'" + dono + "'";
+        for (String estado : List.of("RECEIVED", "PUBLISHED", "PROCESSED", "FAILED", "IGNORED")) {
+            executar(aviso("simulado", "test-evento-" + estado + conexao.toString().substring(0, 8), c, d, estado, 0,
+                    "null"));
+        }
+        String evento = "test-unico-" + conexao;
+        executar(aviso("simulado", evento, "null", "null", "RECEIVED", 0, "'java.lang.IllegalStateException'"));
+
+        recusado(aviso("simulado", evento, "null", "null", "RECEIVED", 0, "null"), "23505");
+        executar(aviso("test-outro", evento, "null", "null", "RECEIVED", 0, "null"));
+        recusado(aviso("simulado", "test-a-" + conexao, "null", "null", "DEAD", 0, "null"), "23514");
+        recusado(aviso("AGGREGATOR", "test-b-" + conexao, "null", "null", "RECEIVED", 0, "null"), "23514");
+        recusado(aviso("simulado", "test com espaco", "null", "null", "RECEIVED", 0, "null"), "23514");
+        recusado(aviso("simulado", "test-c-" + conexao, "null", "null", "RECEIVED", -1, "null"), "23514");
+        recusado(aviso("simulado", "test-d-" + conexao, c, "null", "RECEIVED", 0, "null"), "23514");
+        recusado(aviso("simulado", "test-e-" + conexao, "null", d, "RECEIVED", 0, "null"), "23514");
+        recusado(aviso("simulado", "test-f-" + conexao, "null", "null", "FAILED", 5, "'falhou: corpo tal'"), "23514");
+        recusado(aviso("simulado", "test-g-" + conexao, "'" + UUID.randomUUID() + "'", d, "RECEIVED", 0, "null"),
+                "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.webhook_events'::regclass")).hasSize(2)
+                .allSatisfy(l -> assertThat(l.get("confdeltype")).isEqualTo("r"));
+    }
+
+    @Test
+    void deve_ter_os_indices_do_aviso() throws SQLException {
+        // prova: os do ADR, o do expurgo e os das FKs · mata: expurgo ou exclusão de conexão varrendo a tabela
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'webhook_events'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("UNIQUE", "(provider, external_event_id)"))
+                .anySatisfy(def -> assertThat(def).contains("(status, received_at)"))
+                .anySatisfy(def -> assertThat(def).contains("(received_at)"))
+                .anySatisfy(def -> assertThat(def).contains("(bank_connection_id)"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id)"));
+    }
 }

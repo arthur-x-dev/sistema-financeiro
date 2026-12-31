@@ -90,12 +90,13 @@ public abstract class WebhookVerifierContrato {
     @ParameterizedTest
     @EnumSource(VerifiedWebhook.Type.class)
     void deve_aceitar_o_aviso_assinado(VerifiedWebhook.Type tipo) {
-        // prova: id, tipo, referência e instante saem do corpo · mata: tipo trocado; instante da assinatura no lugar
+        // prova: id, tipo, referência e instante saem do corpo; o instante assinado, do cabeçalho (M-0068, coluna
+        // signed_at) · mata: tipo trocado; um instante no lugar do outro
         byte[] corpo = corpo("test-evento-1", tipo, "test-conexao-1", OCORRIDO);
 
         assertThat(verificador.provider().value()).isEqualTo(provedor());
         assertThat(verificador.verify(assinar(segredo, AGORA, corpo), corpo, AGORA))
-                .isEqualTo(new VerifiedWebhook("test-evento-1", tipo, "test-conexao-1", OCORRIDO));
+                .isEqualTo(new VerifiedWebhook("test-evento-1", tipo, "test-conexao-1", OCORRIDO, AGORA));
     }
 
     @Test
@@ -165,6 +166,27 @@ public abstract class WebhookVerifierContrato {
                 .isEqualTo("test-evento-1");
         assertThat(verificador.verify(assinar(segredo, AGORA, corpo), corpo, AGORA).eventId())
                 .isEqualTo("test-evento-1");
+    }
+
+    @Test
+    void deve_dizer_o_motivo_da_recusa_so_para_quem_conta() {
+        // prova: M-0068: a métrica distingue os três motivos, e a mensagem não · mata: um motivo para tudo; janela
+        // conferida antes da assinatura; motivo no texto da exceção
+        byte[] corpo = corpoBom();
+        Instant velho = AGORA.minusSeconds(301);
+
+        assertThat(List.of(motivo(new WebhookHeaders(Map.of()), corpo),
+                motivo(assinar(AgregadorDeTeste.segredo(), AGORA, corpo), corpo),
+                motivo(assinar(segredo, velho, corpo), corpo),
+                motivo(assinar(AgregadorDeTeste.segredo(), velho, corpo), corpo)))
+                .containsExactly(InvalidSignatureException.Reason.HEADER, InvalidSignatureException.Reason.SIGNATURE,
+                        InvalidSignatureException.Reason.WINDOW, InvalidSignatureException.Reason.SIGNATURE);
+    }
+
+    private InvalidSignatureException.Reason motivo(WebhookHeaders cabecalhos, byte[] corpo) {
+        Throwable lancado = catchThrowable(() -> verificador.verify(cabecalhos, corpo, AGORA));
+        assertThat(lancado).isInstanceOf(InvalidSignatureException.class).hasMessage("assinatura de webhook invalida");
+        return ((InvalidSignatureException) lancado).reason();
     }
 
     @Test

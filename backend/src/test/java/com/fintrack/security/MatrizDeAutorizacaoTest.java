@@ -119,7 +119,9 @@ class MatrizDeAutorizacaoTest {
                 .map(l -> l.metodo() + " " + l.caminho()).toList();
         assertThat(publicasDeProduto).containsExactly("POST /api/v1/auth/register", "POST /api/v1/auth/login",
                 "POST /api/v1/auth/refresh", "POST /api/v1/auth/password/forgot",
-                "POST /api/v1/auth/password/reset");
+                "POST /api/v1/auth/password/reset",
+                // M-0068: o provedor não tem token; quem autentica é a assinatura
+                "POST /api/v1/webhooks/{provider}");
         // prova (M-0029): a rota do próprio usuário é USER · mata: a linha marcada como PUBLICO ou ADMIN
         assertThat(MatrizDeAutorizacao.LINHAS).contains(new Linha("GET", "/api/v1/users/me", Nivel.USER));
         // prova (M-0009): o logout exige token · mata: a rota no permitAll

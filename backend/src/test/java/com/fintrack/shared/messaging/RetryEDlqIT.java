@@ -296,6 +296,33 @@ class RetryEDlqIT {
         assertThat(rabbit.esvaziar(FILA)).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
     }
 
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void deve_devolver_a_fila_a_quinta_tentativa_cortada_por_quem_engole_a_interrupcao(CapturedOutput saida) {
+        // prova: M-0068 (nota da M-0061): o conector engole a InterruptedException, deixa a flag e lança erro sem causa
+        // · mata: decidir a devolução só pela cadeia de causas
+        var nuncaAbre = new CountDownLatch(1);
+        String id = enviar(n -> {
+            if (n == 5) {
+                try {
+                    nuncaAbre.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            throw new IllegalStateException("test-sem-causa");
+        });
+        Awaitility.await().atMost(ATE).pollInterval(Duration.ofMillis(100))
+                .until(() -> consumidor.tentativas(id).size() == 5);
+
+        contexto.stop();
+
+        assertThat(rabbit.esvaziar(FILA + ".dlq")).extracting(m -> m.getProps().getMessageId()).doesNotContain(id);
+        assertThat(rabbit.esperar(FILA, 1, Duration.ofSeconds(10)))
+                .extracting(m -> m.getProps().getMessageId()).containsExactly(id);
+        assertThat(saida).contains("devolvida a fila: id=" + id).doesNotContain("recusada para a dlq: id=" + id);
+    }
+
     private String enviar(Comportamento comportamento) {
         return enviar(comportamento, "test");
     }

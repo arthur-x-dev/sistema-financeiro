@@ -1,6 +1,7 @@
 package com.fintrack.auth.infrastructure.ratelimit;
 
 import com.fintrack.auth.application.LimiteDoCadastroService;
+import com.fintrack.auth.application.port.in.LimiteDeRecusasDoWebhook;
 import com.fintrack.auth.application.port.in.LimiteDoCadastro;
 import com.fintrack.auth.application.port.out.BloqueioDeLogin;
 import com.fintrack.auth.application.port.out.LimiteDeTaxa;
@@ -44,6 +45,13 @@ class LimiteConfig {
         }
 
         @Bean
+        LimiteDeRecusasDoWebhook limiteDeRecusasDoWebhook(RedisConnectionFactory conexoes, IpHmac hmac, Clock clock,
+                QuedaParaMemoria queda) {
+            return new RecusasComReserva(new RecusasNoRedis(conexoes, new ChavesDoLimite(hmac), clock),
+                    new RecusasEmMemoria(clock, MAX_CHAVES), queda);
+        }
+
+        @Bean
         BloqueioDeLogin bloqueioDeLogin(StringRedisTemplate redis, IpHmac hmac, Clock clock, QuedaParaMemoria queda) {
             return new BloqueioComReserva(new BloqueioNoRedis(redis, new ChavesDoLimite(hmac), clock),
                     new BloqueioEmMemoria(clock, MAX_CHAVES), queda);
@@ -69,6 +77,21 @@ class LimiteConfig {
         LimiteDoCadastro limiteDoCadastro() {
             return ip -> {
                 throw new UnsupportedOperationException("sem Redis no perfil openapi");
+            };
+        }
+
+        @Bean
+        LimiteDeRecusasDoWebhook limiteDeRecusasDoWebhook() {
+            return new LimiteDeRecusasDoWebhook() {
+                @Override
+                public void exigir(String ip) {
+                    throw new UnsupportedOperationException("sem Redis no perfil openapi");
+                }
+
+                @Override
+                public void contar(String ip) {
+                    throw new UnsupportedOperationException("sem Redis no perfil openapi");
+                }
             };
         }
     }

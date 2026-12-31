@@ -1,6 +1,7 @@
 package com.fintrack.contract;
 
 import com.fintrack.integrations.ComAgregador;
+import com.fintrack.integrations.Webhooks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao;
@@ -11,6 +12,7 @@ import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.BytesDeAnexo;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
+import com.fintrack.testsupport.TestClock;
 import com.fintrack.testsupport.Repo;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -88,6 +91,10 @@ class ExemplosDeErroReaisE2E extends ComAgregador {
                 .toList();
         assertThat(com400).as("operações com 400 no contrato").isNotEmpty();
         return com400.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
+            if (ehWebhook(o)) {
+                conferirWebhook(api, o, "400");
+                return;
+            }
             String token = token(api, o);
             Recurso recurso = recursoPrevio(api, o, token);
             for (Map<String, Object> exemplo : exemplos(o, "400")) {
@@ -108,6 +115,14 @@ class ExemplosDeErroReaisE2E extends ComAgregador {
         assertThat(comParametro.stream().map(Operacao::toString)).as("preparo de 409 sem operação no contrato")
                 .containsAll(conflitosDeEstado.keySet());
         return comParametro.stream().map(o -> DynamicTest.dynamicTest(o.toString(), () -> {
+            if (ehWebhook(o)) {
+                for (String status : mapa(o.op().get("responses")).keySet()) {
+                    if (status.matches("4\\d\\d")) {
+                        conferirWebhook(api, o, status);
+                    }
+                }
+                return;
+            }
             String token = token(api, o);
             List<String> errados = new ArrayList<>();
             for (String status : mapa(o.op().get("responses")).keySet()) {
@@ -147,6 +162,46 @@ class ExemplosDeErroReaisE2E extends ComAgregador {
             }
             assertThat(errados).isEmpty();
         }));
+    }
+
+    @Autowired
+    TestClock relogio;
+
+    @Value("${FINTRACK_WEBHOOK_SECRET_SIMULADO}")
+    String segredoDoWebhook;
+
+    private static boolean ehWebhook(Operacao o) {
+        return o.caminho().startsWith("/api/v1/webhooks/");
+    }
+
+    /**
+     * M-0068: a rota não tem bearer nem campos: o que a faz recusar é a assinatura, o tamanho e a cota por IP. Cada
+     * exemplo sai de um IP próprio, para o 429 não gastar a cota de mais ninguém.
+     * prova: os exemplos publicados são respostas da rota · mata: exemplo de validation no 400; instance de um provedor
+     * que daria 404
+     */
+    private void conferirWebhook(ApiClient api, Operacao o, String status) {
+        for (Map<String, Object> exemplo : exemplos(o, status)) {
+            String instance = String.valueOf(exemplo.get("instance"));
+            byte[] corpo = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try (Webhooks provedor = new Webhooks(api.porta(), segredoDoWebhook)) {
+                var r = switch (status) {
+                    case "400" -> provedor.enviar(instance, corpo,
+                            Webhooks.assinatura(segredoDoWebhook, relogio.instant(), corpo));
+                    case "413" -> provedor.enviar(instance, new byte[256 * 1024 + 1]);
+                    case "429" -> {
+                        for (int i = 0; i < 60; i++) {
+                            provedor.enviar(instance, corpo);
+                        }
+                        yield provedor.enviar(instance, corpo);
+                    }
+                    default -> provedor.enviar(instance, corpo);
+                };
+                assertThat(r.statusCode()).as("%s %s: %s", status, instance, r.body())
+                        .isEqualTo(Integer.parseInt(status));
+                assertThat(r.body()).contains("\"" + exemplo.get("type") + "\"", "\"" + instance + "\"");
+            }
+        }
     }
 
     /**

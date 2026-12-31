@@ -76,7 +76,8 @@ class PortasDoConectorTest {
         assertThat(componentes(ConnectionRequest.class))
                 .containsExactly("UUID connectionId", "UUID institutionId", "URI returnUrl");
         assertThat(componentes(VerifiedWebhook.class)).containsExactly(
-                "String eventId", "VerifiedWebhook$Type type", "String providerRef", "Instant occurredAt");
+                "String eventId", "VerifiedWebhook$Type type", "String providerRef", "Instant occurredAt",
+                "Instant signedAt"); // M-0068: o instante da assinatura, que a coluna signed_at guarda
         assertThat(VerifiedWebhook.Type.values())
                 .containsExactlyInAnyOrder(VerifiedWebhook.Type.TRANSACTIONS_AVAILABLE,
                         VerifiedWebhook.Type.CONNECTION_CHANGED);

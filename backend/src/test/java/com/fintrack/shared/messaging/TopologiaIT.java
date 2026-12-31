@@ -31,7 +31,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** M-0061, a topologia do ADR-0001 (seção 5 e nota de 2026-12-30), num vhost novo, declarada pela aplicação. */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"management.server.port=0", ChavesDeTeste.PROPRIEDADE_AUDITORIA_IP_HMAC})
+        properties = {"management.server.port=0", ChavesDeTeste.PROPRIEDADE_AUDITORIA_IP_HMAC,
+            // M-0068: a webhook-received ganha consumidor, e aqui as mensagens são lidas pelo teste
+            "spring.rabbitmq.listener.simple.auto-startup=false"})
 @ActiveProfiles("test")
 @Import(RelogioDeTeste.class)
 @Tag("mensageria")

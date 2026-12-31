@@ -46,7 +46,9 @@ class OpenApiCompletudeIT {
     private static final String LOGIN = "/api/v1/auth/login";
     /** Públicas cuja própria lógica responde 401 (ADR-0004 seção 4: «os erros da lógica dela»). */
     private static final String REFRESH = "/api/v1/auth/refresh";
-    private static final Set<String> PUBLICAS_COM_401 = Set.of("post " + LOGIN, "post " + REFRESH);
+    private static final Set<String> PUBLICAS_COM_401 = Set.of("post " + LOGIN, "post " + REFRESH,
+            // M-0068: assinatura recusada
+            "post /api/v1/webhooks/{provider}");
 
     @Value("${local.server.port}")
     int porta;

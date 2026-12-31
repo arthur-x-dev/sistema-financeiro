@@ -107,7 +107,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     com.fintrack.transactions.api.attachments.AttachmentController.class,
     com.fintrack.transactions.api.RecurrenceController.class,
     com.fintrack.integrations.api.BankConnectionController.class,
-    com.fintrack.integrations.api.IntegrationProviderController.class})
+    com.fintrack.integrations.api.IntegrationProviderController.class,
+    com.fintrack.integrations.api.WebhookController.class})
 @Import(FundacaoHttpDoSlice.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Tag("contrato-http")
@@ -152,7 +153,7 @@ class AcceptNaoAtendidoWebTest {
     private static Rota rota(String metodo, String padrao, String json, boolean corpo) {
         return new Rota(metodo, padrao, padrao.replace("{id}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")
                 .replace("{attachmentId}", "0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c")
-                .replace("{purpose}", "BANK_SHARING"), json, corpo);
+                .replace("{purpose}", "BANK_SHARING").replace("{provider}", "simulado"), json, corpo);
     }
 
     private static final List<Rota> ROTAS = List.of(
@@ -237,7 +238,9 @@ class AcceptNaoAtendidoWebTest {
             rota("GET", "/api/v1/bank-connections", null, true),
             rota("POST", "/api/v1/bank-connections", """
                     {"institutionId": "019b76da-a800-7000-8000-000000000001"}""", true),
-            rota("GET", "/api/v1/bank-connections/{id}", null, true));
+            rota("GET", "/api/v1/bank-connections/{id}", null, true),
+            // M-0068
+            rota("POST", "/api/v1/webhooks/{provider}", "{}", false));
 
     @Autowired
     MockMvc mvc;
@@ -296,8 +299,14 @@ class AcceptNaoAtendidoWebTest {
     @MockitoBean com.fintrack.integrations.application.port.in.ListConnections listarConexoes;
     @MockitoBean com.fintrack.integrations.application.port.in.FindConnection lerConexao;
     @MockitoBean com.fintrack.integrations.application.port.in.ListProviders listarProvedores;
+    @MockitoBean com.fintrack.integrations.application.port.in.ReceiveWebhook receber;
+    @MockitoBean com.fintrack.auth.application.port.in.LimiteDeRecusasDoWebhook recusas;
 
     private void valeOBearer() {
+        // M-0068: o webhook só chega a receber com o provedor ligado
+        when(receber.accepts(any())).thenReturn(true);
+        when(receber.receive(any(), any(), any()))
+                .thenReturn(com.fintrack.integrations.application.port.in.ReceiveWebhook.Receipt.ACCEPTED);
         when(autenticar.authenticate(any())).thenReturn(Optional.of(new AuthenticatedUser(UUID.randomUUID(),
                 List.of("USER", "ADMIN"), UUID.randomUUID(), Instant.parse("2026-01-15T12:15:00Z"))));
     }
@@ -311,7 +320,7 @@ class AcceptNaoAtendidoWebTest {
                         listarRegras, criarRegra, editarRegra, excluirRegra, buscarTransacoes, categorizarTransacao,
                         listarTags, transferir, listarRecorrencias, criarRecorrencia, editarRecorrencia,
                         excluirRecorrencia, anexos, iniciarConexao, listarConexoes, lerConexao,
-                        listarProvedores)
+                        listarProvedores, receber, recusas)
                 .mapToLong(dublado -> mockingDetails(dublado).getInvocations().size())
                 .sum();
     }

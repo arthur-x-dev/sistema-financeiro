@@ -101,7 +101,9 @@ class ConsumidorConfig {
         return (mensagem, falha) -> {
             boolean naEspera = interrompida.get() != null;
             interrompida.remove();
-            if (naEspera || !container.isActive() && temNaCadeia(falha, InterruptedException.class)) {
+            // Quem engole a InterruptedException deixa só a flag, lida aqui sem ser limpa.
+            boolean cortada = temNaCadeia(falha, InterruptedException.class) || Thread.currentThread().isInterrupted();
+            if (naEspera || !container.isActive() && cortada) {
                 LOG.info("parada no meio das tentativas, mensagem devolvida a fila: id={} fila={}", idSeguro(mensagem),
                         mensagem.getMessageProperties().getConsumerQueue());
                 // Dentro de uma ListenerExecutionFailedException, a única que o laço do consumidor trata sem avisar.

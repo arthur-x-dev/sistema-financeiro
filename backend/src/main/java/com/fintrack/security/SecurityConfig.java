@@ -27,9 +27,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o refresh e a
- * redefinição de senha são públicos; todo o resto exige o access token no {@code Authorization: Bearer}. Tudo sob
- * {@code /api/v1/admin} exige ainda o papel {@code ADMIN}, em qualquer verbo, exista ou não a rota.
+ * Segurança que nega por padrão (ADR-0001 seção 2). Além da infraestrutura, só o cadastro, o login, o refresh, a
+ * redefinição de senha e o webhook do provedor são públicos; todo o resto exige o access token no
+ * {@code Authorization: Bearer}. Tudo sob {@code /api/v1/admin} exige ainda o papel {@code ADMIN}, em qualquer verbo, exista ou não a rota.
  *
  * <p>{@code /actuator/**} e {@code /error} ficam liberados na porta da aplicação para que o que não existe lá
  * responda 404 (o Actuator real vive na porta de gestão); o {@code /error} negado viraria 401 no lugar do 404.
@@ -45,7 +45,9 @@ public class SecurityConfig {
             Stream.of("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui.html", "/swagger-ui/**",
                     "/actuator/**", "/error").map(PathPatternRequestMatcher.withDefaults()::matcher),
             Stream.of("/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh",
-                    "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset")
+                    "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset",
+                    // o provedor não tem token: quem autentica é a assinatura, na própria rota
+                    "/api/v1/webhooks/{provider}")
                     .map(rota -> PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, rota)))
             .toArray(RequestMatcher[]::new));
 

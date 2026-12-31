@@ -147,6 +147,8 @@ fintrack:
       client-secret: ${FINTRACK_AGGREGATOR_CLIENT_SECRET:}
     # Segredo que assina os avisos do provedor, com 32 caracteres ou mais; o anterior só vale durante a rotação.
     webhook:
+      # Retenção (M-0068): apaga, uma vez por dia em UTC, o aviso que chegou há mais de 90 dias.
+      purge-cron: "0 57 3 * * *"
       simulado:
         secret: ${FINTRACK_WEBHOOK_SECRET_SIMULADO:}
         previous-secret: ${FINTRACK_WEBHOOK_SECRET_SIMULADO_PREVIOUS:}

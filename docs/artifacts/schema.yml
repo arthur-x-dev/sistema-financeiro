@@ -1,12 +1,13 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V19 (M-0066, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V20 (M-0068, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
-# as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16)
-# as conexões bancárias (V17), a ligação das contas a elas (V18) e a origem externa das transações (V19).
-versao_do_esquema: 19
+# as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16),
+# as conexões bancárias (V17), a ligação das contas a elas (V18), a origem externa das transações (V19) e os avisos
+# recebidos do provedor (V20).
+versao_do_esquema: 20
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -46,6 +47,8 @@ migrations:
     arquivo: V18__contas_da_conexao.sql
   - versao: 19
     arquivo: V19__transacoes_de_origem_externa.sql
+  - versao: 20
+    arquivo: V20__webhooks_do_provedor.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -587,3 +590,47 @@ tabelas:
         regra: sync_failures >= 0
       - nome: ck_bank_connections_sync_skipped
         regra: sync_skipped_items >= 0
+  webhook_events:
+    descricao: >-
+      Os avisos recebidos do agregador bancário, uma linha por id de evento do provedor. O payload só tem id, tipo,
+      referência da conexão e instante. bank_connection_id e user_id ficam nulos até a conexão ser achada, e vêm juntos.
+      attempts conta as entregas ao consumidor, e last_error guarda só o nome da classe da falha. Apagados 90 dias depois de
+      chegar, e no expurgo da conta, antes das conexões. As chaves estrangeiras são ON DELETE RESTRICT.
+    colunas:
+      id: {tipo: uuid, nulo: false}
+      provider: {tipo: text, nulo: false}
+      external_event_id: {tipo: text, nulo: false}
+      bank_connection_id: {tipo: uuid, nulo: true, referencia: bank_connections.id}
+      user_id: {tipo: uuid, nulo: true, referencia: users.id}
+      signed_at: {tipo: timestamptz, nulo: false}
+      received_at: {tipo: timestamptz, nulo: false}
+      payload: {tipo: jsonb, nulo: false}
+      status: {tipo: text, nulo: false}
+      attempts: {tipo: integer, nulo: false}
+      last_error: {tipo: text, nulo: true}
+    chave_primaria: [id]
+    indices:
+      - nome: ux_webhook_events_external
+        colunas: [provider, external_event_id]
+        unico: true
+      - nome: ix_webhook_events_status
+        colunas: [status, received_at]
+      - nome: ix_webhook_events_received
+        colunas: [received_at]
+      - nome: ix_webhook_events_connection
+        colunas: [bank_connection_id]
+      - nome: ix_webhook_events_user
+        colunas: [user_id]
+    restricoes:
+      - nome: ck_webhook_events_provider
+        regra: provider ~ '^[a-z][a-z0-9-]{1,30}$'
+      - nome: ck_webhook_events_external_id
+        regra: external_event_id ~ '^[A-Za-z0-9_-]{1,64}$'
+      - nome: ck_webhook_events_link
+        regra: (bank_connection_id is null) = (user_id is null)
+      - nome: ck_webhook_events_status
+        regra: status in ('RECEIVED', 'PUBLISHED', 'PROCESSED', 'FAILED', 'IGNORED')
+      - nome: ck_webhook_events_attempts
+        regra: attempts >= 0
+      - nome: ck_webhook_events_error
+        regra: last_error ~ '^[A-Za-z0-9_.$]{1,200}$'
