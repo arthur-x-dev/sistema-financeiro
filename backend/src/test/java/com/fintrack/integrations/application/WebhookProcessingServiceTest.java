@@ -418,6 +418,13 @@ class WebhookProcessingServiceTest {
     }
 
     @Test
+    void deve_deixar_a_referencia_do_provedor_fora_do_texto_do_aviso_pendente() {
+        // prova: nada dos ids do provedor em toString · mata: o toString padrão do record
+        assertThat(new WebhookStore.Pending("test-provedor", tipo, "test-ref", situacao, 1).toString())
+                .doesNotContain("test-ref");
+    }
+
+    @Test
     void deve_apagar_o_que_chegou_ha_mais_de_90_dias() {
         // prova: D8 · mata: outro prazo; corte pelo relógio do banco
         Instant corte = relogio.instant().minus(Duration.ofDays(90)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);

@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.testsupport.E2ETest;
 import com.fintrack.testsupport.TestClock;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -169,6 +173,17 @@ class WebhookE2E extends ComAgregador {
         assertThat(r.statusCode()).as(r.body()).isEqualTo(202);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "PUT", "PATCH", "DELETE"})
+    void deve_exigir_token_em_qualquer_outro_verbo_da_rota(String verbo) throws Exception {
+        // prova: a rota é pública só em POST · mata: liberar o caminho inteiro em SecurityConfig (405 no lugar do 401)
+        HttpRequest pedido = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta + Webhooks.SIMULADO))
+                .timeout(Duration.ofSeconds(30)).method(verbo, HttpRequest.BodyPublishers.noBody()).build();
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            problema(http.send(pedido, HttpResponse.BodyHandlers.ofString()), 401, "unauthenticated");
+        }
+    }
+
     @Test
     void deve_barrar_o_ip_depois_de_60_recusas_e_so_ele() {
         // prova: passo 2; só a recusa conta, e a rota não gasta nem usa as outras cotas · mata: contar todo pedido;
@@ -192,7 +207,7 @@ class WebhookE2E extends ComAgregador {
             assertThat(outroIp.assinado(corpo, agora).statusCode()).isEqualTo(200);
         }
 
-        relogio.avancar(java.time.Duration.ofMinutes(1));
+        relogio.avancar(Duration.ofMinutes(1));
         assertThat(provedor.assinado(corpo, relogio.instant()).statusCode()).isEqualTo(200);
     }
 }

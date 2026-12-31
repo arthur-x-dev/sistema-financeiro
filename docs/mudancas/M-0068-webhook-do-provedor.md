@@ -118,6 +118,9 @@ Conexão `REVOKED`: `PROCESSED` sem mais nada.
 
 Provedor fora: retry e DLQ; `FAILED` na 5ª, com o nome da classe. Resposta inválida: DLQ direto, `FAILED`.
 
+**Emenda de 2026-12-30 (confronto):** `connection.changed` com o estado igual ao gravado e prazo de consentimento diferente grava
+só o prazo novo, sem trilha nem evento; o motivo e a credencial ficam.
+
 ### Camadas (os testes compilam contra isto)
 `port.in`: `ReceiveWebhook {boolean accepts(provider); Receipt receive(provider, WebhookHeaders, byte[])}`,
 `ProcessWebhook {process(UUID)}`, `PurgeWebhookEvents {int purge()}`. `port.out`: `WebhookStore {insert(id, provider,
@@ -182,3 +185,61 @@ A ficha e os testes seguem a recomendada (**R**).
 
 ## Confronto
 _Preenchido pelo `qa-tester` depois do diff. Nunca por quem implementou._
+
+### 1º confronto, 2026-12-30: **DIVERGE** (`4690226`..`e3dc75d`)
+
+Um defeito. O resto do «Como» está cumprido, o diff não altera teste e `task confrontar` dá CONFORME na parte mecânica.
+
+**Defeito: banco que cai no meio da gravação responde 500, e não 503.** Causa proposta **`I`**. Se a conexão cai depois do `begin`,
+o `insert` falha e o `rollback` também; a exceção do `rollback` (`JpaSystemException`, «Unable to rollback against JDBC
+Connection») toma o lugar da do `insert`, e o `catch` de `WebhookReceptionService.receive` não a reconhece. Contraria a 5.3 e o
+passo «Banco fora: 503». Nada é gravado, e o provedor reenviaria nos dois casos.
+
+- Apareceu em `task test:it`, no caso da própria expectativa (`deve_responder_503_sem_guardar_nada_e_aceitar_o_reenvio`), que é
+  intermitente: na rodada seguinte, da mesma classe, passou.
+- Caso determinístico, vermelho: `WebhookComBancoForaIT.deve_responder_503_quando_a_conexao_cai_no_meio_da_gravacao` (um gatilho
+  encerra a própria conexão no `insert`). Ficou verde num clone com `JpaSystemException` acrescentada ao `catch`. É só a prova: a
+  camada de aplicação não deve importar o ORM, e a forma do conserto é de quem implementa.
+
+**Gates**, com os casos deste confronto, menos o vermelho acima, escrito depois: `task test` (3284), `task lint`, `task test:e2e`
+(526) e `task api:check` verdes; `task test:it` com 670 casos e 1 falha, a do defeito. `cover` e `mutation:diff` ficam com o loop
+principal.
+
+**Conferido**
+- Ordem provedor, cota, tamanho e assinatura sobre os bytes crus; janela só depois da assinatura; 20 iguais dão um evento e uma
+  publicação; rota pública só em `POST`; V20 com os índices; contrato da rota sem chave crua.
+- Broker e Redis fora, consumidor (espera, `IGNORED`, DLQ, reentrega) e a flag de interrupção em `ConsumidorConfig`.
+
+**Casos acrescentados**
+- No banco: renovação do prazo sem transição (emenda acima, causa **`E`**, que sozinha não faria DIVERGE); gravação só a partir
+  do estado lido, sem versão nova quando nada muda, motivo mantido; conexão excluída ou de outro provedor não é achada.
+- Reentrega de aviso processado contra o banco; log da falha do provedor sem referência, id do evento, credencial nem texto dele.
+- `toString()` do aviso pendente sem a referência; outro verbo na rota sem token é 401.
+- Conta expurgada com um aviso dela em processamento.
+
+**Mutantes**, um por vez num clone, restaurados com `sha256sum` conferido: 36 mortos.
+- `WebhookWebTest`: ler tudo antes de medir; teto exclusivo; cota depois do corpo; recusa não contada; só o primeiro cabeçalho.
+- `WebhookReceptionServiceTest`: qualquer provedor; publicar o repetido; todo erro como 503; gravação fora da transação.
+- `WebhookProcessingServiceTest`: `== 5`; pendente vencida como `EXPIRED`; corrida ignorada; inválida repetida; revogada não
+  barrada; texto em `last_error`; retenção de 91 dias; referência no `toString()`.
+- `WebhookFilaIT`: sem gravar o prazo; `PUBLISHED` sem o `case`; sem o estado lido; credencial guardada; excluída achada; motivo
+  apagado; versão nova sem mudança.
+- Contrato do verificador: janela antes da assinatura; janela só para trás; primeiro cabeçalho.
+- `RetryEDlqIT`: sem a flag; toda falha devolvida na parada. `RecusasEmMemoriaTest`: teto 61; `exigir` que gasta.
+- `WebhookComRedisForaIT`: sem a reserva. `LgpdExpurgoIT`: avisos não expurgados. `WebhookE2E`: só `application/json`; verbo livre
+  (sobrevivia à matriz de autorização; morre com o caso novo). `WebhookE2E` e `WebhookConcorrenteIT`: `insert` sem `on conflict`.
+- Os demais `mata:` declarados não foram aplicados.
+
+**Achado para decidir, sem contar como defeito: o processamento e o expurgo da conta podem entrar em deadlock.** Causa proposta
+**`I`**. O expurgo trava o dono e depois apaga a conexão; o consumidor trava o aviso e a conexão e só então o dono, pelas chaves
+estrangeiras (o comentário de `conclude` diz que a ordem é a do expurgo). Forçado no caso, com o aviso esperando mais de 1 s, o
+banco desfez o **expurgo**: a conta ficou, com o `WARN` de sempre, e saiu na rodada seguinte, que é o que o caso exige. Com um
+intervalo curto, o esperado é o banco desfazer o consumidor, que repete (lido, não medido). Travar o dono (`for share`) antes de
+ligar o aviso evita o ciclo, provado num clone.
+
+**Lacunas, sem defeito contra o que está escrito** (vistas na leitura, sem medir)
+- A cota é consultada antes e contada depois: uma rajada simultânea do mesmo IP passa das 60.
+- Duas entregas simultâneas do **mesmo** aviso: a que perde pode regravar `PUBLISHED` por cima de `PROCESSED`; a repetição corrige.
+- `FiltroDoBearer` e `LogoutService` reconhecem a queda pela mesma lista de exceções e podem ter o mesmo defeito, anterior a esta
+  ficha.
+- O cron do expurgo segue sem prova.

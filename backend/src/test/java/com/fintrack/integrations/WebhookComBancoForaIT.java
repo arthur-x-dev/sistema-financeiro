@@ -8,6 +8,7 @@ import com.fintrack.testsupport.PostgresAtrasDoProxy;
 import com.fintrack.testsupport.RelogioDeTeste;
 import com.fintrack.testsupport.TestClock;
 import java.net.http.HttpResponse;
+import java.util.UUID;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -77,6 +78,33 @@ class WebhookComBancoForaIT extends ComAgregador {
                     .isEmpty();
 
             assertThat(provedor.assinado(corpo, relogio.instant()).statusCode()).isEqualTo(202);
+        }
+    }
+
+    @Test
+    void deve_responder_503_quando_a_conexao_cai_no_meio_da_gravacao() {
+        // prova: passo «banco fora» com a queda depois do begin, quando o rollback também falha e a exceção dele toma o
+        // lugar da do insert · mata: reconhecer a queda só pela exceção do insert ou do begin (500)
+        String evento = "test-cortado-" + UUID.randomUUID();
+        byte[] corpo = Webhooks.corpo(evento, "transactions.available", "sim-test-corte", relogio.instant());
+        jdbc.execute("create function test_corta_a_conexao() returns trigger language plpgsql as "
+                + "'begin perform pg_terminate_backend(pg_backend_pid()); return new; end'");
+        try (Webhooks provedor = new Webhooks(porta, segredo)) {
+            HttpResponse<String> cortado;
+            jdbc.execute("create trigger test_corta_a_conexao before insert on webhook_events for each row "
+                    + "when (new.external_event_id like 'test-cortado-%') execute function test_corta_a_conexao()");
+            try {
+                cortado = provedor.assinado(corpo, relogio.instant());
+            } finally {
+                jdbc.execute("drop trigger test_corta_a_conexao on webhook_events");
+            }
+            assertThat(cortado.statusCode()).as(cortado.body()).isEqualTo(503);
+            assertThat(jdbc.queryForList("select id from webhook_events where external_event_id = ?", evento))
+                    .isEmpty();
+
+            assertThat(provedor.assinado(corpo, relogio.instant()).statusCode()).isEqualTo(202);
+        } finally {
+            jdbc.execute("drop function test_corta_a_conexao()");
         }
     }
 }
