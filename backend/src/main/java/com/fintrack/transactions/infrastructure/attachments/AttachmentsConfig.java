@@ -47,6 +47,11 @@ class AttachmentsConfig {
         OuvintesDosAnexosJdbc ouvintesDosAnexos(AttachmentStore linhas, AttachmentStorage disco) {
             return new OuvintesDosAnexosJdbc(linhas, disco);
         }
+
+        @Bean
+        VarreduraDeAnexos varreduraDeAnexos(AttachmentStore linhas, AttachmentStorage disco) {
+            return new VarreduraDeAnexos(linhas, disco);
+        }
     }
 
     /** O contrato do OpenAPI não precisa do caso de uso funcionando: o controller só precisa existir. */

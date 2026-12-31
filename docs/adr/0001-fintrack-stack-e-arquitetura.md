@@ -686,6 +686,16 @@ segue final, e transição fora do diagrama segue sendo exceção.
 - **Alternativa recusada:** o diagrama como estava. Desconectar uma conexão com falha ou vencida seria recusado, e a credencial dela
   ficaria guardada.
 
+**Nota de 2026-12-30 (Arthur; origem: [M-0062](../mudancas/M-0062-leitores-de-ofx-e-csv.md), decisão 6): `FITID` repetido no arquivo.**
+O id externo do OFX continua sendo o hash de banco, conta e `FITID`. Quando o mesmo `FITID` aparece de novo **no mesmo arquivo com outro
+conteúdo** (data, valor ou textos), o hash ganha o número de ordem da repetição (2, 3…). A repetição idêntica segue recusada, como
+erro da linha.
+
+- **Por quê:** um banco pode dar o mesmo código a lançamentos diferentes, como uma compra e o IOF dela. Sem o número, o segundo
+  gasto ficaria fora do saldo.
+- **Custo aceito:** se o banco trocar a ordem dos repetidos entre dois arquivos, um pode ser tomado pelo outro.
+- **Alternativa recusada:** erro em toda repetição. A pessoa teria de lançar o gasto à mão.
+
 ### 6. Mapeamento para o `Taskfile.yml`
 
 | Pedido (`make`) / pendência do `TODO.md` | `task` | O que roda |
