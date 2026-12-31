@@ -18,6 +18,7 @@ import com.fintrack.testsupport.TestClock;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.jdbc.BadSqlGrammarException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -180,13 +185,20 @@ class WebhookReceptionServiceTest {
 
     @Test
     void deve_responder_indisponivel_quando_o_banco_nao_atende_e_so_entao() {
-        // prova: «banco fora» é 503 · mata: 500 na queda; engolir erro de programa como 503
+        // prova: «banco fora» é 503 · mata: 500 na queda; engolir violação ou erro de programa como 503
+        // a não classificada é a falha do rollback, que toma o lugar da do insert quando a conexão cai no meio
         for (RuntimeException queda : List.of(new DataAccessResourceFailureException("test-fora"),
-                new CannotCreateTransactionException("test-fora"))) {
+                new CannotCreateTransactionException("test-fora"),
+                new JpaSystemException(new IllegalStateException("test-rollback")))) {
             falhaDoBanco = queda;
             assertThatThrownBy(this::receber).isInstanceOf(ServicoIndisponivelException.class).hasCause(queda);
         }
-        falhaDoBanco = new IllegalStateException("test-defeito");
-        assertThatThrownBy(this::receber).isSameAs(falhaDoBanco);
+        for (RuntimeException defeito : List.of(new IllegalStateException("test-defeito"),
+                new DataIntegrityViolationException("test-restricao"),
+                new InvalidDataAccessApiUsageException("test-uso"),
+                new BadSqlGrammarException("test-tarefa", "test-sql", new SQLException("test-sintaxe")))) {
+            falhaDoBanco = defeito;
+            assertThatThrownBy(this::receber).isSameAs(defeito);
+        }
     }
 }

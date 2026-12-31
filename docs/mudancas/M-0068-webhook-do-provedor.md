@@ -243,3 +243,21 @@ ligar o aviso evita o ciclo, provado num clone.
 - `FiltroDoBearer` e `LogoutService` reconhecem a queda pela mesma lista de exceções e podem ter o mesmo defeito, anterior a esta
   ficha.
 - O cron do expurgo segue sem prova.
+
+### 2º confronto, 2026-12-31: **CONFORME** (conserto `77a5a25`)
+
+Restrito ao conserto. A recepção trata a `UncategorizedDataAccessException`, de que a `JpaSystemException` é subclasse, como
+banco fora, sem importar o ORM.
+
+- O caso vermelho passou. `WebhookComBancoForaIT` rodou 5 vezes seguidas, mais uma na regressão, sem falha.
+- `WebhookReceptionServiceTest` ganhou a não classificada entre as quedas, e prova que violação de integridade, mau uso da API, SQL
+  inválido e erro de programa seguem sem virar 503.
+- Mutante: sem a exceção nova, morrem o caso de unidade e o determinístico.
+- Regressão numa rodada, 66 casos verdes: os da ficha que passam pela recepção, `ArchitectureRulesTest` e `SemMensagemSoltaTest`.
+  `task lint` verde. `test`, `test:it`, `test:e2e` e `api:check` completos não foram repetidos aqui.
+
+**Limite conhecido, decidido pelo loop principal: deadlock entre o processamento e o expurgo da conta.** A fila e o expurgo
+repetem sozinhos, e travar o dono obrigaria `integrations` a ler a tabela de `users`, o que nenhum módulo faz hoje. O comentário
+de `conclude` foi corrigido. Não conta como defeito; o caso do 1º confronto exige a saída da conta até a rodada seguinte.
+
+**Lacuna** (lida, sem medir): uma falha não classificada que não seja queda também responde 503 nesta rota; o provedor reenvia.
