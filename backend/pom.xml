@@ -469,6 +469,7 @@
             <param>com.fintrack.shared.audit.*</param>
             <param>com.fintrack.shared.outbox.*</param>
             <param>com.fintrack.shared.messaging.*</param>
+            <param>com.fintrack.shared.text.*</param>
             <param>com.fintrack.users.*</param>
             <param>com.fintrack.accounts.*</param>
             <param>com.fintrack.categories.*</param>

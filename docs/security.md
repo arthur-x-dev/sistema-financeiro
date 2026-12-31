@@ -159,7 +159,7 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 - Lançamento, edição e exclusão ajustam o saldo na mesma transação do banco, sem ler o valor antes de somar. Não há rotina
   que recalcule o saldo a partir das transações.
 - O lançamento com data depois de hoje, no fuso do perfil, nasce pendente. Enquanto pendente, ele não entra no saldo. Um job
-  efetiva de hora em hora o que venceu.
+  efetiva de hora em hora o que venceu. A pendente que veio do banco o job não efetiva: quem a efetiva é o banco.
 - A transferência liga duas contas diferentes e da mesma moeda, com um débito na origem e um crédito no destino. A data não
   pode passar de hoje.
 - Apagar uma perna da transferência apaga as duas. Numa perna só se editam a nota e as tags; o resto é recusado com 409.

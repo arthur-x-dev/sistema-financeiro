@@ -1,12 +1,12 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V18 (M-0065, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V19 (M-0066, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
 # as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16)
-# as conexões bancárias (V17) e a ligação das contas a elas (V18).
-versao_do_esquema: 18
+# as conexões bancárias (V17), a ligação das contas a elas (V18) e a origem externa das transações (V19).
+versao_do_esquema: 19
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -44,6 +44,8 @@ migrations:
     arquivo: V17__conexoes_bancarias.sql
   - versao: 18
     arquivo: V18__contas_da_conexao.sql
+  - versao: 19
+    arquivo: V19__transacoes_de_origem_externa.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -349,6 +351,10 @@ tabelas:
       Lançamentos das contas. amount é sempre positivo, e direction diz se soma (CREDIT) ou subtrai (DEBIT). A exclusão é
       lógica (deleted_at); o expurgo da conta de usuário apaga as linhas da pessoa, antes das contas e das categorias. As
       chaves estrangeiras são ON DELETE RESTRICT.
+      A importada (origin diferente de MANUAL) tem external_id, o nome que a origem dá a ela, e a do agregador também
+      bank_connection_id. Esses pares são únicos, também entre as excluídas: por conexão, e sem conexão por conta.
+      withdrawn_at marca a pendente que o provedor deixou de mandar (fica com deleted_at e volta se ele a mandar de novo).
+      duplicate_of_id aponta a de outra origem que ela parece repetir, e duplicate_dismissed_at, a suspeita dispensada.
     colunas:
       id: {tipo: uuid, nulo: false}
       user_id: {tipo: uuid, nulo: false, referencia: users.id}
@@ -377,6 +383,10 @@ tabelas:
       deleted_at: {tipo: timestamptz, nulo: true}
       recurrence_id: {tipo: uuid, nulo: true, referencia: recurrences.id}
       occurrence_date: {tipo: date, nulo: true}
+      bank_connection_id: {tipo: uuid, nulo: true, referencia: bank_connections.id}
+      external_id: {tipo: text, nulo: true}
+      withdrawn_at: {tipo: timestamptz, nulo: true}
+      duplicate_dismissed_at: {tipo: timestamptz, nulo: true}
     chave_primaria: [id]
     indices:
       - nome: ix_transactions_user_booked
@@ -397,9 +407,25 @@ tabelas:
         parcial: status = 'PENDING' AND deleted_at IS NULL
       - nome: ix_transactions_transfer_group
         colunas: [transfer_group_id]
+      - nome: ux_transactions_external
+        colunas: [bank_connection_id, external_id]
+        unico: true
+        parcial: bank_connection_id IS NOT NULL
+      - nome: ux_transactions_file_external
+        colunas: [account_id, external_id]
+        unico: true
+        parcial: bank_connection_id IS NULL
     restricoes:
       - nome: ck_transactions_occurrence
         regra: recurrence_id e occurrence_date vêm os dois ou nenhum
+      - nome: ck_transactions_external
+        regra: (origin = 'MANUAL') = (external_id is null)
+      - nome: ck_transactions_connection
+        regra: (origin = 'AGGREGATOR') = (bank_connection_id is not null)
+      - nome: ck_transactions_withdrawn
+        regra: withdrawn_at só em linha PENDING, do AGGREGATOR e com deleted_at
+      - nome: ck_transactions_suspicion
+        regra: duplicate_of_id nunca é a própria linha, e com duplicate_dismissed_at é nulo
   recurrences:
     descricao: >-
       Lançamentos que se repetem. rrule guarda a frequência e a âncora (o dia do mês e, na anual, o mês); next_occurrence é

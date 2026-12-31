@@ -7,6 +7,8 @@ import com.fintrack.categories.application.port.in.FindCategory;
 import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
+import com.fintrack.shared.outbox.Outbox;
+import com.fintrack.transactions.application.IngestionService;
 import com.fintrack.transactions.application.TagListService;
 import com.fintrack.transactions.application.TransactionSearchService;
 import com.fintrack.transactions.application.TransactionService;
@@ -15,10 +17,12 @@ import com.fintrack.transactions.application.port.in.CreateTransaction;
 import com.fintrack.transactions.application.port.in.CreateTransfer;
 import com.fintrack.transactions.application.port.in.DeleteTransaction;
 import com.fintrack.transactions.application.port.in.FindTransaction;
+import com.fintrack.transactions.application.port.in.IngestTransactions;
 import com.fintrack.transactions.application.port.in.ListTags;
 import com.fintrack.transactions.application.port.in.PostDueTransactions;
 import com.fintrack.transactions.application.port.in.SearchTransactions;
 import com.fintrack.transactions.application.port.in.UpdateTransaction;
+import com.fintrack.transactions.application.port.out.IngestionStore;
 import com.fintrack.transactions.application.port.out.TagSearch;
 import com.fintrack.transactions.application.port.out.TransactionSearch;
 import com.fintrack.transactions.application.port.out.TransactionStore;
@@ -56,9 +60,22 @@ class TransactionsConfig {
         @Bean
         TransactionService transactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
                 LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
-                TrilhaDeAuditoria trilha, Clock clock, PlatformTransactionManager gerente) {
+                TrilhaDeAuditoria trilha, Outbox outbox, Clock clock, PlatformTransactionManager gerente) {
             return new TransactionService(transacoes, contas, saldos, categorias, motor, aprendizado, perfis, trilha,
-                    clock, new TransactionTemplate(gerente));
+                    outbox, clock, new TransactionTemplate(gerente));
+        }
+
+        @Bean
+        IngestionStore ingestionStore(JdbcTemplate jdbc) {
+            return new IngestionStoreJdbc(jdbc);
+        }
+
+        @Bean
+        IngestTransactions ingestTransactions(IngestionStore linhas, FindAccount contas, MoveBalance saldos,
+                Categorizer motor, FindProfile perfis, TrilhaDeAuditoria trilha, Outbox outbox, Clock clock,
+                PlatformTransactionManager gerente) {
+            return new IngestionService(linhas, contas, saldos, motor, perfis, trilha, outbox, clock,
+                    new TransactionTemplate(gerente));
         }
 
         @Bean

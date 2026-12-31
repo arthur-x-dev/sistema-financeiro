@@ -52,8 +52,9 @@ class TransactionStoreJdbc implements TransactionStore {
     private static final String EXCLUI = "update transactions set deleted_at = ?, updated_at = ?, "
             + "version = version + 1 where id = ? and user_id = ? and deleted_at is null returning " + COLUNAS;
 
+    // a que veio do banco quem efetiva é o banco, e não a data
     private static final String PENDENTES = "select id, user_id, booked_at from transactions "
-            + "where status = 'PENDING' and deleted_at is null and booked_at < ? ";
+            + "where status = 'PENDING' and deleted_at is null and bank_connection_id is null and booked_at < ? ";
 
     private static final String NA_ORDEM = "order by booked_at, id limit ?";
 
@@ -64,7 +65,7 @@ class TransactionStoreJdbc implements TransactionStore {
     // condicional: quem mudou, apagou ou já efetivou a linha depois da lista não deixa nada a gravar
     private static final String EFETIVA = "update transactions set status = 'POSTED', updated_at = ?, "
             + "version = version + 1 where id = ? and user_id = ? and status = 'PENDING' and deleted_at is null "
-            + "and booked_at < ? returning " + COLUNAS;
+            + "and bank_connection_id is null and booked_at < ? returning " + COLUNAS;
 
     private static final String HA_NA_CONTA = "select exists (select 1 from transactions "
             + "where account_id = ? and user_id = ? and deleted_at is null)";

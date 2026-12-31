@@ -112,7 +112,8 @@ paths:
         \ é o oposto. Se outra correção também casa, pelo outro campo, vale a de texto\
         \ mais longo e, no empate, a que foi aprendida primeiro, mesmo que refeita\
         \ depois. As anteriores não mudam, e as regras que você escreveu também nã\
-        o."
+        o. Na transação importada a categoria Transferência também é aceita, nos dois\
+        \ sentidos, e não ensina regra."
       operationId: categorizarTransacao
       parameters:
       - name: id
@@ -2940,7 +2941,9 @@ paths:
         \ notes e tags. Quando bookedAt vem, a situação é recalculada pela data. O\
         \ saldo desfaz o efeito antigo e aplica o novo, contando só o que está efetivado.\
         \ Cada parcela se edita sozinha. Na perna de uma transferência só notes e\
-        \ tags se editam, e valem só nela."
+        \ tags se editam, e valem só nela. Na transação importada (origin diferente\
+        \ de MANUAL) também só notes e tags se editam: os demais campos são de quem\
+        \ a mandou."
       operationId: editarTransacao
       parameters:
       - name: id
@@ -3053,8 +3056,8 @@ paths:
                     correlationId: 7b0e5f2a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
         "409":
           description: "A transação mudou depois da versão do If-Match, é perna de\
-            \ uma transferência e o pedido traz algo além de notes e tags, ou o saldo\
-            \ passaria do limite; nada foi gravado."
+            \ uma transferência ou importada e o pedido traz algo além de notes e\
+            \ tags, ou o saldo passaria do limite; nada foi gravado."
           content:
             application/problem+json:
               schema:
