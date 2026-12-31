@@ -1,10 +1,10 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V19 (M-0066, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V20 (M-0068, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
-# as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16)
+# as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16),
 # as conexões bancárias (V17), a ligação das contas a elas (V18), a origem externa das transações (V19) e os avisos
 # recebidos do provedor (V20).
 versao_do_esquema: 20
