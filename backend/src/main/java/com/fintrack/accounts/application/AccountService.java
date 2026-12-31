@@ -1,10 +1,13 @@
 package com.fintrack.accounts.application;
 
 import com.fintrack.accounts.application.port.in.AccountView;
+import com.fintrack.accounts.application.port.in.BankAccount;
 import com.fintrack.accounts.application.port.in.CreateAccount;
 import com.fintrack.accounts.application.port.in.CreateAccountCommand;
 import com.fintrack.accounts.application.port.in.DeleteAccount;
 import com.fintrack.accounts.application.port.in.FindAccount;
+import com.fintrack.accounts.application.port.in.LinkBankAccounts;
+import com.fintrack.accounts.application.port.in.LinkBankAccountsCommand;
 import com.fintrack.accounts.application.port.in.ListAccounts;
 import com.fintrack.accounts.application.port.in.MoveBalance;
 import com.fintrack.accounts.application.port.in.UpdateAccount;
@@ -23,21 +26,26 @@ import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.shared.problem.RecursoNaoEncontradoException;
 import com.github.f4b6a3.uuid.UuidCreator;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** As contas da pessoa. A trilha guarda a ação, o id e nomes de campos, nunca valores. */
-public final class AccountService
-        implements CreateAccount, FindAccount, ListAccounts, UpdateAccount, DeleteAccount, MoveBalance {
+public final class AccountService implements CreateAccount, FindAccount, ListAccounts, UpdateAccount, DeleteAccount,
+        MoveBalance, LinkBankAccounts {
 
     private static final String ENTIDADE = "account";
 
@@ -99,6 +107,107 @@ public final class AccountService
         });
     }
 
+    @Override
+    public Map<String, UUID> link(LinkBankAccountsCommand comando) {
+        return transacao.execute(status -> ligar(comando));
+    }
+
+    /** O que distingue, numa entrega, as contas que disputariam a mesma conta já existente. */
+    private record Identidade(AccountType type, CurrencyCode currency, String numberLast4) {
+
+        static Identidade de(BankAccount externa) {
+            return new Identidade(externa.type(), externa.currency(), externa.numberLast4());
+        }
+    }
+
+    /** Uma conta que já existe: ligada antes a este id externo, ou candidata a ser adotada. */
+    private record Existente(UUID id, CurrencyCode moeda, BankAccount externa, boolean adotar) {
+    }
+
+    private Map<String, UUID> ligar(LinkBankAccountsCommand comando) {
+        Instant agora = agora();
+        // o conector não garante id único: a repetição sai antes de tudo, e vale a última ocorrência
+        Map<String, BankAccount> entregues = new LinkedHashMap<>();
+        comando.accounts().forEach(externa -> entregues.put(externa.externalId(), externa));
+        Map<Identidade, Long> disputas = entregues.values().stream()
+                .map(Identidade::de)
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        Map<String, UUID> ids = new LinkedHashMap<>();
+        List<Existente> existentes = new ArrayList<>();
+        List<BankAccount> novas = new ArrayList<>();
+        for (BankAccount externa : entregues.values()) {
+            Optional<AccountStore.Linked> ligada = contas.findByExternalId(comando.userId(), comando.connectionId(),
+                    externa.externalId());
+            if (ligada.isPresent()) {
+                if (!ligada.get().deleted()) {
+                    existentes.add(new Existente(ligada.get().id(), ligada.get().currency(), externa, false));
+                }
+                continue;
+            }
+            candidata(comando, externa, disputas).ifPresentOrElse(
+                    id -> existentes.add(new Existente(id, externa.currency(), externa, true)),
+                    () -> novas.add(externa));
+        }
+        novas.forEach(externa -> criarConectada(comando, externa, agora, ids));
+        // as linhas já existentes são travadas em ordem crescente de id, a mesma da transferência (5.1, regra 5)
+        existentes.sort(Comparator.comparing(e -> e.id().toString()));
+        for (Existente existente : existentes) {
+            BankAccount externa = existente.externa();
+            if (existente.adotar()) {
+                if (!contas.adopt(comando.userId(), existente.id(), comando.connectionId(), comando.institutionId(),
+                        externa, agora)) {
+                    criarConectada(comando, externa, agora, ids);
+                    continue;
+                }
+                registrar(comando.userId(), "ACCOUNT_LINKED", existente.id(), null, null);
+            }
+            informarSaldo(comando.userId(), existente.id(), existente.moeda(), externa, agora);
+            ids.put(externa.externalId(), existente.id());
+        }
+        return ids;
+    }
+
+    /** Só há candidata se for uma, e se um único id externo da entrega a disputar: errar misturaria duas contas. */
+    private Optional<UUID> candidata(LinkBankAccountsCommand comando, BankAccount externa,
+            Map<Identidade, Long> disputas) {
+        if (comando.institutionId() == null || externa.numberLast4() == null
+                || disputas.get(Identidade.de(externa)) > 1) {
+            return Optional.empty();
+        }
+        List<UUID> candidatas = contas.findAdoptable(comando.userId(), comando.institutionId(), externa.type(),
+                externa.currency(), externa.numberLast4());
+        return candidatas.size() == 1 ? Optional.of(candidatas.get(0)) : Optional.empty();
+    }
+
+    private void criarConectada(LinkBankAccountsCommand comando, BankAccount externa, Instant agora,
+            Map<String, UUID> ids) {
+        Money saldo = externa.balance() != null && externa.balance().currency().equals(externa.currency())
+                ? externa.balance() : new Money(BigDecimal.ZERO, externa.currency());
+        AccountView nova = new AccountView(UuidCreator.getTimeOrderedEpoch(agora), externa.type(),
+                NomeDoBanco.limpar(externa.name()), comando.institutionId(), externa.numberLast4(), saldo, saldo, null,
+                null, null, agora, 0, comando.connectionId());
+        if (contas.insertLinked(comando.userId(), nova, externa.externalId())) {
+            registrar(comando.userId(), "ACCOUNT_CREATED", nova.id(), null, null);
+            ids.put(externa.externalId(), nova.id());
+            return;
+        }
+        // outra entrega da mesma conexão gravou o par primeiro
+        AccountStore.Linked ligada = contas
+                .findByExternalId(comando.userId(), comando.connectionId(), externa.externalId())
+                .orElseThrow(() -> new IllegalStateException("conta conectada recusada no insert e ausente na releitura"));
+        if (!ligada.deleted()) {
+            informarSaldo(comando.userId(), ligada.id(), ligada.currency(), externa, agora);
+            ids.put(externa.externalId(), ligada.id());
+        }
+    }
+
+    /** Sem saldo, ou em outra moeda (não há conversão), a conta fica como está. */
+    private void informarSaldo(UUID userId, UUID id, CurrencyCode moeda, BankAccount externa, Instant agora) {
+        if (externa.balance() != null && externa.balance().currency().equals(moeda)) {
+            contas.reportBalance(userId, id, externa.balance(), agora);
+        }
+    }
+
     private AccountView criar(CreateAccountCommand comando) {
         exigirInstituicao(comando.institutionId());
         Instant agora = agora();
@@ -124,13 +233,17 @@ public final class AccountService
         exigirCartao(cartao, comando.dueDay() != null || comando.cleared().contains("dueDay"), "dueDay");
         exigirLimite(comando.creditLimit(), moeda);
         exigirInstituicao(comando.institutionId());
+        // a abertura de conta conectada vem do banco; o UPDATE repete a recusa, porque a adoção não sobe a versão
+        if (comando.openingBalance() != null && atual.bankConnectionId() != null) {
+            throw new ConflitoException();
+        }
         AccountView gravada = contas.update(comando, agora()).orElseThrow(() -> recusaDe(comando));
         registrar(comando.userId(), "ACCOUNT_UPDATED", comando.id(), comando.ip(),
                 Map.of("fields", camposDe(comando)));
         return gravada;
     }
 
-    /** Nada foi gravado: ou a versão ficou para trás, ou a conta foi excluída depois da leitura. */
+    /** Nada foi gravado: a versão ficou para trás, a conta virou conectada ou foi excluída depois da leitura. */
     private RuntimeException recusaDe(UpdateAccountCommand comando) {
         return contas.find(comando.userId(), comando.id()).isPresent() ? new ConflitoException()
                 : new RecursoNaoEncontradoException();

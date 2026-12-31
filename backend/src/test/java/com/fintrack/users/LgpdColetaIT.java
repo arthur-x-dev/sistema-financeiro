@@ -46,7 +46,9 @@ class LgpdColetaIT {
                     "correlation_id", "details")),
             Map.entry("accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
                     "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
-                    "created_at", "updated_at", "created_by", "version", "deleted_at")),
+                    "created_at", "updated_at", "created_by", "version", "deleted_at",
+                    // M-0065: de qual conexão a conta veio e como o banco a chama
+                    "bank_connection_id", "external_id")),
             // M-0057: a lista dos anexos, não os bytes (D6); o sha256 é bytea e não sai
             Map.entry("attachments", Set.of("id", "user_id", "transaction_id", "storage_key", "file_name",
                     "content_type",
@@ -55,7 +57,9 @@ class LgpdColetaIT {
                     "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
                     "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                     "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at", "recurrence_id", "occurrence_date")),
+                    "deleted_at", "recurrence_id", "occurrence_date",
+                    // M-0066: de onde veio, o id externo e as duas marcas
+                    "bank_connection_id", "external_id", "withdrawn_at", "duplicate_dismissed_at")),
             Map.entry("recurrences", Set.of("id", "user_id", "account_id", "amount", "currency", "direction",
                     "description", "merchant_name", "category_id", "rrule", "next_occurrence", "end_date",
                     "created_at", "updated_at", "created_by", "version", "deleted_at")),

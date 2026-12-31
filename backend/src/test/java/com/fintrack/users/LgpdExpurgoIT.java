@@ -84,6 +84,17 @@ class LgpdExpurgoIT {
                         + "'POSTED', now(), 'Teste', 'USER', 'MANUAL', false, now(), now(), 0, ";
                 dono.update(insert + "null)", UUID.randomUUID(), id, conta, categoria);
                 dono.update(insert + "now())", UUID.randomUUID(), id, conta, categoria);
+                // M-0066: importada presa à conexão pela FK, e suspeita de outra linha da mesma pessoa
+                UUID conexao = UUID.randomUUID();
+                UUID alvo = UUID.randomUUID();
+                dono.update("insert into bank_connections (id, user_id, provider, status, created_at, updated_at, "
+                        + "version) values (?, ?, 'simulado', 'REVOKED', now(), now(), 0)", conexao, id);
+                dono.update(insert + "null)", alvo, id, conta, categoria);
+                dono.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                        + "booked_at, description, category_source, origin, international, created_at, updated_at, "
+                        + "version, bank_connection_id, external_id, duplicate_of_id) values (?, ?, ?, 1, 'BRL', "
+                        + "'DEBIT', 'POSTED', now(), 'Teste', 'NONE', 'AGGREGATOR', false, now(), now(), 0, ?, "
+                        + "'test-ext', ?)", UUID.randomUUID(), id, conta, conexao, alvo);
             }),
             // M-0057: a linha, presa por FK à transação, e o arquivo dela no disco
             Map.entry("attachments", id -> {
@@ -138,9 +149,15 @@ class LgpdExpurgoIT {
                         + "credentials_enc, credentials_key_id, created_at, updated_at, version, deleted_at) "
                         + "values (?, ?, cast(? as uuid), 'simulado', ?, convert_to('test-cifrado', 'UTF8'), 'test-kid', "
                         + "now(), now(), 0, case when ? then now() end)";
-                dono.update(insert, UUID.randomUUID(), id, "019b76da-a800-7000-8000-000000000001", "ACTIVE", false);
+                UUID conexao = UUID.randomUUID();
+                dono.update(insert, conexao, id, "019b76da-a800-7000-8000-000000000001", "ACTIVE", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "REVOKED", false);
                 dono.update(insert, UUID.randomUUID(), id, null, "PENDING", true);
+                // M-0065: conta presa à conexão pela FK: o expurgo só passa se as contas saírem antes
+                dono.update("insert into accounts (id, user_id, type, name, opening_balance, balance, "
+                        + "balance_currency, balance_updated_at, created_at, updated_at, version, bank_connection_id, "
+                        + "external_id) values (?, ?, 'CASH', 'Teste conectada', 0, 0, 'BRL', now(), now(), now(), 0, "
+                        + "?, 'test-ext-1')", UUID.randomUUID(), id, conexao);
             }),
             // M-0068: o aviso ligado a uma conexão da pessoa; a FK obriga a apagá-lo antes dela
             Map.entry("webhook_events", id -> {

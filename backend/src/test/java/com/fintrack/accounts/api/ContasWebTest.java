@@ -282,4 +282,17 @@ class ContasWebTest {
         assertThat((List<Map<String, Object>>) JsonPath.read(corpo, "$.content"))
                 .containsExactly(Map.of("id", CONTA.toString(), "name", "Teste Banco"));
     }
+
+    @Test
+    void deve_publicar_a_conexao_so_na_conta_conectada() throws Exception {
+        // prova: a mudança aditiva do contrato · mata: campo ausente na conectada; null publicado na manual
+        UUID conexao = UUID.fromString("0198a1b2-c3d4-7e5f-8a9b-000000000009");
+        mvc.perform(comToken(get(UMA))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bankConnectionId").doesNotExist());
+        when(ler.find(DONO, CONTA)).thenReturn(Optional.of(new AccountView(CONTA, AccountType.CHECKING, "Teste", null,
+                null, Money.of("1.00", "BRL"), Money.of("1.00", "BRL"), null, null, null, CRIADA, 7, conexao)));
+
+        mvc.perform(comToken(get(UMA))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.bankConnectionId").value(conexao.toString()));
+    }
 }

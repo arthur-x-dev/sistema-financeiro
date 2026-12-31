@@ -206,9 +206,11 @@ class EsquemaDocumentadoTest {
         assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "institution_id", "type", "name",
                 "number_masked", "opening_balance", "balance", "balance_currency", "balance_updated_at",
                 "credit_limit", "closing_day", "due_day", "created_at", "updated_at", "created_by", "version",
-                "deleted_at");
+                "deleted_at", "bank_connection_id", "external_id");
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
         assertThat(colunas.get("institution_id")).containsEntry("referencia", "institutions.id");
+        // M-0065 (V18): a conta conectada aponta a conexão de onde veio
+        assertThat(colunas.get("bank_connection_id")).containsEntry("referencia", "bank_connections.id");
     }
 
     @SuppressWarnings("unchecked")
@@ -236,7 +238,20 @@ class EsquemaDocumentadoTest {
                 "direction", "status", "booked_at", "description", "merchant_name", "category_id", "category_source",
                 "origin", "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                 "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                "deleted_at", "recurrence_id", "occurrence_date");
+                "deleted_at", "recurrence_id", "occurrence_date",
+                // M-0066 (V19): de onde a transação veio e as duas marcas
+                "bank_connection_id", "external_id", "withdrawn_at", "duplicate_dismissed_at");
+        assertThat(colunas.get("bank_connection_id")).containsEntry("referencia", "bank_connections.id")
+                .containsEntry("nulo", true);
+        assertThat((List<Map<String, Object>>) transacoes.get("indices"))
+                .anySatisfy(i -> {
+                    assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[bank_connection_id, external_id]");
+                    assertThat(i).containsEntry("unico", true).containsKey("parcial");
+                })
+                .anySatisfy(i -> {
+                    assertThat(String.valueOf(i.get("colunas"))).isEqualTo("[account_id, external_id]");
+                    assertThat(i).containsEntry("unico", true).containsKey("parcial");
+                });
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
         assertThat(colunas.get("account_id")).containsEntry("referencia", "accounts.id");
         assertThat(colunas.get("category_id")).containsEntry("referencia", "categories.id");

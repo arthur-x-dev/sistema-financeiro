@@ -61,6 +61,8 @@ class ContratoPublicadoTest {
             // M-0047: a conta sem instituição, sem os 4 dígitos ou que não é cartão
             "AccountResponse.institutionId", "AccountResponse.numberLast4", "AccountResponse.creditLimit",
             "AccountResponse.closingDay", "AccountResponse.dueDay",
+            // M-0065: só a conta conectada diz de qual conexão veio
+            "AccountResponse.bankConnectionId",
             // M-0049: o lançamento sem estabelecimento, sem categoria ou sem nota
             "TransactionResponse.merchantName", "TransactionResponse.categoryId", "TransactionResponse.notes");
 
@@ -356,6 +358,17 @@ class ContratoPublicadoTest {
 
         assertThat(noPar).containsIgnoringCase("perna").doesNotContainIgnoringCase("ausente");
         assertThat(descricaoDoCampo("TransactionResponse", "transferGroupId")).containsIgnoringCase("ausente");
+    }
+
+    @Test
+    void deve_dizer_o_que_a_importada_recusa_e_aceita() {
+        // prova (M-0066): o contrato conta a regra da importada · mata: api.yml sem a mudança de comportamento
+        Map<String, Object> editar = operacoes().get("PATCH /api/v1/transactions/{id}");
+        assertThat(String.valueOf(editar.get("description"))).containsIgnoringCase("importada");
+        assertThat(String.valueOf(mapa(mapa(editar.get("responses")).get("409")).get("description")))
+                .containsIgnoringCase("importada");
+        String correcao = String.valueOf(operacoes().get("PUT /api/v1/transactions/{id}/category").get("description"));
+        assertThat(correcao).containsIgnoringCase("importada").containsIgnoringCase("transferência");
     }
 
     @Test

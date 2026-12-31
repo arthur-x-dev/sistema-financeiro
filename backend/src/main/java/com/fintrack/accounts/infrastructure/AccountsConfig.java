@@ -57,7 +57,7 @@ public class AccountsConfig {
             return new InstitutionStoreJdbc(jdbc);
         }
 
-        /** Uma instância para as cinco portas de conta. */
+        /** Uma instância para todas as portas de conta. */
         @Bean
         AccountService accountService(AccountStore contas, InstitutionStore instituicoes, TrilhaDeAuditoria trilha,
                 Clock clock, PlatformTransactionManager transacoes, ApplicationEventPublisher eventos) {
