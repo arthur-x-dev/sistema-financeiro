@@ -442,7 +442,8 @@ class IngestaoServiceTest {
     @ParameterizedTest
     @CsvSource({
         "conta-desconhecida", "conta-manual", "conta-de-outra-conexao", "zero", "negativo", "antes-de-1900",
-        "alem-de-cinco-anos", "id-vazio", "id-longo-demais", "id-com-nulo", "grande-demais"})
+        "alem-de-cinco-anos", "id-vazio", "id-longo-demais", "id-com-nulo", "id-surrogate-alto",
+        "id-surrogate-baixo", "grande-demais"})
     void deve_recusar_so_o_item_invalido_e_gravar_o_resto(String caso) {
         // prova: cada recusa, sem derrubar o lote · mata: exceção no lote; item gravado; conta fora da conexão aceita
         UUID conta = switch (caso) {
@@ -467,6 +468,8 @@ class IngestaoServiceTest {
             case "id-vazio" -> " ";
             case "id-longo-demais" -> "a".repeat(501);
             case "id-com-nulo" -> "test-\u0000";
+            case "id-surrogate-alto" -> "test-\uD800";
+            case "id-surrogate-baixo" -> "test-\uDC00-fim";
             default -> "test-ruim";
         };
 
@@ -482,6 +485,12 @@ class IngestaoServiceTest {
     void deve_aceitar_o_id_externo_de_quinhentos_caracteres() {
         // prova: o teto do id é fechado · mata: limite exclusivo
         assertThat(doBanco(saida("a".repeat(500), "1.00")).created()).isOne();
+    }
+
+    @Test
+    void deve_aceitar_o_id_externo_com_par_de_surrogates() {
+        // prova: só o surrogate sem par é recusado · mata: recusar todo caractere fora do plano básico
+        assertThat(doBanco(saida("test-\uD83D\uDE00", "1.00")).created()).isOne();
     }
 
     @ParameterizedTest

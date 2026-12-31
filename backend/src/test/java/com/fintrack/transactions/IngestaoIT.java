@@ -262,6 +262,99 @@ class IngestaoIT {
                 && l.get("deleted_at") == null).hasSizeLessThanOrEqualTo(1);
     }
 
+    private UUID manualDePadaria() {
+        UUID manual = UUID.randomUUID();
+        jdbc.update("insert into transactions (id, user_id, account_id, amount, currency, direction, status, "
+                + "booked_at, description, category_source, origin, international, created_at, updated_at, version) "
+                + "values (?, ?, ?, 30, 'BRL', 'DEBIT', 'POSTED', '2026-01-10T13:00:00Z', 'Teste Padaria', 'NONE', "
+                + "'MANUAL', false, now(), now(), 0)", manual, dono, conta);
+        return manual;
+    }
+
+    private Object apontaPara(String idExterno) {
+        return jdbc.queryForObject("select duplicate_of_id from transactions where user_id = ? and external_id = ?",
+                UUID.class, dono, idExterno);
+    }
+
+    @Test
+    void deve_manter_o_apontamento_da_que_volta_quando_ninguem_vivo_aponta() {
+        // prova: regra 9, só a segunda suspeita viva tira o apontamento · mata: apagar sempre na volta; contar quem
+        // aponta e a pessoa apagou
+        UUID manual = manualDePadaria();
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.PENDING)));
+        ingestao.withdraw(tudo(dono, conexao));
+        ingestao.ingest(doBanco(dono, conexao, item("test-2", conta, "30.00", Status.PENDING)));
+        assertThat(apontaPara("test-2")).isEqualTo(manual);
+        transacoes.softDelete(dono, apoio.id(dono, "test-2"), Instant.now());
+
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.POSTED)));
+
+        assertThat(apontaPara("test-1")).isEqualTo(manual);
+    }
+
+    @Test
+    void nao_deve_tirar_o_apontamento_numa_atualizacao_comum() {
+        // prova: só quem volta perde o apontamento; o par duplo, que dois lotes concorrentes podem gravar, fica para a
+        // pessoa resolver · mata: o `case` sem `deleted_at is not null`
+        UUID manual = manualDePadaria();
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.PENDING),
+                item("test-2", conta, "30.00", Status.PENDING)));
+        jdbc.update("update transactions set duplicate_of_id = ? where user_id = ? and external_id = 'test-2'",
+                manual, dono);
+
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "30.00", Status.POSTED)));
+
+        assertThat(apontaPara("test-1")).isEqualTo(manual);
+        assertThat(apontaPara("test-2")).isEqualTo(manual);
+    }
+
+    @Test
+    void nao_deve_apontar_duas_para_a_mesma_quando_a_retirada_volta_no_meio_do_lote() {
+        // prova: regra 9 dentro de um lote só: as parecidas lidas antes da volta dizem que a manual está livre · mata:
+        // guardar as parecidas depois de devolver uma linha
+        UUID manual = manualDePadaria();
+        ingestao.ingest(doBanco(dono, conexao, item("test-b", conta, "30.00", Status.PENDING)));
+        ingestao.withdraw(tudo(dono, conexao));
+        IngestTransactions.Item outroTexto = new IngestTransactions.Item("test-a", conta, Money.of("30.00", "BRL"),
+                IngestTransactions.Direction.DEBIT, Status.POSTED, QUANDO, "Teste Outra", null);
+
+        ingestao.ingest(doBanco(dono, conexao, outroTexto, item("test-b", conta, "30.00", Status.POSTED),
+                item("test-c", conta, "30.00", Status.POSTED)));
+
+        assertThat(apoio.linhas(dono)).filteredOn(l -> manual.equals(l.get("duplicate_of_id"))
+                && l.get("deleted_at") == null).hasSize(1);
+    }
+
+    @Test
+    void nao_deve_mexer_na_categoria_da_que_a_pessoa_apagou() {
+        // prova: a exclusão de categoria alcança a retirada, e não a apagada pela pessoa · mata: soltar toda linha
+        UUID categoria = UUID.randomUUID();
+        jdbc.update("insert into categories (id, user_id, name, kind, created_at, updated_at, version) values "
+                + "(?, ?, 'Teste Fica', 'EXPENSE', now(), now(), 0)", categoria, dono);
+        ingestao.ingest(doBanco(dono, conexao, item("test-1", conta, "5.00", Status.PENDING)));
+        jdbc.update("update transactions set category_id = ?, category_source = 'USER' where user_id = ?", categoria,
+                dono);
+        transacoes.softDelete(dono, apoio.id(dono, "test-1"), Instant.now());
+
+        excluirCategoria.delete(new DeleteCategory.Command(dono, categoria, "203.0.113.7"));
+
+        assertThat(apoio.linhas(dono)).singleElement()
+                .satisfies(l -> assertThat(l).containsEntry("category_id", categoria));
+    }
+
+    @Test
+    void deve_guardar_o_par_de_surrogates_e_retirar_apesar_do_id_solto_na_lista() {
+        // prova: o id com emoji volta igual do banco, e o solto, que a ingestão recusa, não derruba a retirada ·
+        // mata: surrogate sem par aceito
+        IngestTransactions.Batch lote = doBanco(dono, conexao, item("test-\uD83D\uDE00", conta, "1.00",
+                Status.PENDING), item("test-\uD800", conta, "2.00", Status.PENDING));
+
+        assertThat(ingestao.ingest(lote)).isEqualTo(new Report(1, 0, 0, 0, 1));
+        assertThat(ingestao.ingest(lote)).isEqualTo(new Report(0, 0, 1, 0, 1));
+        assertThat(ingestao.withdraw(new IngestTransactions.Window(dono, conexao, QUANDO, Set.of("test-\uD800"))))
+                .isOne();
+    }
+
     @Test
     void deve_manter_o_saldo_igual_as_efetivadas_em_cada_passo() {
         // prova: criar, atualizar, inverter, retirar, devolver e adotar · mata: saldo pelo valor inteiro; volta que

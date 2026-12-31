@@ -293,3 +293,37 @@ Sobreviveu um, **equivalente**: somar `novo - antes` também na que volta. A ret
 
 **Sem cobertura:** o `SaldoPropriedadeTest` segue sem a ingestão. Por leitura, sem caso: um id externo com surrogate solto
 passaria na recusa e não voltaria igual do banco, e a linha nunca mais seria atualizada.
+
+### 2º confronto, 2026-12-31: **DIVERGE**
+
+Restrito ao conserto. Os três pontos fazem o que a emenda diz, e os dois casos vermelhos do 1º confronto passam. Fica um resto
+do defeito 2: a regra 9 ainda se quebra quando a volta e outra nova chegam **no mesmo lote**. Causa proposta `I`.
+
+**O que falta.** O lote guarda as parecidas lidas de cada grupo (conta, dia, valor, sentido). Se foram lidas antes de a retirada
+voltar, seguem dizendo que a manual está livre. Sequência, pela ordem do id externo: `test-a` (mesmo grupo, outro texto) lê o
+grupo; `test-b`, retirada, volta e mantém o apontamento, porque ninguém mais aponta; `test-c` (texto da manual) usa a leitura
+velha e aponta também. Caso vermelho: `nao_deve_apontar_duas_para_a_mesma_quando_a_retirada_volta_no_meio_do_lote`. É raro: o
+banco precisa devolver a retirada junto de duas outras do mesmo dia e valor.
+
+**Correção sugerida:** descartar as parecidas guardadas quando uma excluída volta (`lote.parecidas.clear()` depois de `aplicar`
+com `antes.deleted()`). A adoção de uma retirada da conexão antiga passa pelo mesmo `aplicar` e faz em seguida
+`lote.parecidas.get(grupo).remove(…)`: com o descarte, essa linha precisa virar `computeIfPresent`, ou dá
+`NullPointerException`. A adoção não tem caso próprio aqui; é leitura do código.
+
+**Casos acrescentados**, verdes salvo o acima: surrogate alto e baixo sem par recusados, e o par (emoji) aceito, na unidade e
+no banco, com a retirada recebendo o id solto em `seen`; a que volta mantém o apontamento quando quem apontou depois foi
+apagada pela pessoa; a atualização comum não tira o apontamento; a exclusão de categoria não toca na apagada pela pessoa.
+
+**Mutantes do conserto**, um por vez, em clone, com `sha256sum` conferido: 5, todos mortos.
+
+| Mutante | Quem matou |
+|---|---|
+| exclusão de categoria sem o `withdrawn_at` | `nao_deve_devolver_com_a_categoria_excluida_a_que_estava_retirada` |
+| na volta, sem o `exists` | `deve_manter_o_apontamento_da_que_volta_quando_ninguem_vivo_aponta` |
+| no `exists`, sem o `d.deleted_at is null` | o mesmo |
+| sem o `deleted_at is not null` | `nao_deve_tirar_o_apontamento_numa_atualizacao_comum` |
+| surrogate sem par aceito | os itens inválidos (unidade) e `deve_guardar_o_par_de_surrogates_…` |
+
+**Regressão**, numa rodada: os testes da ficha, `TransacaoServiceTest`, os `IT` e `E2E` de `categories` e
+`EsquemaDocumentadoTest`, 385 casos com só o vermelho acima. `cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop
+principal.
