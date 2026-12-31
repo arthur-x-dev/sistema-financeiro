@@ -265,6 +265,14 @@ if [ -f "$SEG" ]; then
   diz "docs/security.md: 'Exclusão da conta'" "$lgpd_expurgo" '(apag)[^.]{0,120}arquivos|arquivos[^.]{0,80}apag' 'que os arquivos são apagados'
   diz "docs/security.md: 'Exclusão da conta'" "$lgpd_expurgo" 'arquivo[^.]{0,160}log|log[^.]{0,160}arquivo' \
     'o que acontece com o arquivo que não sai do disco (fica, com registro no log)'
+  # M-0075. mata: texto que ainda declara o buraco fechado; varredura sem dizer quando roda ou o que ela apaga
+  onde="docs/security.md: 'Exclusão da conta'"
+  diz "$onde" "$lgpd_expurgo" 'varredura[^.]{0,200}(hora em hora|a cada hora)|(hora em hora|a cada hora)[^.]{0,200}varredura' \
+    'que uma varredura de hora em hora tenta de novo'
+  diz "$onde" "$lgpd_expurgo" '(só|apenas|somente)[^.]{0,160}(conta|pasta)[^.]{0,80}expurgad' \
+    'que a varredura só apaga pasta de conta expurgada'
+  grep -qiE 'não há nova tentativa|ficam sem registro' <<< "$lgpd_expurgo" \
+    && falha "$onde ainda diz que não há nova tentativa ou que os arquivos ficam sem registro"
 fi
 if [ -f "$README" ]; then
   t="$(secao "$README" "$RESUMO" | corrida)"
