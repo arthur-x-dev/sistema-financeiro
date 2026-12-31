@@ -204,3 +204,35 @@ Os demais `mata:` declarados não foram aplicados; os de Java são o alcance do 
   ficha decide o que fazer com a conexão. O mesmo id externo com dados diferentes, e duas candidatas, viola o índice único.
 - **M-0069:** desligar limpa as duas colunas juntas (`CHECK`). Enquanto o índice for não parcial, desligar várias contas tem a
   mesma trava forte do item 2.
+
+### 2º confronto, 2026-12-30 (`407b731`..`2be3aab`): **CONFORME**
+
+O código cumpre a «Emenda de 2026-12-30»; os três defeitos do 1º confronto estão consertados. Os quatro casos vermelhos e os três
+do id repetido passam.
+
+- **Deadlock:** o caso passa com o predicado `bank_connection_id is not null`. A adoção que perde na rechecagem mantém a linha
+  travada até o commit, e a transferência só espera: as travas seguem em ordem crescente de id.
+- **Invariante:** com id repetido, na adoção e na conta já ligada, o saldo é o da última ocorrência e a conta continua fechando.
+
+**Casos ajustados ou acrescentados:** o predicado novo em `IndicesERestricoesIT`; tipo e moeda na conta que muda entre a busca e a
+adoção (sem eles, tirar esses dois critérios não matava nada); adoção recusada com transferência em curso; invariante com id
+repetido; a primeira ocorrência da adoção repetida passou a ter o mesmo final, para a unidade ver a disputa que conta linhas.
+
+**Mutantes**, um por vez, em clone, com `sha256sum` conferido em cada restauração, todos mortos:
+
+| Mutante | Quem matou |
+|---|---|
+| índice sem o predicado | `IndicesERestricoesIT` e os dois casos de deadlock |
+| adoção sem a instituição | conta que deixa de ser igual |
+| adoção sem o tipo | conta que deixa de ser igual (caso novo) |
+| adoção sem a moeda | conta que deixa de ser igual (caso novo) |
+| adoção sem o final | conta que deixa de ser igual |
+| primeira ocorrência no lugar da última | três casos de unidade e a invariante |
+| disputa contando linhas | a invariante; na unidade sobrevivia, e passou a morrer com o caso ajustado |
+
+**Rodada final** (`test:filtro`, com `ArchitectureRulesTest`, `EsquemaDocumentadoTest` e `LgpdExpurgoIT`): 272 casos verdes.
+`cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop principal.
+
+**Sem cobertura:** a transferência é imitada pelos mesmos `insert` e `update` em SQL, não pela porta `CreateTransfer`.
+
+**Para as próximas:** a ressalva da M-0069 no 1º confronto caiu: com o índice parcial, desligar não toma a trava forte.

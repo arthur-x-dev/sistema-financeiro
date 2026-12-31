@@ -666,8 +666,8 @@ class IndicesERestricoesIT {
     @Test
     void deve_recusar_no_banco_meia_ligacao_conexao_inexistente_e_a_mesma_conta_do_banco_duas_vezes()
             throws SQLException {
-        // prova: os dois campos juntos, a FK e a chave que impede duplicar, também com a excluída. O predicado em
-        // external_id existe porque, sem ele, o Postgres o trata como coluna de chave e a adoção entra em deadlock com a
+        // prova: os dois campos juntos, a FK e a chave que impede duplicar, também com a excluída. O predicado (em
+        // bank_connection_id, que o CHECK faz andar junto de external_id e serve à busca por conexão) existe porque, sem ele, o Postgres o trata como coluna de chave e a adoção entra em deadlock com a
         // transferência, que trava a conta pela FK · mata: sem o CHECK, a FK ou o índice único; índice sem o predicado;
         // «deleted_at is null» no predicado (a excluída renasceria)
         UUID dono = UUID.randomUUID();
@@ -691,7 +691,7 @@ class IndicesERestricoesIT {
         assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'accounts' "
                 + "and indexname = 'ux_accounts_external'")).extracting(l -> l.get("indexdef")).singleElement()
                 .asString().contains("UNIQUE", "(bank_connection_id, external_id)")
-                .endsWith("WHERE (external_id IS NOT NULL)");
+                .endsWith("WHERE (bank_connection_id IS NOT NULL)");
     }
 
     @Test

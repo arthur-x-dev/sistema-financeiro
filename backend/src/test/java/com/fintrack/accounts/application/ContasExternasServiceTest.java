@@ -216,13 +216,13 @@ class ContasExternasServiceTest {
     @Test
     void deve_adotar_a_candidata_quando_o_banco_repete_a_mesma_conta_na_entrega() {
         // prova (confronto): quem disputa é o id externo, e vale a última ocorrência · mata: contar a repetição como
-        // segunda conta e criar outra ao lado da manual; usar a primeira (saldo e final velhos)
+        // segunda conta e criar outra ao lado da manual; usar a primeira (nome e saldo velhos)
         BankAccount ultima = corrente("test-ext-1", "2.00");
         when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
         when(contas.adopt(DONO, MENOR, CONEXAO, BANCO, ultima, AGORA)).thenReturn(true);
 
         Map<String, UUID> ids = entregar(BANCO,
-                externa("test-ext-1", AccountType.CHECKING, "Teste Velha", "9999", "1.00"), ultima);
+                externa("test-ext-1", AccountType.CHECKING, "Teste Velha", "0042", "1.00"), ultima);
 
         assertThat(ids).containsExactly(Map.entry("test-ext-1", MENOR));
         verify(contas).adopt(DONO, MENOR, CONEXAO, BANCO, ultima, AGORA);

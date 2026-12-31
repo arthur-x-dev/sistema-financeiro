@@ -87,6 +87,11 @@ class SaldoInformadoConcorrenteIT {
                 + "where datname = current_database() and wait_event_type = 'Lock'", Integer.class);
     }
 
+    private int esperandoAdvisory() {
+        return jdbc().queryForObject("select count(*) from pg_stat_activity "
+                + "where datname = current_database() and wait_event = 'advisory'", Integer.class);
+    }
+
     private UUID usuario() {
         UUID id = UUID.randomUUID();
         jdbc().update("insert into users (id, email, password_hash, display_name, roles, status, locale, timezone, "
@@ -206,7 +211,7 @@ class SaldoInformadoConcorrenteIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"number_masked = '0043'", "institution_id = '019b76da-a800-7000-8000-000000000004'",
-        "deleted_at = now()"})
+        "type = 'SAVINGS'", "balance_currency = 'USD'", "deleted_at = now()"})
     void nao_deve_adotar_a_conta_que_deixa_de_ser_igual_entre_a_busca_e_a_adocao(String edicao) throws Exception {
         // prova (confronto): D5 vale na escrita · mata: adoção que só confere «sem conexão e viva» e não repete os
         // critérios que a pessoa pode editar; o saldo do banco iria para uma conta que já não é a mesma
@@ -290,6 +295,67 @@ class SaldoInformadoConcorrenteIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void deve_seguir_sem_deadlock_quando_a_adocao_recusada_na_rechecagem_mantem_a_linha_travada() throws Exception {
+        // prova (2º confronto): a adoção que perde segura a linha até o commit, e a transferência só espera · mata:
+        // índice sem o predicado (a adoção seguinte conflitaria com a FK da perna já inserida)
+        UUID dono = usuario();
+        List<UUID> contas = Stream.of(manual(dono), manual(dono)).sorted(Comparator.comparing(UUID::toString))
+                .toList();
+        UUID menor = contas.get(0);
+        UUID maior = contas.get(1);
+        jdbc().update("update accounts set number_masked = '0043' where id = ?", maior);
+        UUID conexao = conexao(dono);
+        LinkBankAccountsCommand comando = new LinkBankAccountsCommand(dono, conexao, NUBANK, List.of(
+                new BankAccount("test-ext-1", AccountType.CHECKING, "Teste", "0042", new CurrencyCode("BRL"), null),
+                new BankAccount("test-ext-2", AccountType.CHECKING, "Teste", "0043", new CurrencyCode("BRL"), null)));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (Connection trava = banco.getConnection();
+                Connection patch = banco.getConnection();
+                Connection transferencia = banco.getConnection()) {
+            // a conta nova, criada no lugar da recusada, para a entrega no meio dela
+            sql(trava, "create or replace function test_segura_conta() returns trigger language plpgsql as "
+                    + "$f$ begin perform pg_advisory_xact_lock_shared(" + TRAVA_DO_TESTE + "); return new; end $f$");
+            sql(trava, "create or replace trigger test_segura_conta before insert on accounts "
+                    + "for each row execute function test_segura_conta()");
+            sql(trava, "select pg_advisory_lock(" + TRAVA_DO_TESTE + ")");
+            try {
+                patch.setAutoCommit(false);
+                transferencia.setAutoCommit(false);
+                sql(patch, "update accounts set number_masked = '9999' where id = '" + menor + "'");
+                Future<Map<String, UUID>> entrega = pool.submit(() -> ligar.link(comando));
+                Awaits.PADRAO.until(() -> entrega.isDone() || esperandoTrava() >= 1);
+                patch.commit();
+                Awaits.PADRAO.until(() -> entrega.isDone() || esperandoAdvisory() == 1);
+                // a transferência inteira na outra thread: nada aqui pode esperar a entrega, que espera por esta
+                Future<?> saldos = pool.submit(() -> {
+                    sql(transferencia, perna(dono, maior, "DEBIT"));
+                    sql(transferencia, perna(dono, menor, "CREDIT"));
+                    sql(transferencia, "update accounts set balance = balance + 1 where id = '" + menor + "'");
+                    sql(transferencia, "update accounts set balance = balance - 1 where id = '" + maior + "'");
+                    transferencia.commit();
+                    return null;
+                });
+                Awaits.PADRAO.until(() -> saldos.isDone() || esperandoTrava() >= 2);
+                assertThat(saldos.isDone()).isFalse();
+                sql(trava, "select pg_advisory_unlock(" + TRAVA_DO_TESTE + ")");
+                assertThat(entrega.get(30, TimeUnit.SECONDS)).containsEntry("test-ext-2", maior)
+                        .doesNotContainValue(menor);
+                saldos.get(30, TimeUnit.SECONDS);
+            } finally {
+                sql(trava, "select pg_advisory_unlock_all()");
+                patch.rollback();
+                transferencia.rollback();
+                sql(trava, "drop trigger test_segura_conta on accounts");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc().queryForMap("select balance::text as saldo, external_id from accounts where id = ?", menor))
+                .containsEntry("saldo", "101.0000").containsEntry("external_id", null);
     }
 
     @Test
