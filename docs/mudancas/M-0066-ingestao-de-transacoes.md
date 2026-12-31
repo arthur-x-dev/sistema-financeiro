@@ -351,3 +351,7 @@ verdes. A suíte inteira, `cover`, `mutation:diff`, `lint` e `api:check` ficam c
 **Suíte completa, loop principal (2026-12-31), com a M-0065 junto:** `task lint`, `task cover` (3504 testes de unidade e 1224 de
 integração e E2E), `task api:check` e `task mutation:diff` (536 de 585, 92%, com as classes da M-0065) verdes; `gitleaks` sobre
 o histórico, sem achado.
+
+`task confrontar` deu CONFORME na janela `66223a9`..`ac216b0`. Com o `ultimo_commit` dos consertos, ele acusa arquivos fora do
+escopo: são todos do merge da M-0065, que caiu no meio da janela. Os commits próprios desta ficha depois do merge só tocam
+arquivos de `arquivos:`, conferido um a um.
