@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.dao.UncategorizedDataAccessException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -61,7 +62,9 @@ public class WebhookReceptionService implements ReceiveWebhook {
         VerifiedWebhook event = verify(check, name, headers, rawBody, now);
         try {
             return transaction.execute(t -> save(name, event, now));
-        } catch (DataAccessResourceFailureException | TransientDataAccessException | TransactionException e) {
+        } catch (DataAccessResourceFailureException | TransientDataAccessException | UncategorizedDataAccessException
+                | TransactionException e) {
+            // a não classificada: se a conexão cai no meio, a falha do rollback toma o lugar da falha da gravação
             throw new ServicoIndisponivelException(e);
         }
     }

@@ -109,7 +109,10 @@ public class WebhookProcessingService implements ProcessWebhook, PurgeWebhookEve
         }
     }
 
-    /** O aviso é travado antes da conexão, na ordem do expurgo da conta. */
+    /**
+     * O aviso é travado antes da conexão. O dono vem por último, pela chave estrangeira, e o expurgo da conta começa por
+     * ele: se os dois se cruzarem, o banco desfaz um, e tanto a fila quanto o expurgo tentam de novo.
+     */
     private void conclude(UUID id, Linked connection, Runnable effect) {
         transaction.executeWithoutResult(t -> {
             store.link(id, connection.id(), connection.userId());
