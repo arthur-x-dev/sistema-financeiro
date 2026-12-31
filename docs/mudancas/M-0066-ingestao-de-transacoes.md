@@ -327,3 +327,23 @@ apagada pela pessoa; a atualização comum não tira o apontamento; a exclusão 
 **Regressão**, numa rodada: os testes da ficha, `TransacaoServiceTest`, os `IT` e `E2E` de `categories` e
 `EsquemaDocumentadoTest`, 385 casos com só o vermelho acima. `cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop
 principal.
+
+### 3º confronto, 2026-12-31: **CONFORME**
+
+Restrito ao último conserto. O resto do defeito 2 está consertado: o caso da volta no meio do lote passa. O descarte fica em
+`aplicar`, por onde passam os dois caminhos que devolvem uma retirada (a linha com a chave do item e a adoção), e a remoção da
+lista aceita a lista já descartada.
+
+**Caso acrescentado:** `deve_adotar_a_retirada_e_seguir_com_os_outros_itens_do_mesmo_grupo`. No mesmo grupo e no mesmo lote, um
+item lê as parecidas, outro adota a viva, o terceiro adota a retirada e o quarto é novo: a devolvida mantém o apontamento, a nova
+não aponta e o saldo é o das quatro efetivadas.
+
+**Mutantes**, um por vez, em clone, com `sha256sum` conferido: 2, os dois mortos.
+
+| Mutante | Quem matou |
+|---|---|
+| sem o `clear` | a adoção da retirada e a volta no meio do lote |
+| `parecidas.get(grupo).remove` | a adoção da retirada (`NullPointerException`) |
+
+**Regressão**, numa rodada: `IngestaoServiceTest`, `IngestaoPropriedadeTest`, `IngestaoIT` e `IngestaoConcorrenteIT`, 96 casos
+verdes. A suíte inteira, `cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop principal.

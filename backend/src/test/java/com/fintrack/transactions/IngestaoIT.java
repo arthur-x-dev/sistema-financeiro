@@ -326,6 +326,33 @@ class IngestaoIT {
     }
 
     @Test
+    void deve_adotar_a_retirada_e_seguir_com_os_outros_itens_do_mesmo_grupo() {
+        // prova: a adoção que devolve uma retirada descarta as parecidas no meio do lote, e os itens seguintes leem de
+        // novo · mata: `get(grupo).remove` na lista descartada (NullPointerException); não descartar (a última apontaria
+        // para a manual que a devolvida já aponta)
+        UUID manual = manualDePadaria();
+        ingestao.ingest(doBanco(dono, conexao, item("test-retirada", conta, "30.00", Status.PENDING)));
+        ingestao.ingest(doBanco(dono, conexao, item("test-viva", conta, "30.00", Status.POSTED)));
+        ingestao.withdraw(tudo(dono, conexao));
+        UUID retirada = apoio.id(dono, "test-retirada");
+        UUID viva = apoio.id(dono, "test-viva");
+        UUID nova = apoio.conexao(dono);
+        jdbc.update("update accounts set bank_connection_id = ? where id = ?", nova, conta);
+        IngestTransactions.Item outroTexto = new IngestTransactions.Item("test-a", conta, Money.of("30.00", "BRL"),
+                IngestTransactions.Direction.DEBIT, Status.POSTED, QUANDO, "Teste Outra", null);
+
+        Report r = ingestao.ingest(doBanco(dono, nova, outroTexto, item("test-b", conta, "30.00", Status.POSTED),
+                item("test-c", conta, "30.00", Status.POSTED), item("test-d", conta, "30.00", Status.POSTED)));
+
+        assertThat(r).isEqualTo(new Report(2, 2, 0, 0, 0));
+        assertThat(apoio.id(dono, "test-b")).isEqualTo(viva);
+        assertThat(apoio.id(dono, "test-c")).isEqualTo(retirada);
+        assertThat(apontaPara("test-c")).isEqualTo(manual);
+        assertThat(apontaPara("test-d")).isNull();
+        assertThat(apoio.saldo(conta)).isEqualByComparingTo("-120");
+    }
+
+    @Test
     void nao_deve_mexer_na_categoria_da_que_a_pessoa_apagou() {
         // prova: a exclusão de categoria alcança a retirada, e não a apagada pela pessoa · mata: soltar toda linha
         UUID categoria = UUID.randomUUID();
