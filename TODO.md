@@ -115,6 +115,7 @@
 - [x] **M-0052** (categoria automática e aprendizado): fechada CONFORME em 2026-12-30. A G4 (a última correção vence, mesmo entre débito e crédito) espera a revisão do Arthur.
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
+- [x] **M-0062** (leitores de OFX e CSV): DIVERGE três vezes (arquivos feitos para travar a leitura: conta gigante, repetições de hash igual e valor com milhares de zeros; e id repetido por caractere de controle), consertada, e CONFORME no 4º confronto em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
 - [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
 - [x] **M-0056** (recorrências): DIVERGE no 1º confronto (exemplo do contrato com data passada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
