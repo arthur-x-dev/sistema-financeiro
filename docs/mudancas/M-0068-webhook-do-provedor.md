@@ -59,6 +59,7 @@ testes:
   - backend/src/test/java/com/fintrack/migration/IndicesERestricoesIT.java
   - backend/src/test/java/com/fintrack/users/LgpdColetaIT.java                            # tabela com `user_id`
   - backend/src/test/java/com/fintrack/users/LgpdExpurgoIT.java
+  - backend/src/test/java/com/fintrack/accounts/infrastructure/OrdemDoExpurgoTest.java   # junção com a M-0065: os avisos somam um segundo delete no expurgo
 artefatos:
   - docs/artifacts/api.yml
   - docs/artifacts/schema.yml
@@ -261,3 +262,7 @@ repetem sozinhos, e travar o dono obrigaria `integrations` a ler a tabela de `us
 de `conclude` foi corrigido. Não conta como defeito; o caso do 1º confronto exige a saída da conta até a rodada seguinte.
 
 **Lacuna** (lida, sem medir): uma falha não classificada que não seja queda também responde 503 nesta rota; o provedor reenvia.
+
+**Junção com a M-0065 e a M-0066, 2026-12-31:** `ExpurgoDasConexoes` passou a fazer dois `delete`, e `OrdemDoExpurgoTest` agora
+exige contas, avisos e conexões nessa ordem (morre sem o `@Order` das contas e com os `delete` trocados); 164 casos verdes, com os
+`Webhook*`, `Lgpd*IT`, migração e esquema; a suíte inteira fica com o loop principal.
