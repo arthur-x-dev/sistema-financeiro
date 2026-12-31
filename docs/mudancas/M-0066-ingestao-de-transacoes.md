@@ -2,7 +2,7 @@
 id: M-0066
 titulo: Ingerir lotes de transações externas uma vez só, com categoria e saldo
 origem: docs/fases/fase-3.md, seção «M-0066», com a 5.1 (regras 4, 5 e 7), a 5.2 e as decisões D2, D5 e D6; ADR-0001, notas de 2026-12-30
-status: em-execucao
+status: fechada
 # expectativa_commit: o hash do commit `test(...)`, preenchido ao commitar a expectativa.
 expectativa_commit: 66223a9
 ultimo_commit: 402ffe6
@@ -141,10 +141,10 @@ Clock, TransactionOperations)`. `TransactionService` ganha o `Outbox` entre a tr
   apontar para a mesma.
 
 ## Pronto quando
-- [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
-- [ ] O mesmo lote em 20 threads deixa cada transação uma vez, e o saldo bate com a invariante
-- [ ] `task test`, `task test:it`, `task test:e2e`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `docs/artifacts/api.yml` e `schema.yml` com a V19, no mesmo commit
+- [x] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [x] O mesmo lote em 20 threads deixa cada transação uma vez, e o saldo bate com a invariante
+- [x] `task test`, `task test:it`, `task test:e2e`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `docs/artifacts/api.yml` e `schema.yml` com a V19, no mesmo commit
 
 **Referência:** houve, num clone descartado, da V19, da porta, do SQL e do serviço, por ser migration sobre dado e corrida.
 
@@ -347,3 +347,7 @@ não aponta e o saldo é o das quatro efetivadas.
 
 **Regressão**, numa rodada: `IngestaoServiceTest`, `IngestaoPropriedadeTest`, `IngestaoIT` e `IngestaoConcorrenteIT`, 96 casos
 verdes. A suíte inteira, `cover`, `mutation:diff`, `lint` e `api:check` ficam com o loop principal.
+
+**Suíte completa, loop principal (2026-12-31), com a M-0065 junto:** `task lint`, `task cover` (3504 testes de unidade e 1224 de
+integração e E2E), `task api:check` e `task mutation:diff` (536 de 585, 92%, com as classes da M-0065) verdes; `gitleaks` sobre
+o histórico, sem achado.
