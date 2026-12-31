@@ -134,6 +134,10 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | POST | `/api/v1/recurrences` | USER |
 | PATCH | `/api/v1/recurrences/{id}` | USER |
 | DELETE | `/api/v1/recurrences/{id}` | USER |
+| GET | `/api/v1/integrations/providers` | USER |
+| GET | `/api/v1/bank-connections` | USER |
+| POST | `/api/v1/bank-connections` | USER |
+| GET | `/api/v1/bank-connections/{id}` | USER |
 | GET | `/api/v1/tags` | USER |
 | POST | `/api/v1/transactions/{id}/attachments` | USER |
 | GET | `/api/v1/transactions/{id}/attachments` | USER |

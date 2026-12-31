@@ -1146,4 +1146,115 @@ class IndicesERestricoesIT {
                 .anySatisfy(d -> assertThat(d).contains("(booked_at, id) WHERE", "'PENDING'", "deleted_at IS NULL"))
                 .anySatisfy(d -> assertThat(d).contains("(transfer_group_id)"));
     }
+
+    // ---- M-0064: bank_connections (V17) ------------------------------------------------------------------------
+
+    private static final String CONEXAO = "insert into bank_connections (id, user_id, institution_id, provider, "
+            + "provider_connection_ref, status, status_reason, created_at, updated_at, version) values "
+            + "('%s', '%s', %s, '%s', %s, '%s', %s, now(), now(), 0)";
+
+    private static String conexao(UUID dono, String instituicao, String provedor, String referencia, String estado,
+            String motivo) {
+        return CONEXAO.formatted(UUID.randomUUID(), dono, instituicao, provedor, referencia, estado, motivo);
+    }
+
+    private static UUID donoDeConexao() throws SQLException {
+        UUID id = UUID.randomUUID();
+        executar(usuario(id, "test-" + id + "@exemplo.com", "null"));
+        return id;
+    }
+
+    @Test
+    void deve_ter_as_colunas_da_ficha_quando_bank_connections_e_criada() throws SQLException {
+        // prova: as colunas do DER e as da sincronização (Fase 3, 5.1) · mata: deixar as da sincronização para depois
+        assertThat(colunas("bank_connections", "")).isEqualTo(Map.ofEntries(
+                Map.entry("id", "uuid NOT NULL"),
+                Map.entry("user_id", "uuid NOT NULL"),
+                Map.entry("institution_id", "uuid NULL"),
+                Map.entry("provider", "text NOT NULL"),
+                Map.entry("provider_connection_ref", "text NULL"),
+                Map.entry("status", "text NOT NULL"),
+                Map.entry("status_reason", "text NULL"),
+                Map.entry("credentials_enc", "bytea NULL"),
+                Map.entry("credentials_key_id", "text NULL"),
+                Map.entry("consent_expires_at", "timestamp with time zone NULL"),
+                Map.entry("last_synced_at", "timestamp with time zone NULL"),
+                Map.entry("next_sync_at", "timestamp with time zone NULL"),
+                Map.entry("sync_token", "uuid NULL"),
+                Map.entry("sync_locked_until", "timestamp with time zone NULL"),
+                Map.entry("sync_again", "boolean NOT NULL"),
+                Map.entry("sync_requested_at", "timestamp with time zone NULL"),
+                Map.entry("sync_failures", "integer NOT NULL"),
+                Map.entry("sync_skipped_items", "integer NOT NULL"),
+                Map.entry("created_at", "timestamp with time zone NOT NULL"),
+                Map.entry("updated_at", "timestamp with time zone NOT NULL"),
+                Map.entry("created_by", "uuid NULL"),
+                Map.entry("version", "bigint NOT NULL"),
+                Map.entry("deleted_at", "timestamp with time zone NULL")));
+        assertThat(colunasDaChavePrimaria("bank_connections")).containsExactly("id");
+    }
+
+    @Test
+    void deve_recusar_estado_provedor_motivo_e_pares_fora_da_forma() throws SQLException {
+        // prova: os CHECK da conexão e as chaves estrangeiras · mata: estado livre; ERROR sem motivo; credencial sem
+        // kid; vez sem prazo; contador negativo; conexão de usuário ou instituição que não existe
+        UUID dono = donoDeConexao();
+        for (String estado : List.of("PENDING", "ACTIVE", "EXPIRED", "REVOKED")) {
+            executar(conexao(dono, "null", "test-outro", "null", estado, "null"));
+        }
+        executar(conexao(dono, "null", "simulado", "null", "ERROR", "'PROVIDER_UNAVAILABLE'"));
+
+        recusado(conexao(dono, "null", "simulado", "null", "MANUAL", "null"), "23514");
+        recusado(conexao(dono, "null", "AGGREGATOR", "null", "ACTIVE", "null"), "23514");
+        recusado(conexao(dono, "null", "simulado", "null", "ERROR", "null"), "23514");
+        recusado(conexao(dono, "null", "simulado", "null", "ACTIVE", "'texto livre do provedor'"), "23514");
+        executar(conexao(dono, "null", "simulado", "'test-ref-checks'", "ACTIVE", "null"));
+        String alterar = "update bank_connections set %s where provider_connection_ref = 'test-ref-checks'";
+        recusado(alterar.formatted("credentials_enc = convert_to('test', 'UTF8')"), "23514");
+        recusado(alterar.formatted("credentials_key_id = 'test-kid'"), "23514");
+        recusado(alterar.formatted("sync_token = gen_random_uuid()"), "23514");
+        recusado(alterar.formatted("sync_locked_until = now()"), "23514");
+        recusado(alterar.formatted("sync_failures = -1"), "23514");
+        recusado(alterar.formatted("sync_skipped_items = -1"), "23514");
+        recusado(conexao(UUID.randomUUID(), "null", "simulado", "null", "ACTIVE", "null"), "23503");
+        recusado(conexao(dono, "'" + UUID.randomUUID() + "'", "simulado", "null", "ACTIVE", "null"), "23503");
+        assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
+                + "and conrelid = 'public.bank_connections'::regclass")).hasSize(2)
+                .allSatisfy(l -> assertThat(l.get("confdeltype")).isEqualTo("r"));
+    }
+
+    @Test
+    void deve_ter_uma_pendente_por_pessoa_provedor_e_instituicao_e_referencia_unica_por_provedor()
+            throws SQLException {
+        // prova: os dois únicos · mata: NULL tratado como diferente; índice sem o provedor, sem o WHERE do estado ou
+        // que conta a excluída; referência única sem o provedor
+        UUID dono = donoDeConexao();
+        String nubank = "'019b76da-a800-7000-8000-000000000001'";
+        for (String instituicao : List.of("null", nubank)) {
+            executar(conexao(dono, instituicao, "simulado", "null", "PENDING", "null"));
+            recusado(conexao(dono, instituicao, "simulado", "null", "PENDING", "null"), "23505");
+            executar(conexao(dono, instituicao, "test-outro", "null", "PENDING", "null"));
+            executar(conexao(donoDeConexao(), instituicao, "simulado", "null", "PENDING", "null"));
+            executar(conexao(dono, instituicao, "simulado", "null", "ACTIVE", "null"));
+            executar(conexao(dono, instituicao, "simulado", "null", "ACTIVE", "null"));
+        }
+        executar("update bank_connections set deleted_at = now() where user_id = '" + dono + "'");
+        executar(conexao(dono, "null", "simulado", "null", "PENDING", "null"));
+
+        executar(conexao(dono, "null", "simulado", "'test-ref-unica'", "ACTIVE", "null"));
+        recusado(conexao(donoDeConexao(), "null", "simulado", "'test-ref-unica'", "ACTIVE", "null"), "23505");
+        executar(conexao(dono, "null", "test-outro", "'test-ref-unica'", "ACTIVE", "null"));
+    }
+
+    @Test
+    void deve_ter_os_indices_da_lista_das_chaves_e_do_polling() throws SQLException {
+        // prova: lista por dono, FK da instituição e o polling · mata: lista sem índice; FK sem índice; índice do
+        // next_sync_at sem o filtro de ACTIVE
+        assertThat(consulta("select indexdef from pg_indexes where schemaname = 'public' "
+                + "and tablename = 'bank_connections'")).extracting(l -> l.get("indexdef"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id, created_at, id)"))
+                .anySatisfy(def -> assertThat(def).contains("(institution_id)"))
+                .anySatisfy(def -> assertThat(def).contains("(next_sync_at)").containsPattern("WHERE .*ACTIVE"))
+                .anySatisfy(def -> assertThat(def).contains("(user_id, provider, institution_id) NULLS NOT DISTINCT"));
+    }
 }

@@ -131,6 +131,7 @@
 - [x] **M-0061** (relay do outbox e filas do RabbitMQ): DIVERGE no 1º confronto (desligamento podia mandar mensagem boa à DLQ; erro de um evento segurava os outros), consertada, e CONFORME no 2º em 2026-12-30, com ressalva para a primeira ficha com consumidor (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0060** (conector bancário simulado): DIVERGE no 1º confronto (com a autenticação pendurada, as chamadas faziam fila de 10 s cada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`.
 - [x] **M-0063** (simulador no compose e segredos da fase): DIVERGE no 1º confronto (segredo escrito de outra forma no `.env` era coberto por um novo), consertada, e CONFORME no 2º em 2026-12-30, com o contêiner provado pelo `smoke` do CI. Causa proposta, a confirmar pelo Arthur: `E`.
+- [x] **M-0064** (conexões bancárias): fechada CONFORME no 1º confronto em 2026-12-30. Sem limite de tentativas por pessoa, e um provedor lento prende uma thread do servidor por tentativa: a M-0069 decide o teto (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `E` (dois testes de lista fora da expectativa).
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
 - [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.

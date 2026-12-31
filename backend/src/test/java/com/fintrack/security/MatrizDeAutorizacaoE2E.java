@@ -1,5 +1,6 @@
 package com.fintrack.security;
 
+import com.fintrack.integrations.ComAgregador;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao.Linha;
@@ -27,7 +28,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /** ADR-0002 4.2: a matriz de autorização contra a aplicação de verdade (infraestrutura e, desde a M-0006, o cadastro). */
 @E2ETest
 @Tag("seguranca")
-class MatrizDeAutorizacaoE2E {
+class MatrizDeAutorizacaoE2E extends ComAgregador {
 
     @Autowired
     ApplicationContext contexto;

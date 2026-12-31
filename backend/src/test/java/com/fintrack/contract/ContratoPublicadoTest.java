@@ -43,6 +43,12 @@ class ContratoPublicadoTest {
             "DataExportResponse.completedAt", "DataExportResponse.expiresAt", "DataExportResponse.data",
             "CategoryResponse.parentId",
             "Problema.errors",
+            // M-0064: a conexão omite o que ainda não tem; o handoff traz url ou token, conforme o tipo
+            "BankConnectionResponse.institutionId", "BankConnectionResponse.statusReason",
+            "BankConnectionResponse.consentExpiresAt", "BankConnectionResponse.lastSyncedAt",
+            "StartedBankConnectionResponse.institutionId", "StartedBankConnectionResponse.statusReason",
+            "StartedBankConnectionResponse.consentExpiresAt", "StartedBankConnectionResponse.lastSyncedAt",
+            "HandoffResponse.url", "HandoffResponse.token",
             // M-0054: só a perna de uma transferência o traz
             "TransactionResponse.transferGroupId",
             // M-0055: só a parcela os traz

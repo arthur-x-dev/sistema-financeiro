@@ -717,6 +717,13 @@ As notas e o contrato simulado estão escritos. O comportamento está nas seçõ
 - **M-0063** (idem): chave do cofre com quebra de linha no fim derruba a partida com «fora de base64»; o guia avisa.
 - **M-0064** (idem): sem as chaves não há bean `CredentialCipher`, e o serviço não pode derrubar a aplicação que hoje sobe sem ele.
 - **M-0069** (idem): a porta do cofre não diz qual é o `kid` ativo, que a rotação precisa para escolher as linhas.
+- **M-0069** (do gate e do confronto da M-0064):
+  - não há limite de tentativas de conexão por pessoa, linhas `ERROR` se acumulam, e um provedor lento prende uma thread do servidor por
+    tentativa: a ficha decide o teto;
+  - a varredura inclui as `PENDING` com credencial, que sobram quando o consentimento cai no meio do começo;
+  - o `DELETE` de uma `PENDING` em voo, ou a segunda transação que falha, descarta a credencial emitida: é preciso revogar no provedor.
+- **M-0067** (do confronto da M-0064): conferir usuário e consentimento antes de chamar o provedor; `PENDING` pode não ter referência nem
+  credencial.
 - **M-0066:** descrição do banco com mais de 100 caracteres é cortada na ingestão, não recusada.
 - **M-0067 e toda ficha com consumidor** (do confronto da M-0061): consumidor cortado pelo desligamento bem na 5ª tentativa só volta à
   fila se a exceção dele levar a `InterruptedException` como causa. Quem a engole pode parar na DLQ: a ficha cobra isso, ou o

@@ -1,5 +1,6 @@
 package com.fintrack.contract;
 
+import com.fintrack.integrations.ComAgregador;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fintrack.security.MatrizDeAutorizacao;
@@ -38,7 +39,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @E2ETest
 @Tag("contrato")
-class ExemplosDeErroReaisE2E {
+class ExemplosDeErroReaisE2E extends ComAgregador {
 
     private static final Set<String> METODOS = Set.of("get", "post", "put", "patch", "delete");
     /** Marca «tirar do pedido», diferente de mandar {@code null}. */
