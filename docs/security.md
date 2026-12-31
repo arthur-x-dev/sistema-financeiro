@@ -145,6 +145,58 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 Quem vira `ADMIN`: só a primeira conta, criada com o banco vazio e `FINTRACK_SIGNUP_MODE=FIRST_USER_ONLY`. Nesse modo, padrão
 do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do compose local, ninguém vira `ADMIN`.
 
+## Dinheiro e saldo
+
+- Nos corpos da API, fora os dados da exportação, todo valor viaja como texto, junto da moeda: `{"amount": "10.50", "currency": "BRL"}`. Número JSON, casas a mais do que a
+  moeda tem e mais de 12 dígitos inteiros são recusados com 400. Na entrada, nada é arredondado.
+- Cada conta tem uma moeda só, que não muda, e o lançamento tem de usar a mesma. Não há conversão.
+- O valor do lançamento é maior que zero. O sentido (`CREDIT` ou `DEBIT`) diz se ele soma ou subtrai.
+- O saldo parte do saldo de abertura e soma o que foi efetivado. Mudar a abertura desloca o saldo pela diferença.
+- Lançamento, edição e exclusão ajustam o saldo na mesma transação do banco, sem ler o valor antes de somar. Não há rotina
+  que recalcule o saldo a partir das transações.
+- O lançamento com data depois de hoje, no fuso do perfil, nasce pendente. Enquanto pendente, ele não entra no saldo. Um job
+  efetiva de hora em hora o que venceu.
+- A transferência liga duas contas diferentes e da mesma moeda, com um débito na origem e um crédito no destino. A data não
+  pode passar de hoje.
+- Apagar uma perna da transferência apaga as duas. Numa perna só se editam a nota e as tags; o resto é recusado com 409.
+- A conta que ainda tem transação, ou recorrência não excluída (mesmo encerrada), não se exclui (409).
+- Destes lançamentos, a trilha de auditoria guarda a ação, o id e nomes de campos, nunca valores nem textos.
+
+## Recorrências e parcelas
+
+### Parcelas
+
+- O lançamento parcelado recebe o total e o divide em 2 a 48 transações mensais. A sobra da divisão vai na primeira parcela,
+  e um total que deixaria parcela zerada é recusado.
+- O dia sai sempre da primeira data: num mês mais curto a parcela cai no último dia, e a seguinte volta ao dia original.
+- Cada parcela é uma transação própria. Editar ou excluir uma não muda as outras.
+- O limite de data vale para a primeira parcela, que é a data enviada. As seguintes podem passar dele.
+
+### Recorrências
+
+- A recorrência é semanal, mensal ou anual. A primeira data vai de hoje a 5 anos depois.
+- O cadastro não lança nada. Um job roda de hora em hora e cria a transação de cada data que já chegou, no fuso do perfil.
+- Depois de uma parada, as datas perdidas são lançadas, até 60 por recorrência em cada rodada. O resto sai nas rodadas
+  seguintes.
+- Cada data é lançada uma vez só. A ocorrência excluída não volta.
+- Editar ou excluir a recorrência não mexe no que já foi criado.
+- A recorrência encerrada que volta a valer não lança o que ficou entre o fim antigo e hoje.
+
+## Comprovantes
+
+- Os arquivos ficam na pasta de `FINTRACK_ATTACHMENTS_DIR`, que no compose é o volume `attachments-data`. O caminho no disco
+  é montado só com ids. O banco guarda nome, tipo, tamanho, datas e o resumo SHA-256, que o download não confere.
+- O comprovante tem até 10 MiB, e cada transação guarda até 5.
+- Só entram PDF, PNG e JPEG, reconhecidos pelos bytes (começo e fim). O `Content-Type` e a extensão enviados não contam.
+- **Não há antivírus:** o arquivo baixado é o que a pessoa enviou.
+- **O volume não tem cópia de segurança.** Se ele se perder, os arquivos se perdem.
+- O nome enviado só serve para exibir: é limpo de caminho, controles e inversores de direção, e nunca vira caminho no disco.
+- Só o dono baixa o arquivo; para outra pessoa a resposta é 404. O download sai como anexo
+  (`Content-Disposition: attachment`).
+- Apagar o comprovante remove o arquivo. Se a remoção falhar, o arquivo fica no disco, com registro no log.
+- Os comprovantes de uma transação excluída deixam de ser acessíveis e ficam guardados até o expurgo da conta.
+- O nome do arquivo e o conteúdo não vão para o log nem para a trilha.
+
 ## LGPD e retenção
 
 ### Consentimentos
@@ -156,24 +208,23 @@ do perfil `prod`, o cadastro se fecha depois dela. No modo `OPEN`, padrão do co
 ### Exportação dos dados
 
 - O pedido exige a senha atual. Um job que roda a cada minuto monta o JSON.
-- O arquivo traz a conta, os registros do usuário nas demais tabelas e a trilha de auditoria da conta.
+- O JSON traz o cadastro, os registros do usuário nas demais tabelas e a trilha de auditoria dele. Entre eles estão as
+  contas, as transações, as categorias que a pessoa criou, as regras de categoria, as tags, as recorrências e os
+  comprovantes.
+- Vai também o que foi excluído e ainda está guardado.
+- Dos comprovantes vão os dados, como nome, tipo, tamanho e datas, sem os arquivos.
 - Hashes, senhas, tokens e outros campos sensíveis não saem.
 - O arquivo pronto tem prazo (ver a tabela). Uma exportação nova apaga a anterior.
 - Só o dono o lê.
 
-### Comprovantes
-
-- Os arquivos ficam num volume local da aplicação, num caminho montado só com ids; o banco guarda nome, tipo, tamanho,
-  datas e o resumo SHA-256.
-- A exportação leva a lista dos comprovantes, sem os arquivos.
-- Apagar o comprovante remove o arquivo. Os de uma transação excluída deixam de ser acessíveis e ficam guardados até a
-  exclusão da conta, que apaga linhas e arquivos.
-- O nome do arquivo e o conteúdo não vão para o log nem para a trilha.
-
 ### Exclusão da conta
 
 - O pedido exige a senha atual. O acesso cai na hora e as exportações são apagadas.
-- Depois da carência, um job que roda de hora em hora apaga os dados da conta.
+- Depois da carência, um job que roda de hora em hora apaga os dados da conta. Entre eles, também os já excluídos, estão as
+  contas, as transações, as categorias, as regras, as tags, as recorrências e os comprovantes.
+- O expurgo apaga os arquivos dos comprovantes depois de apagar as linhas no banco. Se um arquivo não sair, ele e os
+  seguintes ficam no disco, com registro no log, e não há nova tentativa. Se a aplicação cair entre as duas etapas, os arquivos
+  ficam sem registro.
 - A trilha de auditoria fica. Ela identifica a conta pelo UUID e o IP por um HMAC.
 - Não há rota para desistir da exclusão.
 - O único administrador ativo não pode se excluir enquanto houver outros usuários (409).
@@ -211,6 +262,15 @@ redefinição vencidos.
 | Pedidos de redefinição por IP por hora | 10 |
 | Pedidos de redefinição por e-mail por hora | 3 |
 | Tamanho da senha nova | 12 a 128 caracteres |
+| Tamanho do comprovante | 10 MiB |
+| Comprovantes por transação | 5 |
+| Nome do arquivo do comprovante | 255 caracteres |
+| Parcelas por lançamento | 2 a 48 |
+| Data mais distante de um lançamento | 5 anos depois de hoje |
+| Ocorrências por recorrência em cada rodada | 60 |
+| Tags por transação | 10 |
+| Tamanho da tag | 1 a 40 caracteres |
+| Mínimo do padrão de regra de categoria | 3 caracteres |
 
 Cada refresh renova o prazo do refresh token, mas a sessão não passa do teto contado desde o login.
 
@@ -228,10 +288,6 @@ Cada refresh renova o prazo do refresh token, mas a sessão não passa do teto c
   nada é criado, gravado, enviado nem contado. Rotas que respondem sem corpo atendem qualquer `Accept`.
 - Upload (`multipart`) só é aceito no envio de comprovante (`POST /api/v1/transactions/{id}/attachments`), e o corpo só é
   lido depois da autenticação. Numa outra rota que leia parâmetro, um multipart quebrado é 400.
-- O comprovante tem até 10 MiB, e cada transação guarda até 5. Só PDF, PNG e JPEG, reconhecidos pelos bytes (começo e
-  fim); o `Content-Type` e a extensão enviados não contam. Não há antivírus: o arquivo baixado é o que a pessoa enviou.
-- O nome enviado só serve para exibir: é limpo de caminho, controles e inversores de direção, e nunca vira caminho no
-  disco. O download sai sempre como anexo (`Content-Disposition: attachment`).
 
 ### Cabeçalhos e exposição
 

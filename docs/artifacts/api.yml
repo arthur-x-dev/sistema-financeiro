@@ -107,8 +107,12 @@ paths:
       summary: Corrige a categoria de uma transação sua e aprende com a escolha
       description: "Exige no If-Match a versão lida e não move o saldo. As próximas\
         \ sem categoria, com o mesmo estabelecimento ou, sem ele, com a mesma descriç\
-        ão, nascem com a escolhida; as anteriores não mudam, e as regras que você\
-        \ escreveu também não."
+        ão, nascem com a escolhida, salvo quando uma regra que você escreveu també\
+        m casa, o texto tem menos de 3 caracteres ou o sentido (entrada ou saída)\
+        \ é o oposto. Se outra correção também casa, pelo outro campo, vale a de texto\
+        \ mais longo e, no empate, a que foi aprendida primeiro, mesmo que refeita\
+        \ depois. As anteriores não mudam, e as regras que você escreveu também nã\
+        o."
       operationId: categorizarTransacao
       parameters:
       - name: id
@@ -4808,8 +4812,8 @@ components:
         transferGroupId:
           type: string
           format: uuid
-          description: Grupo que liga as duas pernas de uma transferência; ausente
-            nos demais lançamentos.
+          description: Grupo que liga as duas pernas desta transferência; vem igual
+            nas duas.
         debit:
           $ref: "#/components/schemas/TransactionResponse"
         credit:

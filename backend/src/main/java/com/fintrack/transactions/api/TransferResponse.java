@@ -7,7 +7,7 @@ import java.util.UUID;
 /** O {@code toString} de cada perna traz só o id. */
 @Schema(name = "TransferResponse")
 record TransferResponse(
-        @Schema(description = "openapi.transacoes.transferGroupId", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "openapi.transferencias.transferGroupId", requiredMode = Schema.RequiredMode.REQUIRED)
         UUID transferGroupId,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         TransactionResponse debit,
