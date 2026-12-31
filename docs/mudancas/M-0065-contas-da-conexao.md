@@ -2,7 +2,7 @@
 id: M-0065
 titulo: Criar ou adotar a conta local de cada conta que vem da conexão bancária, com o saldo do banco
 origem: docs/fases/fase-3.md, seção «M-0065», com a 5.1 (regra 7) e as decisões D4 e D5 (aprovadas pelo Arthur em 2026-12-30)
-status: em-execucao
+status: fechada
 expectativa_commit: 213fcdd
 ultimo_commit: 2be3aab
 arquivos:
@@ -90,10 +90,10 @@ O ouvinte de `accounts` ganha `@Order` depois das transações e antes das conex
 `integrations`). A exportação leva as duas colunas novas sozinha.
 
 ## Pronto quando
-- [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
-- [ ] Depois do ajuste, `balance` é o informado e igual à abertura mais as efetivadas
-- [ ] `task test`, `task test:it`, `task test:e2e`, `task lint`, `task api:check` e `task mutation:diff` verdes
-- [ ] `docs/artifacts/api.yml` e `schema.yml` com a V18, no mesmo commit
+- [x] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [x] Depois do ajuste, `balance` é o informado e igual à abertura mais as efetivadas
+- [x] `task test`, `task test:it`, `task test:e2e`, `task lint`, `task api:check` e `task mutation:diff` verdes
+- [x] `docs/artifacts/api.yml` e `schema.yml` com a V18, no mesmo commit
 
 **Referência:** houve, em clone fora da árvore, só da V18, do SQL e da porta, por ser migration sobre dado e corrida.
 
@@ -236,3 +236,6 @@ repetido; a primeira ocorrência da adoção repetida passou a ter o mesmo final
 **Sem cobertura:** a transferência é imitada pelos mesmos `insert` e `update` em SQL, não pela porta `CreateTransfer`.
 
 **Para as próximas:** a ressalva da M-0069 no 1º confronto caiu: com o índice parcial, desligar não toma a trava forte.
+
+**Suíte completa, loop principal (2026-12-30), com a M-0064 junto:** `task lint`, `task cover` (3258 testes de unidade e 1197 de
+integração e E2E), `task api:check` e `task mutation:diff` (107 de 125, 86%) verdes; `gitleaks` sobre o histórico, sem achado.
