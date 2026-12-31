@@ -4,7 +4,7 @@ titulo: Receber o webhook do provedor uma vez só e levar o aviso até a conexã
 origem: docs/fases/fase-3.md, seção «M-0068», com as seções 1, 5.3 a 5.5, 6 (D2 e D8) e 8 (aprovadas pelo Arthur em 2026-12-30)
 status: em-execucao
 expectativa_commit: 4690226
-ultimo_commit: e3dc75d
+ultimo_commit: 77a5a25
 arquivos:
   - backend/src/main/java/com/fintrack/integrations/api/**
   - backend/src/main/java/com/fintrack/integrations/application/**
