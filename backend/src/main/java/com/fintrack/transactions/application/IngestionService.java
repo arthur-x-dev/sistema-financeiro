@@ -162,6 +162,11 @@ public final class IngestionService implements IngestTransactions {
             return existentes.get(chave(entrada.conta(), entrada.idExterno()));
         }
 
+        /** A lista pode ter sido descartada pela volta de uma retirada. */
+        private void tirar(Grupo grupo, Parecida usada) {
+            parecidas.getOrDefault(grupo, new ArrayList<>()).remove(usada);
+        }
+
         private void somar(UUID conta, Money delta) {
             contas.merge(conta, delta, Money::add);
         }
@@ -322,7 +327,7 @@ public final class IngestionService implements IngestTransactions {
         }
         if (alvo.isPresent()) {
             // uma linha participa de uma suspeita só
-            lote.parecidas.get(grupo).remove(alvo.get());
+            lote.tirar(grupo, alvo.get());
             lote.suspeitas++;
         }
         lote.criadas++;
@@ -360,7 +365,7 @@ public final class IngestionService implements IngestTransactions {
                     ? linhas.update(lote.dono, passada, velha.transaction().version(), lote.agora)
                     : aplicar(lote, velha, passada, doProvedor(passada.transaction(), entrada));
             if (gravou) {
-                lote.parecidas.get(grupo).remove(antiga.get());
+                lote.tirar(grupo, antiga.get());
                 if (apagada) {
                     lote.iguais++;
                 } else {
@@ -434,6 +439,10 @@ public final class IngestionService implements IngestTransactions {
         Stored mudada = new Stored(depois, chave.connectionId(), chave.externalId(), false, false);
         if (!linhas.update(lote.dono, mudada, antes.transaction().version(), lote.agora)) {
             return false;
+        }
+        if (antes.deleted()) {
+            // a que volta pode ocupar de novo a linha que ela aponta: o que foi lido antes não vale mais
+            lote.parecidas.clear();
         }
         Money novo = TransactionService.noSaldo(depois);
         Money diferenca = antes.deleted() ? novo : novo.subtract(TransactionService.noSaldo(antes.transaction()));
