@@ -40,13 +40,13 @@ final class LimiteDeTaxaNoRedis implements LimiteDeTaxa {
         byte[] noRedis = chaves.daCota(cota, tetos.de(cota), chave).getBytes(StandardCharsets.UTF_8);
         BucketConfiguration balde = BucketConfiguration.builder().addLimit(tetos.banda(cota)).build();
         try (RedisConnection conexao = conexoes.getConnection()) {
-            return EsperaDoBalde.de(baldes(conexao).builder().build(noRedis, () -> balde)
+            return EsperaDoBalde.de(baldes(conexao, relogio).builder().build(noRedis, () -> balde)
                     .tryConsumeAndReturnRemaining(1));
         }
     }
 
     @SuppressWarnings("unchecked")
-    private ProxyManager<byte[]> baldes(RedisConnection conexao) {
+    static ProxyManager<byte[]> baldes(RedisConnection conexao, RelogioDoBalde relogio) {
         return Bucket4jLettuce.casBasedBuilder((RedisAsyncCommands<byte[], byte[]>) conexao.getNativeConnection())
                 .clientClock(relogio)
                 .expirationAfterWrite(ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(FOLGA_DO_TTL))

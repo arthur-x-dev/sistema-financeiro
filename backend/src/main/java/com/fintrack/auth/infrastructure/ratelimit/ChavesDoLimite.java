@@ -26,6 +26,10 @@ final class ChavesDoLimite {
         return "fintrack:limite:" + cota + ":" + teto + ":" + hex(dominio + canonica(cota, chave));
     }
 
+    String dasRecusas(int teto, String ip) {
+        return "fintrack:limite:RECUSAS_DO_WEBHOOK:" + teto + ":" + hex("limite-ip:" + ip);
+    }
+
     /** O e-mail conta igual em qualquer caixa; o IP fica como veio. */
     static String canonica(Cota cota, String chave) {
         return cota == Cota.ESQUECI_POR_EMAIL ? normalizar(chave) : chave;

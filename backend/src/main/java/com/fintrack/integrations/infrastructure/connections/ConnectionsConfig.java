@@ -6,6 +6,7 @@ import com.fintrack.integrations.application.port.in.ListConnections;
 import com.fintrack.integrations.application.port.in.ListProviders;
 import com.fintrack.integrations.application.port.in.StartConnection;
 import com.fintrack.integrations.application.port.out.ConnectionStore;
+import com.fintrack.integrations.application.port.out.LinkedConnections;
 import com.fintrack.integrations.domain.port.BankConnector;
 import com.fintrack.integrations.domain.port.CredentialCipher;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
@@ -38,6 +39,11 @@ class ConnectionsConfig {
         @Bean
         ConnectionStore connectionStore(JdbcTemplate jdbc) {
             return new ConnectionStoreJdbc(jdbc);
+        }
+
+        @Bean
+        LinkedConnections linkedConnections(JdbcTemplate jdbc) {
+            return new LinkedConnectionsJdbc(jdbc);
         }
 
         /** Uma instância para as quatro portas. Sem conector ou sem cofre, a aplicação sobe assim mesmo. */

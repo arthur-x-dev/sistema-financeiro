@@ -53,7 +53,7 @@ final class SimuladoWebhookVerifier implements WebhookVerifier {
 
     @Override
     public VerifiedWebhook verify(WebhookHeaders headers, byte[] rawBody, Instant now) {
-        conferir(headers.all("X-Signature"), rawBody, now);
+        Instant assinado = conferir(headers.all("X-Signature"), rawBody, now);
         JsonNode aviso = Campos.objeto(json, rawBody);
         VerifiedWebhook.Type tipo = switch (Campos.texto(aviso, "type")) {
             case "transactions.available" -> VerifiedWebhook.Type.TRANSACTIONS_AVAILABLE;
@@ -61,16 +61,17 @@ final class SimuladoWebhookVerifier implements WebhookVerifier {
             default -> throw new InvalidPayloadException();
         };
         return new VerifiedWebhook(Campos.id(aviso, "eventId"), tipo, Campos.id(aviso, "connectionId"),
-                Campos.instante(aviso, "occurredAt"));
+                Campos.instante(aviso, "occurredAt"), assinado);
     }
 
-    private void conferir(List<String> cabecalho, byte[] corpo, Instant agora) {
+    /** Devolve o instante assinado. A janela só é olhada depois de a assinatura valer. */
+    private Instant conferir(List<String> cabecalho, byte[] corpo, Instant agora) {
         if (cabecalho.size() != 1) {
-            throw new InvalidSignatureException();
+            throw new InvalidSignatureException(InvalidSignatureException.Reason.HEADER);
         }
         Matcher partes = ASSINATURA.matcher(cabecalho.get(0));
         if (!partes.matches()) {
-            throw new InvalidSignatureException();
+            throw new InvalidSignatureException(InvalidSignatureException.Reason.HEADER);
         }
         // o t entra na conta como veio no cabeçalho, sem ser reescrito
         String instante = partes.group(1);
@@ -79,9 +80,14 @@ final class SimuladoWebhookVerifier implements WebhookVerifier {
         for (SecretKey chave : chaves) {
             confere |= MessageDigest.isEqual(hmac(chave, instante, corpo), recebida);
         }
-        if (!confere || Math.abs(agora.getEpochSecond() - Long.parseLong(instante)) > JANELA_EM_SEGUNDOS) {
-            throw new InvalidSignatureException();
+        if (!confere) {
+            throw new InvalidSignatureException(InvalidSignatureException.Reason.SIGNATURE);
         }
+        long assinado = Long.parseLong(instante);
+        if (Math.abs(agora.getEpochSecond() - assinado) > JANELA_EM_SEGUNDOS) {
+            throw new InvalidSignatureException(InvalidSignatureException.Reason.WINDOW);
+        }
+        return Instant.ofEpochSecond(assinado);
     }
 
     private static byte[] hmac(SecretKey chave, String instante, byte[] corpo) {

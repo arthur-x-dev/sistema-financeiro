@@ -138,6 +138,7 @@ Nas rotas públicas o cabeçalho `Authorization` é ignorado.
 | GET | `/api/v1/bank-connections` | USER |
 | POST | `/api/v1/bank-connections` | USER |
 | GET | `/api/v1/bank-connections/{id}` | USER |
+| POST | `/api/v1/webhooks/{provider}` | PUBLICO |
 | GET | `/api/v1/tags` | USER |
 | POST | `/api/v1/transactions/{id}/attachments` | USER |
 | GET | `/api/v1/transactions/{id}/attachments` | USER |

@@ -19,6 +19,10 @@ fintrack:
   # Expurgo das contas desligado: quem o roda nos testes é o próprio teste.
   expurgo-de-contas:
     cron: "-"
+  # Expurgo dos avisos desligado: quem o roda nos testes é o próprio teste.
+  integrations:
+    webhook:
+      purge-cron: "-"
   # Relay e expurgo do outbox desligados: quem os roda nos testes é o próprio teste.
   outbox:
     cron: "-"
