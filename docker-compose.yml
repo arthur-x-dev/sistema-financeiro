@@ -32,6 +32,16 @@ services:
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: "1025"
       FINTRACK_ATTACHMENTS_DIR: /var/lib/fintrack/anexos
+      # cofre e agregador: vazio não liga nada; o `task up:simulado` preenche o provedor, a permissão e o endereço
+      FINTRACK_CRYPTO_KEYS: ${FINTRACK_CRYPTO_KEYS:-}
+      FINTRACK_CRYPTO_ACTIVE_KEY_ID: ${FINTRACK_CRYPTO_ACTIVE_KEY_ID:-}
+      FINTRACK_AGGREGATOR_PROVIDER: ${FINTRACK_AGGREGATOR_PROVIDER:-}
+      FINTRACK_AGGREGATOR_ALLOW_SIMULATED: ${FINTRACK_AGGREGATOR_ALLOW_SIMULATED:-false}
+      FINTRACK_AGGREGATOR_BASE_URL: ${FINTRACK_AGGREGATOR_BASE_URL:-}
+      FINTRACK_AGGREGATOR_CLIENT_ID: ${FINTRACK_AGGREGATOR_CLIENT_ID:-}
+      FINTRACK_AGGREGATOR_CLIENT_SECRET: ${FINTRACK_AGGREGATOR_CLIENT_SECRET:-}
+      FINTRACK_WEBHOOK_SECRET_SIMULADO: ${FINTRACK_WEBHOOK_SECRET_SIMULADO:-}
+      FINTRACK_WEBHOOK_SECRET_SIMULADO_PREVIOUS: ${FINTRACK_WEBHOOK_SECRET_SIMULADO_PREVIOUS:-}
     volumes:
       - attachments-data:/var/lib/fintrack/anexos
     ports:
@@ -115,6 +125,26 @@ services:
     image: axllent/mailpit:v1.27.11
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
+  # agregador bancário de mentira (M-0063), só no profile `simulado` (`task up:simulado`): responde os stubs dos testes,
+  # sem porta no host
+  simulador:
+    image: wiremock/wiremock:3.13.2-alpine
+    profiles: [simulado]
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    # sem diário de requisições: ele guardaria em memória as credenciais que o app envia
+    command: ["--no-request-journal"]
+    volumes:
+      - ./backend/src/test/resources/wiremock/aggregator/mappings:/home/wiremock/mappings:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/__admin/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
 volumes:
   postgres-data:
