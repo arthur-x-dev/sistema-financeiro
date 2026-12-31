@@ -1,6 +1,7 @@
 package com.fintrack.accounts.application.port.out;
 
 import com.fintrack.accounts.application.port.in.AccountView;
+import com.fintrack.accounts.application.port.in.BankAccount;
 import com.fintrack.accounts.application.port.in.UpdateAccountCommand;
 import com.fintrack.accounts.domain.AccountType;
 import com.fintrack.shared.money.CurrencyCode;
@@ -48,8 +49,11 @@ public interface AccountStore {
     List<UUID> findAdoptable(UUID userId, UUID institutionId, AccountType type, CurrencyCode currency,
             String numberLast4);
 
-    /** {@code false} se a conta já não estava viva e sem conexão. */
-    boolean adopt(UUID userId, UUID id, UUID connectionId, String externalId, Instant now);
+    /**
+     * Liga a candidata à conta externa. {@code false} se ela já não estava viva e sem conexão, ou deixou de ter a
+     * instituição, o tipo, a moeda e os últimos 4 dígitos pelos quais foi achada.
+     */
+    boolean adopt(UUID userId, UUID id, UUID connectionId, UUID institutionId, BankAccount account, Instant now);
 
     /**
      * Grava a conta presa à conexão de {@link AccountView#bankConnectionId()}. {@code false} se a conexão já tinha uma

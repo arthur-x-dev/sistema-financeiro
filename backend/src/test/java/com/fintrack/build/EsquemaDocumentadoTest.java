@@ -206,9 +206,11 @@ class EsquemaDocumentadoTest {
         assertThat(colunas.keySet()).containsExactlyInAnyOrder("id", "user_id", "institution_id", "type", "name",
                 "number_masked", "opening_balance", "balance", "balance_currency", "balance_updated_at",
                 "credit_limit", "closing_day", "due_day", "created_at", "updated_at", "created_by", "version",
-                "deleted_at");
+                "deleted_at", "bank_connection_id", "external_id");
         assertThat(colunas.get("user_id")).containsEntry("referencia", "users.id");
         assertThat(colunas.get("institution_id")).containsEntry("referencia", "institutions.id");
+        // M-0065 (V18): a conta conectada aponta a conexão de onde veio
+        assertThat(colunas.get("bank_connection_id")).containsEntry("referencia", "bank_connections.id");
     }
 
     @SuppressWarnings("unchecked")

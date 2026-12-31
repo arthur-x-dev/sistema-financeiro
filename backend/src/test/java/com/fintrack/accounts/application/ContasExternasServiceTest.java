@@ -136,7 +136,7 @@ class ContasExternasServiceTest {
 
         verify(contas).reportBalance(DONO, MENOR, brl("500.00"), AGORA);
         verify(contas, never()).insertLinked(any(), any(), any());
-        verify(contas, never()).adopt(any(), any(), any(), any(), any());
+        verify(contas, never()).adopt(any(), any(), any(), any(), any(), any());
         verifyNoInteractions(trilha);
     }
 
@@ -148,7 +148,7 @@ class ContasExternasServiceTest {
         assertThat(entregar(BANCO, corrente("test-ext-1", "500.00"))).isEmpty();
 
         verify(contas, never()).insertLinked(any(), any(), any());
-        verify(contas, never()).adopt(any(), any(), any(), any(), any());
+        verify(contas, never()).adopt(any(), any(), any(), any(), any(), any());
         verify(contas, never()).reportBalance(any(), any(), any(), any());
         verifyNoInteractions(trilha);
     }
@@ -167,7 +167,7 @@ class ContasExternasServiceTest {
     void deve_adotar_a_unica_candidata_e_gravar_nela_o_saldo() {
         // prova: D5 · mata: criar conta nova; candidata buscada sem um dos critérios; sem trilha da adoção
         when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
-        when(contas.adopt(DONO, MENOR, CONEXAO, "test-ext-1", AGORA)).thenReturn(true);
+        when(contas.adopt(DONO, MENOR, CONEXAO, BANCO, corrente("test-ext-1", "500.00"), AGORA)).thenReturn(true);
 
         assertThat(entregar(BANCO, corrente("test-ext-1", "500.00"))).containsExactly(Map.entry("test-ext-1", MENOR));
 
@@ -186,7 +186,7 @@ class ContasExternasServiceTest {
 
         entregar(BANCO, corrente("test-ext-1", null));
 
-        verify(contas, never()).adopt(any(), any(), any(), any(), any());
+        verify(contas, never()).adopt(any(), any(), any(), any(), any(), any());
         assertThat(inserida().id()).isNotIn(MENOR, MAIOR);
     }
 
@@ -204,20 +204,65 @@ class ContasExternasServiceTest {
     void nao_deve_adotar_quando_duas_contas_do_banco_disputam_a_mesma_candidata() {
         // prova: duas externas iguais na entrega · mata: a primeira da lista leva a conta manual
         when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
-        when(contas.adopt(any(), any(), any(), any(), any())).thenReturn(true);
+        when(contas.adopt(any(), any(), any(), any(), any(), any())).thenReturn(true);
 
         Map<String, UUID> ids = entregar(BANCO, corrente("test-ext-1", null), corrente("test-ext-2", null));
 
-        verify(contas, never()).adopt(any(), any(), any(), any(), any());
+        verify(contas, never()).adopt(any(), any(), any(), any(), any(), any());
         verify(contas, times(2)).insertLinked(any(), any(), anyString());
         assertThat(ids.values()).hasSize(2).doesNotContain(MENOR).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void deve_adotar_a_candidata_quando_o_banco_repete_a_mesma_conta_na_entrega() {
+        // prova (confronto): quem disputa é o id externo, e vale a última ocorrência · mata: contar a repetição como
+        // segunda conta e criar outra ao lado da manual; usar a primeira (nome e saldo velhos)
+        BankAccount ultima = corrente("test-ext-1", "2.00");
+        when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
+        when(contas.adopt(DONO, MENOR, CONEXAO, BANCO, ultima, AGORA)).thenReturn(true);
+
+        Map<String, UUID> ids = entregar(BANCO,
+                externa("test-ext-1", AccountType.CHECKING, "Teste Velha", "0042", "1.00"), ultima);
+
+        assertThat(ids).containsExactly(Map.entry("test-ext-1", MENOR));
+        verify(contas).adopt(DONO, MENOR, CONEXAO, BANCO, ultima, AGORA);
+        verify(contas).reportBalance(DONO, MENOR, brl("2.00"), AGORA);
+        verify(contas).reportBalance(any(), any(), any(), any());
+        verify(contas, never()).insertLinked(any(), any(), any());
+    }
+
+    @Test
+    void deve_criar_uma_conta_so_com_o_nome_e_o_saldo_da_ultima_ocorrencia() {
+        // prova (confronto): id repetido em conta nova · mata: duas inserções; nome ou saldo da primeira
+        Map<String, UUID> ids = entregar(BANCO,
+                externa("test-ext-1", AccountType.CHECKING, "Teste Velha", "0042", "1.00"),
+                externa("test-ext-1", AccountType.CHECKING, "Teste Nova", "0042", "2.00"));
+
+        AccountView nova = inserida();
+        assertThat(nova.name()).isEqualTo("Teste Nova");
+        assertThat(nova.balance()).isEqualTo(brl("2.00"));
+        assertThat(ids).containsExactly(Map.entry("test-ext-1", nova.id()));
+        verify(contas, never()).reportBalance(any(), any(), any(), any());
+    }
+
+    @Test
+    void deve_gravar_na_conta_ja_ligada_so_o_saldo_da_ultima_ocorrencia() {
+        // prova (confronto): id repetido em conta ligada · mata: gravar o saldo da primeira; criar segunda conta
+        jaLigada("test-ext-1", MENOR, BRL, false);
+
+        Map<String, UUID> ids = entregar(BANCO, corrente("test-ext-1", "1.00"), corrente("test-ext-1", "2.00"));
+
+        assertThat(ids).containsExactly(Map.entry("test-ext-1", MENOR));
+        verify(contas).reportBalance(DONO, MENOR, brl("2.00"), AGORA);
+        verify(contas).reportBalance(any(), any(), any(), any());
+        verify(contas, never()).insertLinked(any(), any(), any());
     }
 
     @Test
     void deve_criar_quando_outra_conexao_leva_a_candidata_antes() {
         // prova: adoção disputada · mata: ignorar o false de adopt e devolver a conta da outra
         when(contas.findAdoptable(DONO, BANCO, AccountType.CHECKING, BRL, "0042")).thenReturn(List.of(MENOR));
-        when(contas.adopt(DONO, MENOR, CONEXAO, "test-ext-1", AGORA)).thenReturn(false);
+        when(contas.adopt(DONO, MENOR, CONEXAO, BANCO, corrente("test-ext-1", "1.00"), AGORA)).thenReturn(false);
 
         Map<String, UUID> ids = entregar(BANCO, corrente("test-ext-1", "1.00"));
 

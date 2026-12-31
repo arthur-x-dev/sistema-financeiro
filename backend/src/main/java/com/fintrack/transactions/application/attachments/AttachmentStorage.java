@@ -1,6 +1,7 @@
 package com.fintrack.transactions.application.attachments;
 
 import java.io.InputStream;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,5 +20,9 @@ public interface AttachmentStorage {
     /** Apagar o que não existe não falha. */
     void delete(UUID userId, UUID id);
 
+    /** Apaga o que der; o que não sair vira falha só no fim. Link não é seguido. */
     void deleteAll(UUID userId);
+
+    /** De quem há pasta de comprovantes. */
+    List<UUID> owners();
 }

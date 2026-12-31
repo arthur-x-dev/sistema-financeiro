@@ -1,6 +1,7 @@
 package com.fintrack.accounts.infrastructure;
 
 import com.fintrack.accounts.application.port.in.AccountView;
+import com.fintrack.accounts.application.port.in.BankAccount;
 import com.fintrack.accounts.application.port.in.UpdateAccountCommand;
 import com.fintrack.accounts.application.port.out.AccountStore;
 import com.fintrack.accounts.domain.AccountType;
@@ -36,7 +37,7 @@ class AccountStoreJdbc implements AccountStore {
             + "number_masked, opening_balance, balance, balance_currency, balance_updated_at, created_at, updated_at, "
             + "created_by, version, bank_connection_id, external_id) "
             + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            + "on conflict (bank_connection_id, external_id) do nothing";
+            + "on conflict (bank_connection_id, external_id) where bank_connection_id is not null do nothing";
 
     // sem filtro de excluída: é ela que impede a conta de renascer
     private static final String LE_LIGADA = "select id, balance_currency, deleted_at is not null as excluida "
@@ -46,8 +47,10 @@ class AccountStoreJdbc implements AccountStore {
             + "and bank_connection_id is null and institution_id = ? and type = ? and balance_currency = ? "
             + "and number_masked = ?";
 
+    // repete os critérios da busca: a pessoa pode ter editado a conta depois dela
     private static final String ADOTA = "update accounts set bank_connection_id = ?, external_id = ?, updated_at = ? "
-            + "where id = ? and user_id = ? and bank_connection_id is null and deleted_at is null";
+            + "where id = ? and user_id = ? and bank_connection_id is null and deleted_at is null "
+            + "and institution_id = ? and type = ? and balance_currency = ? and number_masked = ?";
 
     // um comando só: a soma das efetivadas é balance - opening_balance, lida na linha que o próprio UPDATE trava
     private static final String INFORMA = "update accounts set "
@@ -175,8 +178,9 @@ class AccountStoreJdbc implements AccountStore {
     }
 
     @Override
-    public boolean adopt(UUID userId, UUID id, UUID connectionId, String externalId, Instant now) {
-        return jdbc.update(ADOTA, connectionId, externalId, Timestamp.from(now), id, userId) == 1;
+    public boolean adopt(UUID userId, UUID id, UUID connectionId, UUID institutionId, BankAccount conta, Instant now) {
+        return jdbc.update(ADOTA, connectionId, conta.externalId(), Timestamp.from(now), id, userId, institutionId,
+                conta.type().name(), conta.currency().code(), conta.numberLast4()) == 1;
     }
 
     @Override

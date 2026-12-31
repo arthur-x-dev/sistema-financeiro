@@ -126,6 +126,24 @@ class ContasExternasIT {
     }
 
     @Test
+    void deve_continuar_fechando_quando_o_id_externo_vem_repetido() {
+        // prova (2º confronto): a invariante com id repetido, na adoção e na conta já ligada · mata: ajustar a abertura
+        // duas vezes sobre saldo velho; ficar com a primeira ocorrência
+        UUID dono = usuario();
+        UUID manual = manual(dono);
+        UUID conexao = conexao(dono);
+
+        entregar(dono, conexao, externa("test-ext-1", "500.00"), externa("test-ext-1", "600.00"));
+
+        assertThat(linha(manual)).containsEntry("saldo", "600.0000").containsEntry("abertura", "630.0000");
+
+        entregar(dono, conexao, externa("test-ext-1", "80.00"), externa("test-ext-1", "90.00"));
+
+        assertThat(linha(manual)).containsEntry("saldo", "90.0000").containsEntry("abertura", "120.0000");
+        assertThat(contasDe(dono)).isEqualTo(1);
+    }
+
+    @Test
     void deve_manter_o_saldo_da_conta_adotada_quando_o_banco_nao_o_informa() {
         // prova: sem saldo informado, segue a soma · mata: zerar saldo ou abertura
         UUID dono = usuario();
@@ -167,6 +185,18 @@ class ContasExternasIT {
         assertThat(segunda).isNotIn(primeira, alheia);
         assertThat(linha(primeira)).containsEntry("saldo", "500.0000");
         assertThat(linha(alheia)).containsEntry("saldo", "70.0000").containsEntry("bank_connection_id", null);
+    }
+
+    @Test
+    void deve_adotar_a_propria_conta_ainda_que_outra_pessoa_tenha_uma_igual() {
+        // prova (confronto): a conta alheia não entra na contagem · mata: busca da candidata sem «user_id», que o caso
+        // acima só pega com sobra de outros casos no banco, porque a adoção também filtra o dono
+        manual(usuario());
+        UUID dono = usuario();
+        UUID propria = manual(dono);
+
+        assertThat(entregar(dono, conexao(dono), externa("test-ext-1", null)))
+                .containsExactly(Map.entry("test-ext-1", propria));
     }
 
     @Test

@@ -115,12 +115,13 @@
 - [x] **M-0052** (categoria automática e aprendizado): fechada CONFORME em 2026-12-30. A G4 (a última correção vence, mesmo entre débito e crédito) espera a revisão do Arthur.
 - [x] **M-0053** (tags): fechada CONFORME em 2026-12-30. Causa proposta das emendas de teste, a confirmar pelo Arthur: `E`.
 - [x] **M-0054** (transferências entre contas próprias): fechada CONFORME em 2026-12-30.
+- [x] **M-0062** (leitores de OFX e CSV): DIVERGE três vezes (arquivos feitos para travar a leitura: conta gigante, repetições de hash igual e valor com milhares de zeros; e id repetido por caractere de controle), consertada, e CONFORME no 4º confronto em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0055** (parcelas e lançamento futuro): DIVERGE no 1º confronto (um `Error` num item parava a rodada do job), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária; por repetir a M-0014, avaliar `R`.
 - [x] **M-0057** (comprovantes): DIVERGE no 1º confronto (nome longo recusado; código do 413 em outra rota), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
 - [x] **M-0056** (recorrências): DIVERGE no 1º confronto (exemplo do contrato com data passada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0058** (documentação e fecho da Fase 2): DIVERGE nos dois primeiros confrontos (frases que não batiam com o código), corrigida, e CONFORME no 3º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`.
 - [x] No job `smoke` do PR da M-0058, «baixar depois de recriar o app: 200, bytes iguais» (contêiner não-root com o volume): conferido em 2026-12-30.
-- [ ] **Expurgo que não termina de apagar os arquivos** (LGPD, achado no confronto da M-0058): `DiskAttachmentStorage.deleteAll` para no primeiro arquivo que falha e deixa os seguintes, não há nova tentativa, e uma queda entre o commit e a remoção não deixa registro. Continuar após a falha e varrer as pastas sem dono.
+- [x] **M-0075** (expurgo que não terminava de apagar os comprovantes, LGPD; achado no confronto da M-0058): fechada CONFORME no 1º confronto em 2026-12-30. Uma falha não segura os outros arquivos, e uma varredura de hora em hora apaga o que sobrou.
 - [ ] `Schedule.parse` aceita `FREQ=MONTHLY` e `FREQ=YEARLY` sem dia, e `FREQ=WEEKLY` com dia; só falharia depois, em `after()`. Hoje o `CHECK` da V16 impede que uma regra assim chegue ao banco. Apertar quando a ficha seguinte tocar em `Schedule`.
 - [x] Índice parcial das pendentes em `transactions`, `(booked_at, id) where status = 'PENDING' and deleted_at is null`: criado na V16, com a M-0056.
 - [x] `transactions.transfer_group_id` sem índice (apagar uma transferência percorria as transações da pessoa): índice criado na V16, com a M-0056.
@@ -130,6 +131,8 @@
 - [x] **M-0061** (relay do outbox e filas do RabbitMQ): DIVERGE no 1º confronto (desligamento podia mandar mensagem boa à DLQ; erro de um evento segurava os outros), consertada, e CONFORME no 2º em 2026-12-30, com ressalva para a primeira ficha com consumidor (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `I`, com `E` secundária.
 - [x] **M-0060** (conector bancário simulado): DIVERGE no 1º confronto (com a autenticação pendurada, as chamadas faziam fila de 10 s cada), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `I`.
 - [x] **M-0063** (simulador no compose e segredos da fase): DIVERGE no 1º confronto (segredo escrito de outra forma no `.env` era coberto por um novo), consertada, e CONFORME no 2º em 2026-12-30, com o contêiner provado pelo `smoke` do CI. Causa proposta, a confirmar pelo Arthur: `E`.
+- [x] **M-0064** (conexões bancárias): fechada CONFORME no 1º confronto em 2026-12-30. Sem limite de tentativas por pessoa, e um provedor lento prende uma thread do servidor por tentativa: a M-0069 decide o teto (seção 8 de `docs/fases/fase-3.md`). Causa proposta, a confirmar pelo Arthur: `E` (dois testes de lista fora da expectativa).
+- [x] **M-0065** (contas vindas da conexão): DIVERGE no 1º confronto (adotava conta editada no meio; deadlock com transferência pelo índice único; conta repetida na entrega criava outra), consertada, e CONFORME no 2º em 2026-12-30. Causa proposta, a confirmar pelo Arthur: `E`, com `I` secundária.
 - [x] **M-0049** (lançamento manual com saldo): fechada em 2026-12-30, DIVERGE no 1º confronto e CONFORME no 2º. Causas propostas, a
   confirmar pelo Arthur: `I` na data extrema que dava 500; `E` nas emendas de teste.
 - [x] **M-0048** (categorias): fechada CONFORME em 2026-12-30.
