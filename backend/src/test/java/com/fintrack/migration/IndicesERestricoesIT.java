@@ -839,7 +839,11 @@ class IndicesERestricoesIT {
                 Map.entry("version", "bigint NOT NULL"),
                 Map.entry("deleted_at", "timestamp with time zone NULL"),
                 // M-0056 (V16)
-                Map.entry("recurrence_id", "uuid NULL"), Map.entry("occurrence_date", "date NULL")));
+                Map.entry("recurrence_id", "uuid NULL"), Map.entry("occurrence_date", "date NULL"),
+                // M-0066 (V19)
+                Map.entry("bank_connection_id", "uuid NULL"), Map.entry("external_id", "text NULL"),
+                Map.entry("withdrawn_at", "timestamp with time zone NULL"),
+                Map.entry("duplicate_dismissed_at", "timestamp with time zone NULL")));
         assertThat(consulta("select numeric_precision || ',' || numeric_scale as forma from "
                 + "information_schema.columns where table_name = 'transactions' and column_name = 'amount'"))
                 .extracting(l -> l.get("forma")).containsExactly("19,4");
@@ -873,7 +877,7 @@ class IndicesERestricoesIT {
         recusado("delete from accounts where id = '" + conta + "'", "23503");
         assertThat(consulta("select confdeltype from pg_constraint where contype = 'f' "
                 + "and conrelid = 'public.transactions'::regclass"))
-                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r", "r");
+                .extracting(l -> l.get("confdeltype")).containsExactly("r", "r", "r", "r", "r", "r");
     }
 
     @Test
@@ -893,6 +897,61 @@ class IndicesERestricoesIT {
                     + "and i.indpred is null and a.attname = '" + coluna + "'"))
                     .as("índice não parcial que comece por %s", coluna).isNotEmpty();
         }
+    }
+
+    // ---- M-0066: origem da transação (V19) ----------------------------------------------------------------------
+
+    @Test
+    void deve_guardar_no_banco_a_origem_e_as_chaves_da_importada() throws SQLException {
+        // prova: CHECKs e os dois únicos · mata: sem um CHECK; único parcial pelas vivas (a apagada voltaria); chave do
+        // arquivo sem a conta ou valendo também para a da conexão; único sem predicado (as colunas viram chave, e mudar
+        // o id externo passa a esperar quem insere filha, até o deadlock)
+        assertThat(consulta("select c.relname as nome from pg_index i join pg_class c on c.oid = i.indexrelid "
+                + "where i.indrelid = 'public.transactions'::regclass and i.indisunique and i.indpred is not null"))
+                .extracting(l -> l.get("nome"))
+                .contains("ux_transactions_external", "ux_transactions_file_external");
+        UUID[] d = donoComConta();
+        UUID[] e = donoComConta();
+        UUID conexao = UUID.randomUUID();
+        executar("insert into bank_connections (id, user_id, provider, status, created_at, updated_at, version) "
+                + "values ('" + conexao + "', '" + d[0] + "', 'simulado', 'ACTIVE', now(), now(), 0)");
+        String doBanco = ", bank_connection_id, external_id";
+        String chave = ", '" + conexao + "', 'test-1'";
+        executar(comOrigem(d, "AGGREGATOR", doBanco + ", deleted_at", chave + ", now()"));
+
+        recusado(comOrigem(d, "AGGREGATOR", doBanco, chave), "23505");
+        recusado(comOrigem(e, "AGGREGATOR", doBanco, chave), "23505");
+        executar(comOrigem(d, "OFX", ", external_id, deleted_at", ", 'test-1', now()"));
+        recusado(comOrigem(d, "CSV", ", external_id", ", 'test-1'"), "23505");
+        executar(comOrigem(e, "OFX", ", external_id", ", 'test-1'"));
+
+        recusado(comOrigem(d, "MANUAL", ", external_id", ", 'test-2'"), "23514");
+        recusado(comOrigem(d, "OFX", "", ""), "23514");
+        recusado(comOrigem(d, "OFX", doBanco, ", '" + conexao + "', 'test-3'"), "23514");
+        recusado(comOrigem(d, "AGGREGATOR", ", external_id", ", 'test-4'"), "23514");
+        recusado(comOrigem(d, "AGGREGATOR", doBanco, ", '" + UUID.randomUUID() + "', 'test-5'"), "23503");
+
+        // retirada: só a pendente do provedor, e já fora das listas
+        String marcas = doBanco + ", deleted_at, withdrawn_at";
+        String pendente = comOrigem(d, "AGGREGATOR", marcas, ", '" + conexao + "', 'test-6', now(), now()")
+                .replace("'POSTED'", "'PENDING'");
+        executar(pendente);
+        recusado(comOrigem(d, "AGGREGATOR", marcas, ", '" + conexao + "', 'test-7', now(), now()"), "23514");
+        recusado(comOrigem(d, "AGGREGATOR", doBanco + ", withdrawn_at", ", '" + conexao + "', 'test-8', now()")
+                .replace("'POSTED'", "'PENDING'"), "23514");
+        recusado(comOrigem(d, "MANUAL", ", deleted_at, withdrawn_at", ", now(), now()")
+                .replace("'POSTED'", "'PENDING'"), "23514");
+
+        // suspeita: nunca de si mesma, e dispensada não aponta
+        UUID alvo = UUID.randomUUID();
+        executar(transacao(d[0], d[1], "", "").replaceFirst("values \\('[^']+'", "values ('" + alvo + "'"));
+        executar(transacao(d[0], d[1], ", duplicate_of_id", ", '" + alvo + "'"));
+        recusado(transacao(d[0], d[1], ", duplicate_of_id, duplicate_dismissed_at", ", '" + alvo + "', now()"), "23514");
+        recusado("update transactions set duplicate_of_id = id where id = '" + alvo + "'", "23514");
+    }
+
+    private static String comOrigem(UUID[] d, String origem, String colunas, String valores) {
+        return transacao(d[0], d[1], colunas, valores).replace("'MANUAL'", "'" + origem + "'");
     }
 
     // ---- M-0051: category_rules (V13) ---------------------------------------------------------------------------

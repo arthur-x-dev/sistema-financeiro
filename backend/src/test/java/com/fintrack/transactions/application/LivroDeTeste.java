@@ -7,6 +7,7 @@ import com.fintrack.categories.application.port.in.Category;
 import com.fintrack.categories.application.port.in.LearnCategory;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.money.Money;
+import com.fintrack.shared.outbox.OutboxEvent;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.transactions.application.port.in.Transaction;
 import com.fintrack.transactions.application.port.out.TransactionStore;
@@ -60,6 +61,8 @@ final class LivroDeTeste implements TransactionStore {
     /** O que aconteceu, na ordem, com «fora:» quando não havia transação. */
     final List<String> passos = new ArrayList<>();
     final List<EventoDeAuditoria> auditados = new ArrayList<>();
+    /** M-0066: o que foi para o outbox. */
+    final List<OutboxEvent> eventos = new ArrayList<>();
     UUID contaSumida;
     /** M-0054: os ids, na ordem em que a exclusão os pediu. */
     final List<UUID> excluidas = new ArrayList<>();
@@ -96,6 +99,7 @@ final class LivroDeTeste implements TransactionStore {
             Map<UUID, Transaction> antesDasLinhas = new LinkedHashMap<>(linhas);
             Map<UUID, BigDecimal> antesDosSaldos = new LinkedHashMap<>(saldos);
             int antesDaTrilha = auditados.size();
+            int antesDosEventos = eventos.size();
             try {
                 return acao.doInTransaction(new SimpleTransactionStatus());
             } catch (RuntimeException | Error e) {
@@ -104,6 +108,7 @@ final class LivroDeTeste implements TransactionStore {
                 linhas.putAll(antesDasLinhas);
                 saldos.putAll(antesDosSaldos);
                 auditados.subList(antesDaTrilha, auditados.size()).clear();
+                eventos.subList(antesDosEventos, eventos.size()).clear();
                 throw e;
             } finally {
                 emTransacao = false;
@@ -126,6 +131,13 @@ final class LivroDeTeste implements TransactionStore {
                 evento -> {
                     passo("trilha");
                     auditados.add(evento);
+                }, evento -> {
+                    // M-0066: sem passo quando há transação, para a ordem das outras travas seguir como estava
+                    if (!emTransacao) {
+                        passo("outbox");
+                    }
+                    eventos.add(evento);
+                    return UUID.randomUUID();
                 }, relogio, transacao);
     }
 

@@ -11,6 +11,8 @@ import com.fintrack.categories.application.port.in.LockCategory;
 import com.fintrack.shared.audit.EventoDeAuditoria;
 import com.fintrack.shared.audit.TrilhaDeAuditoria;
 import com.fintrack.shared.money.Money;
+import com.fintrack.shared.outbox.Outbox;
+import com.fintrack.shared.outbox.OutboxEvent;
 import com.fintrack.shared.problem.CampoInvalidoException;
 import com.fintrack.shared.problem.ConflitoException;
 import com.fintrack.shared.problem.NaoAutenticadoException;
@@ -56,6 +58,9 @@ import org.springframework.transaction.support.TransactionOperations;
  * <p>Só a efetivada mexe no saldo. O que nasce pendente, e a troca de conta de uma pendente, ainda movem zero na conta,
  * que assim é travada e conferida: sem isso a exclusão dela passaria ao lado.
  *
+ * <p>Toda transação nova vai também ao outbox, na mesma transação de banco. Na que veio de fora ({@code origin} que não é
+ * {@code MANUAL}) a pessoa só muda nota, tags e categoria: o resto é de quem a mandou.
+ *
  * <p>A transferência é um par de linhas com o mesmo grupo: na criação as duas são inseridas antes das contas; na
  * exclusão as duas são travadas pelo id, seja qual for a perna pedida, e só então as contas.
  */
@@ -66,7 +71,7 @@ public final class TransactionService
     private static final Logger LOG = LoggerFactory.getLogger(TransactionService.class);
     private static final String ENTIDADE = "transaction";
     /** «Transferência», a categoria de sistema da V11: não se exclui, e por isso não se trava. */
-    private static final UUID CATEGORIA_DE_TRANSFERENCIA = UUID.fromString("01940000-0000-7000-8000-000000000017");
+    static final UUID CATEGORIA_DE_TRANSFERENCIA = UUID.fromString("01940000-0000-7000-8000-000000000017");
     private static final LocalDate PRIMEIRO_DIA = LocalDate.of(1900, 1, 1);
     /** Folga maior que qualquer fuso, para recusar antes de converter o que o {@code LocalDate} não representa. */
     private static final Duration FOLGA_DE_FUSO = Duration.ofDays(2);
@@ -81,12 +86,13 @@ public final class TransactionService
     private final LearnCategory aprendizado;
     private final FindProfile perfis;
     private final TrilhaDeAuditoria trilha;
+    private final Outbox outbox;
     private final Clock clock;
     private final TransactionOperations transacao;
 
     public TransactionService(TransactionStore transacoes, FindAccount contas, MoveBalance saldos,
             LockCategory categorias, Categorizer motor, LearnCategory aprendizado, FindProfile perfis,
-            TrilhaDeAuditoria trilha, Clock clock, TransactionOperations transacao) {
+            TrilhaDeAuditoria trilha, Outbox outbox, Clock clock, TransactionOperations transacao) {
         this.transacoes = Objects.requireNonNull(transacoes);
         this.contas = Objects.requireNonNull(contas);
         this.saldos = Objects.requireNonNull(saldos);
@@ -95,6 +101,7 @@ public final class TransactionService
         this.aprendizado = Objects.requireNonNull(aprendizado);
         this.perfis = Objects.requireNonNull(perfis);
         this.trilha = Objects.requireNonNull(trilha);
+        this.outbox = Objects.requireNonNull(outbox);
         this.clock = Objects.requireNonNull(clock);
         this.transacao = Objects.requireNonNull(transacao);
     }
@@ -251,6 +258,8 @@ public final class TransactionService
         }
         registrar(comando.userId(), "TRANSACTION_CREATED", debito.id(), comando.ip(), null);
         registrar(comando.userId(), "TRANSACTION_CREATED", credito.id(), comando.ip(), null);
+        outbox.append(criada(comando.userId(), debito));
+        outbox.append(criada(comando.userId(), credito));
         return new Transfer(grupo, debito, credito);
     }
 
@@ -318,6 +327,7 @@ public final class TransactionService
         // a ocorrência quem cria é o sistema
         UUID ator = comando.occurrence() == null ? comando.userId() : null;
         criadas.forEach(t -> registrar(ator, "TRANSACTION_CREATED", t.id(), comando.ip(), null));
+        criadas.forEach(t -> outbox.append(criada(comando.userId(), t)));
         return criadas.get(0);
     }
 
@@ -363,7 +373,7 @@ public final class TransactionService
                 tipo);
     }
 
-    private static Transaction.CategorySource origemDe(CategoryRule.Source regra) {
+    static Transaction.CategorySource origemDe(CategoryRule.Source regra) {
         return switch (regra) {
             case USER -> Transaction.CategorySource.RULE;
             case LEARNED -> Transaction.CategorySource.LEARNED;
@@ -379,7 +389,12 @@ public final class TransactionService
         // a categoria antes da linha: quem a está excluindo passa na frente sem que esta correção segure nada
         Category categoria = categorias.lock(dono, comando.categoryId())
                 .orElseThrow(TransactionService::categoriaDesconhecida);
-        exigirCombinacao(categoria, atual.direction(), "categoryId");
+        // na que veio de fora, é pela categoria que a pessoa marca a transferência entre as próprias contas
+        boolean transferencia = atual.origin() != Transaction.Origin.MANUAL
+                && categoria.kind() == Category.Kind.TRANSFER;
+        if (!transferencia) {
+            exigirCombinacao(categoria, atual.direction(), "categoryId");
+        }
         Transaction corrigida = new Transaction(atual.id(), atual.accountId(), atual.amount(), atual.direction(),
                 atual.status(), atual.bookedAt(), atual.description(), atual.merchantName(), comando.categoryId(),
                 Transaction.CategorySource.USER, atual.origin(), atual.notes(), atual.international(),
@@ -389,8 +404,10 @@ public final class TransactionService
                 .orElseThrow(() -> recusaDe(dono, comando.id()));
         registrar(dono, "TRANSACTION_UPDATED", comando.id(), comando.ip(), Map.of("fields", List.of("categoryId")));
         // por último: a regra vem depois da linha da transação na ordem de trava
-        aprendizado.learn(new LearnCategory.Command(dono, gravada.merchantName(), gravada.description(),
-                comando.categoryId(), comando.ip()));
+        if (!transferencia) {
+            aprendizado.learn(new LearnCategory.Command(dono, gravada.merchantName(), gravada.description(),
+                    comando.categoryId(), comando.ip()));
+        }
         return gravada;
     }
 
@@ -400,7 +417,8 @@ public final class TransactionService
         if (atual.version() != comando.expectedVersion()) {
             throw new ConflitoException();
         }
-        if (atual.transferGroupId() != null && !soNotaETags(comando)) {
+        boolean soAnota = atual.transferGroupId() != null || atual.origin() != Transaction.Origin.MANUAL;
+        if (soAnota && !soNotaETags(comando)) {
             throw new ConflitoException();
         }
         Transaction mudada = aplicar(atual, comando);
@@ -472,7 +490,7 @@ public final class TransactionService
         return um.toString().compareTo(outro.toString());
     }
 
-    /** O que se edita numa perna sem desfazer o par: campo presente conta, mesmo igual ao atual. */
+    /** O que se edita numa perna ou numa importada: campo presente conta, mesmo igual ao atual. */
     private static boolean soNotaETags(UpdateTransaction.Command c) {
         return camposDe(c).stream().allMatch(campo -> campo.equals("notes") || campo.equals("tags"));
     }
@@ -555,8 +573,14 @@ public final class TransactionService
         return t.direction().effect(t.amount());
     }
 
+    /** O aviso da transação nova: só ids. */
+    static OutboxEvent criada(UUID dono, Transaction t) {
+        return new OutboxEvent("Transaction", t.id(), "TransactionCreated",
+                Map.of("userId", dono, "accountId", t.accountId(), "transactionId", t.id()));
+    }
+
     /** O que a transação pôs no saldo: a pendente, nada. */
-    private static Money noSaldo(Transaction t) {
+    static Money noSaldo(Transaction t) {
         return t.status() == Transaction.Status.POSTED ? efeito(t) : zero(t.amount());
     }
 

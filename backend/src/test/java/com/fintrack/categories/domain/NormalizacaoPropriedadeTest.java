@@ -2,6 +2,8 @@ package com.fintrack.categories.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+// M-0066: o normalizador mudou para shared.text; os casos são os mesmos
+import com.fintrack.shared.text.TextNormalizer;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;

@@ -1,4 +1,4 @@
-package com.fintrack.categories.domain;
+package com.fintrack.shared.text;
 
 import java.text.Normalizer;
 import java.util.Locale;

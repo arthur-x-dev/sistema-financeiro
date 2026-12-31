@@ -57,7 +57,9 @@ class LgpdColetaIT {
                     "booked_at", "description", "merchant_name", "category_id", "category_source", "origin",
                     "transfer_group_id", "installment_group_id", "installment_number", "installment_total",
                     "international", "duplicate_of_id", "notes", "created_at", "updated_at", "created_by", "version",
-                    "deleted_at", "recurrence_id", "occurrence_date")),
+                    "deleted_at", "recurrence_id", "occurrence_date",
+                    // M-0066: de onde veio, o id externo e as duas marcas
+                    "bank_connection_id", "external_id", "withdrawn_at", "duplicate_dismissed_at")),
             Map.entry("recurrences", Set.of("id", "user_id", "account_id", "amount", "currency", "direction",
                     "description", "merchant_name", "category_id", "rrule", "next_occurrence", "end_date",
                     "created_at", "updated_at", "created_by", "version", "deleted_at")),

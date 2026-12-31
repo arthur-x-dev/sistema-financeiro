@@ -5,7 +5,7 @@ import com.fintrack.categories.application.port.in.Category;
 import com.fintrack.categories.application.port.in.CategoryRule;
 import com.fintrack.categories.application.port.out.CategoryRuleStore;
 import com.fintrack.categories.application.port.out.CategoryStore;
-import com.fintrack.categories.domain.TextNormalizer;
+import com.fintrack.shared.text.TextNormalizer;
 import java.util.Comparator;
 import java.util.Objects;
 import java.util.Optional;
