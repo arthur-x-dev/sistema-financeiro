@@ -70,9 +70,10 @@ class TransactionStoreJdbc implements TransactionStore {
     private static final String HA_NA_CONTA = "select exists (select 1 from transactions "
             + "where account_id = ? and user_id = ? and deleted_at is null)";
 
+    // também a retirada pelo banco, que pode voltar às listas
     private static final String SOLTA_CATEGORIA = "update transactions set category_id = null, "
             + "category_source = 'NONE', updated_at = ?, version = version + 1 "
-            + "where user_id = ? and category_id = ? and deleted_at is null";
+            + "where user_id = ? and category_id = ? and (deleted_at is null or withdrawn_at is not null)";
 
     private static final String DESMARCA = "delete from transaction_tags where transaction_id = ? and user_id = ?";
 

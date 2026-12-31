@@ -49,9 +49,13 @@ class IngestionStoreJdbc implements IngestionStore {
             + "as suspected from transactions where user_id = ? and account_id = ? and booked_at >= ? "
             + "and booked_at < ? and amount = ? and direction = ? order by id";
 
+    // a que volta perde o apontamento se, enquanto fora, outra viva passou a apontar para a mesma linha
     private static final String MUDA = "update transactions set amount = ?, direction = ?, status = ?, booked_at = ?, "
             + "description = ?, merchant_name = ?, category_id = ?, category_source = ?, bank_connection_id = ?, "
-            + "external_id = ?, deleted_at = case when ? then coalesce(deleted_at, ?) end, "
+            + "external_id = ?, duplicate_of_id = case when deleted_at is not null and not ? and exists (select 1 "
+            + "from transactions d where d.duplicate_of_id = transactions.duplicate_of_id and d.id <> transactions.id "
+            + "and d.deleted_at is null) then null else duplicate_of_id end, "
+            + "deleted_at = case when ? then coalesce(deleted_at, ?) end, "
             + "withdrawn_at = case when ? then coalesce(withdrawn_at, ?) end, updated_at = ?, version = version + 1 "
             + "where id = ? and user_id = ? and version = ?";
 
@@ -101,8 +105,8 @@ class IngestionStoreJdbc implements IngestionStore {
         Timestamp agora = Timestamp.from(now);
         return jdbc.update(MUDA, t.amount().amount(), t.direction().name(), t.status().name(), emUtc(t.bookedAt()),
                 t.description(), t.merchantName(), t.categoryId(), t.categorySource().name(), changed.connectionId(),
-                changed.externalId(), changed.deleted(), agora, changed.withdrawn(), agora, agora, t.id(), userId,
-                expectedVersion) == 1;
+                changed.externalId(), changed.deleted(), changed.deleted(), agora, changed.withdrawn(), agora, agora,
+                t.id(), userId, expectedVersion) == 1;
     }
 
     @Override

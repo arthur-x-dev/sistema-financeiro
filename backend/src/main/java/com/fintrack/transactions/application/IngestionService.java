@@ -232,9 +232,9 @@ public final class IngestionService implements IngestTransactions {
     }
 
     private static boolean idAceito(String idExterno) {
-        // o Postgres não guarda U+0000 em texto
+        // o Postgres não guarda U+0000, e o surrogate sem par não volta igual dele
         return idExterno != null && !idExterno.isBlank() && idExterno.length() <= ID_EXTERNO_MAXIMO
-                && idExterno.indexOf('\0') < 0;
+                && idExterno.codePoints().noneMatch(p -> p == 0 || Character.getType(p) == Character.SURROGATE);
     }
 
     private static boolean serve(Lote lote, Item item, AccountView conta, LocalDate ultimoDia) {
