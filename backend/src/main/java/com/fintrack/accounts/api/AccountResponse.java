@@ -33,11 +33,14 @@ record AccountResponse(
         @Schema(description = "openapi.contas.version", requiredMode = Schema.RequiredMode.REQUIRED)
         long version,
         @Schema(description = "openapi.contas.createdAt", requiredMode = Schema.RequiredMode.REQUIRED)
-        Instant createdAt) {
+        Instant createdAt,
+        @Schema(description = "openapi.contas.bankConnectionId") @JsonInclude(JsonInclude.Include.NON_NULL)
+        UUID bankConnectionId) {
 
     static AccountResponse de(AccountView c) {
         return new AccountResponse(c.id(), c.type(), c.name(), c.institutionId(), c.numberLast4(), c.openingBalance(),
-                c.balance(), c.creditLimit(), c.closingDay(), c.dueDay(), c.version(), c.createdAt());
+                c.balance(), c.creditLimit(), c.closingDay(), c.dueDay(), c.version(), c.createdAt(),
+                c.bankConnectionId());
     }
 
     @Override

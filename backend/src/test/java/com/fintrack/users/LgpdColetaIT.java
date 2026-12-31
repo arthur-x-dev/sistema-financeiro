@@ -46,7 +46,9 @@ class LgpdColetaIT {
                     "correlation_id", "details")),
             Map.entry("accounts", Set.of("id", "user_id", "institution_id", "type", "name", "number_masked", "opening_balance",
                     "balance", "balance_currency", "balance_updated_at", "credit_limit", "closing_day", "due_day",
-                    "created_at", "updated_at", "created_by", "version", "deleted_at")),
+                    "created_at", "updated_at", "created_by", "version", "deleted_at",
+                    // M-0065: de qual conexão a conta veio e como o banco a chama
+                    "bank_connection_id", "external_id")),
             // M-0057: a lista dos anexos, não os bytes (D6); o sha256 é bytea e não sai
             Map.entry("attachments", Set.of("id", "user_id", "transaction_id", "storage_key", "file_name",
                     "content_type",

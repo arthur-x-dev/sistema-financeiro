@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * ADR-0002 4.5 item 3: migration que altera tabela existente roda sobre dados. A primeira é a V16 (M-0056), que
- * acrescenta colunas, restrições e índices a {@code transactions}.
+ * acrescenta colunas, restrições e índices a {@code transactions}; a V18 (M-0065) faz o mesmo em {@code accounts}.
  */
 @Tag("migracao")
 class MigracaoSobreDadosIT {
@@ -52,5 +52,26 @@ class MigracaoSobreDadosIT {
         assertThat(linhas(banco, "select count(*) from transactions where recurrence_id is null "
                 + "and occurrence_date is null")).containsExactly("6");
         assertThat(linhas(banco, "select count(*) from recurrences")).containsExactly("0");
+    }
+
+    @Test
+    void deve_preservar_as_contas_existentes_e_deixa_las_manuais_ao_chegar_na_v18() throws SQLException {
+        // prova: a V18 altera accounts com dado · mata: coluna NOT NULL; default que ligue a conta antiga; update no
+        // que havia
+        DataSource banco = BancoDescartavel.migradoAte("14");
+        try (Connection c = banco.getConnection(); Statement s = c.createStatement()) {
+            s.execute(Repo.ler(Repo.doRepositorio("backend/src/test/resources/db/dados/V14__transacoes.sql")));
+        }
+        String foto = "select concat_ws('|', id, user_id, institution_id, type, name, number_masked, "
+                + "opening_balance, balance, balance_updated_at, updated_at, version, deleted_at) from accounts "
+                + "order by id";
+        List<String> antes = linhas(banco, foto);
+        assertThat(antes).hasSize(1);
+
+        Flyway.configure().dataSource(banco).locations("classpath:db/migration").cleanDisabled(true).load().migrate();
+
+        assertThat(linhas(banco, foto)).isEqualTo(antes);
+        assertThat(linhas(banco, "select count(*) from accounts where bank_connection_id is null "
+                + "and external_id is null")).containsExactly("1");
     }
 }

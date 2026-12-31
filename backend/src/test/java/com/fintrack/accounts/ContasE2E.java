@@ -2,6 +2,12 @@ package com.fintrack.accounts;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fintrack.accounts.application.port.in.BankAccount;
+import com.fintrack.accounts.application.port.in.LinkBankAccounts;
+import com.fintrack.accounts.application.port.in.LinkBankAccountsCommand;
+import com.fintrack.accounts.domain.AccountType;
+import com.fintrack.shared.money.CurrencyCode;
+import com.fintrack.shared.money.Money;
 import com.fintrack.testsupport.ApiClient;
 import com.fintrack.testsupport.Cadastros;
 import com.fintrack.testsupport.E2ETest;
@@ -34,6 +40,9 @@ class ContasE2E {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    LinkBankAccounts ligar;
 
     private record Sessao(UUID usuario, String access) {
     }
@@ -276,5 +285,67 @@ class ContasE2E {
         assertThat(r.statusCode()).as(r.asString()).isEqualTo(201);
         assertThat(jdbc.queryForObject("select balance - opening_balance from accounts where user_id = ?",
                 BigDecimal.class, s.usuario())).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    // M-0065: contas conectadas. A conexão é semeada no banco; quem a cria e sincroniza é de outras fichas.
+    private UUID conexao(Sessao s) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into bank_connections (id, user_id, institution_id, provider, status, created_at, "
+                + "updated_at, version) values (?, ?, cast(? as uuid), 'simulado', 'ACTIVE', now(), now(), 0)", id,
+                s.usuario(), instituicao("Nubank"));
+        return id;
+    }
+
+    private Map<String, UUID> entregar(Sessao s, UUID conexao, String saldo) {
+        return ligar.link(new LinkBankAccountsCommand(s.usuario(), conexao,
+                UUID.fromString(instituicao("Nubank")), List.of(new BankAccount("test-ext-1", AccountType.CHECKING,
+                        "Teste do Banco", "0042", new CurrencyCode("BRL"), Money.of(saldo, "BRL")))));
+    }
+
+    @Test
+    void deve_mostrar_a_conta_conectada_com_o_saldo_do_banco_fechando_com_as_efetivadas(ApiClient api) {
+        // prova: o «Pronto quando» da fase, o campo novo e o 409 · mata: saldo do banco somado ao das transações;
+        // abertura não ajustada; bankConnectionId ausente; externalId publicado; PATCH da abertura aceito
+        Sessao s = entrar(api);
+        String id = criada(api, s, corpo("Teste Manual", "CHECKING", "numberLast4", "0042",
+                "institutionId", instituicao("Nubank")));
+        assertThat((Object) ler(api, s, ROTA + "/" + id).jsonPath().get("bankConnectionId")).isNull();
+        Response lancada = api.requisicao().header("Authorization", "Bearer " + s.access())
+                .contentType("application/json")
+                .body(Cadastros.json(Map.of("accountId", id, "amount", dinheiro("30.00", "BRL"), "direction", "DEBIT",
+                        "bookedAt", "2026-01-10T12:00:00Z", "description", "Teste Compra")))
+                .post("/api/v1/transactions");
+        assertThat(lancada.statusCode()).as(lancada.asString()).isEqualTo(201);
+        UUID conexao = conexao(s);
+
+        assertThat(entregar(s, conexao, "500.00")).containsExactly(Map.entry("test-ext-1", UUID.fromString(id)));
+
+        Response r = ler(api, s, ROTA + "/" + id);
+        assertThat(r.jsonPath().getString("bankConnectionId")).isEqualTo(conexao.toString());
+        assertThat(r.jsonPath().getMap("balance")).isEqualTo(dinheiro("500.00", "BRL"));
+        assertThat(r.jsonPath().getMap("openingBalance")).isEqualTo(dinheiro("530.00", "BRL"));
+        assertThat(r.asString()).doesNotContain("test-ext-1", "externalId");
+        assertThat(jdbc.queryForObject("select a.balance - a.opening_balance - coalesce(sum(case t.direction when "
+                + "'CREDIT' then t.amount else -t.amount end), 0) from accounts a left join transactions t on "
+                + "t.account_id = a.id and t.status = 'POSTED' and t.deleted_at is null where a.id = cast(? as uuid) "
+                + "group by a.id", BigDecimal.class, id)).isEqualByComparingTo(BigDecimal.ZERO);
+        ProblemaHttp.exige(editar(api, s, id, "\"0\"", Map.of("openingBalance", dinheiro("530.00", "BRL"))), 409,
+                "conflict", ROTA + "/" + id);
+        assertThat(editar(api, s, id, "\"0\"", Map.of("name", "Teste Minha")).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void deve_excluir_a_conta_conectada_sem_transacao_e_nao_a_recriar(ApiClient api) {
+        // prova: o DELETE não muda e a excluída não renasce · mata: 409 para conta conectada; conta nova na entrega
+        // seguinte
+        Sessao s = entrar(api);
+        UUID conexao = conexao(s);
+        String id = entregar(s, conexao, "10.00").get("test-ext-1").toString();
+
+        assertThat(excluir(api, s, id).statusCode()).isEqualTo(204);
+
+        assertThat(entregar(s, conexao, "20.00")).isEmpty();
+        assertThat(ler(api, s, ROTA).jsonPath().getList("content")).isEmpty();
+        assertThat(contasDe(s)).isEqualTo(1);
     }
 }

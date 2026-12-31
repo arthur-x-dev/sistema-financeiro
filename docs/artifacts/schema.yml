@@ -1,12 +1,12 @@
 # Esquema do banco (PostgreSQL 16) conforme as migrations em backend/src/main/resources/db/migration.
 # Formato livre: tabela, colunas com tipo e nulidade, chave primária e índices. Acompanha a fonte no mesmo commit.
-# Estado: V17 (M-0064, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
+# Estado: V18 (M-0065, 2026-12-30): V1 de infraestrutura, a trilha de auditoria (V2), usuários e consentimentos (V3), os
 # refresh tokens (V4), os tokens de redefinição de senha (V5), os access tokens revogados (V6) e o
 # índice que o expurgo dos refresh tokens usa (V7), o de um consentimento vigente por finalidade (V8), os pedidos de
 # exportação dos próprios dados (V9), as instituições e contas (V10), as categorias (V11), as transações (V12),
 # as regras de categoria (V13), as tags (V14), os comprovantes (V15), as recorrências (V16)
-# e as conexões bancárias (V17).
-versao_do_esquema: 17
+# as conexões bancárias (V17) e a ligação das contas a elas (V18).
+versao_do_esquema: 18
 migrations:
   - versao: 1
     arquivo: V1__infraestrutura_shedlock_e_outbox.sql
@@ -42,6 +42,8 @@ migrations:
     arquivo: V16__recorrencias.sql
   - versao: 17
     arquivo: V17__conexoes_bancarias.sql
+  - versao: 18
+    arquivo: V18__contas_da_conexao.sql
 tabelas:
   shedlock:
     descricao: Lock distribuído dos jobs agendados (esquema padrão do ShedLock para JDBC).
@@ -245,7 +247,9 @@ tabelas:
       Contas e cartões de cada usuário, com exclusão lógica. balance nasce igual a opening_balance e só muda por UPDATE
       relativo. number_masked guarda os 4 últimos dígitos, nunca o número. type é CHECKING, SAVINGS, CREDIT_CARD,
       INVESTMENT, CASH ou OTHER; credit_limit (positivo), closing_day e due_day (1 a 31) só existem em CREDIT_CARD. As
-      chaves estrangeiras são ON DELETE RESTRICT: o expurgo apaga as contas antes do usuário.
+      chaves estrangeiras são ON DELETE RESTRICT: o expurgo apaga as contas antes das conexões e do usuário.
+      bank_connection_id e external_id (o nome que o banco dá à conta) vêm juntos, só na conta conectada; o par é único,
+      também entre as excluídas. Nela, opening_balance se ajusta ao saldo informado pelo banco.
       A aplicação (fintrack_app) tem SELECT, INSERT, UPDATE e DELETE (privilégio padrão do esquema); TRUNCATE, ninguém.
     colunas:
       id: {tipo: uuid, nulo: false}
@@ -266,6 +270,8 @@ tabelas:
       created_by: {tipo: uuid, nulo: true}
       version: {tipo: bigint, nulo: false}
       deleted_at: {tipo: timestamptz, nulo: true}
+      bank_connection_id: {tipo: uuid, nulo: true, referencia: bank_connections.id}
+      external_id: {tipo: text, nulo: true}
     chave_primaria: [id]
     indices:
       - nome: ix_accounts_user_ativas
@@ -275,6 +281,13 @@ tabelas:
         colunas: [user_id]
       - nome: ix_accounts_institution
         colunas: [institution_id]
+      - nome: ux_accounts_external
+        colunas: [bank_connection_id, external_id]
+        unico: true
+        parcial: bank_connection_id IS NOT NULL
+    restricoes:
+      - nome: ck_accounts_external
+        regra: (bank_connection_id is null) = (external_id is null)
   category_rules:
     descricao: >-
       Regras de categoria de cada pessoa. O padrão é gravado normalizado pela aplicação (minúsculas, sem acento, espaço
