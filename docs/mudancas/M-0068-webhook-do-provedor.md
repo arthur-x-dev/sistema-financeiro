@@ -2,7 +2,7 @@
 id: M-0068
 titulo: Receber o webhook do provedor uma vez só e levar o aviso até a conexão
 origem: docs/fases/fase-3.md, seção «M-0068», com as seções 1, 5.3 a 5.5, 6 (D2 e D8) e 8 (aprovadas pelo Arthur em 2026-12-30)
-status: em-execucao
+status: fechada
 expectativa_commit: 4690226
 ultimo_commit: 77a5a25
 arquivos:
@@ -133,10 +133,10 @@ TrilhaDeAuditoria, Outbox, Clock, TransactionOperations)`, `api.WebhookControlle
 `InvalidSignatureException(Reason HEADER|SIGNATURE|WINDOW)`.
 
 ## Pronto quando
-- [ ] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
-- [ ] E2E 4 em `task test:e2e`: repetido 200, um evento e uma publicação; pedido recusado não deixa linha
-- [ ] `task test`, `task test:it`, `task test:e2e`, `task lint` e `task api:check` verdes; `schema.yml` com a V20
-- [ ] `task mutation:diff` mede `integrations` e `auth` (já no alcance) com ≥ 70%
+- [x] Os testes de `testes:` passam (vermelhos em `expectativa_commit`)
+- [x] E2E 4 em `task test:e2e`: repetido 200, um evento e uma publicação; pedido recusado não deixa linha
+- [x] `task test`, `task test:it`, `task test:e2e`, `task lint` e `task api:check` verdes; `schema.yml` com a V20
+- [x] `task mutation:diff` mede `integrations` e `auth` (já no alcance) com ≥ 70%
 
 **Entra na `main`** depois da M-0065 (V18) e da M-0066 (V19). O Flyway não reclama do buraco em banco novo, que é o dos testes,
 e nenhum teste exige versões seguidas; um banco que aplicasse a V20 antes reprovaria depois no `validate`.
@@ -266,3 +266,7 @@ de `conclude` foi corrigido. Não conta como defeito; o caso do 1º confronto ex
 **Junção com a M-0065 e a M-0066, 2026-12-31:** `ExpurgoDasConexoes` passou a fazer dois `delete`, e `OrdemDoExpurgoTest` agora
 exige contas, avisos e conexões nessa ordem (morre sem o `@Order` das contas e com os `delete` trocados); 164 casos verdes, com os
 `Webhook*`, `Lgpd*IT`, migração e esquema; a suíte inteira fica com o loop principal.
+
+**Suíte completa, loop principal (2026-12-31), com a M-0065 e a M-0066 juntas:** `task cover` (3558 testes de unidade e 1257 de
+integração e E2E), `task lint` e `task api:check` verdes. `task mutation:diff`, medida antes da junção: 89 de 119 (75%), 21 deles
+em código que a medição não executa. `gitleaks` sobre o histórico, sem achado.
