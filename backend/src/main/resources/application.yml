@@ -137,6 +137,19 @@ fintrack:
     crypto:
       keys: ${FINTRACK_CRYPTO_KEYS:}
       active-key-id: ${FINTRACK_CRYPTO_ACTIVE_KEY_ID:}
+    # Agregador bancário (M-0060). Sem provedor, não há agregador e nada daqui é conferido; com ele, o que faltar derruba
+    # a partida. Em prod, o simulado só sobe com a permissão igual a `true`.
+    aggregator:
+      provider: ${FINTRACK_AGGREGATOR_PROVIDER:}
+      allow-simulated: ${FINTRACK_AGGREGATOR_ALLOW_SIMULATED:false}
+      base-url: ${FINTRACK_AGGREGATOR_BASE_URL:}
+      client-id: ${FINTRACK_AGGREGATOR_CLIENT_ID:}
+      client-secret: ${FINTRACK_AGGREGATOR_CLIENT_SECRET:}
+    # Segredo que assina os avisos do provedor, com 32 caracteres ou mais; o anterior só vale durante a rotação.
+    webhook:
+      simulado:
+        secret: ${FINTRACK_WEBHOOK_SECRET_SIMULADO:}
+        previous-secret: ${FINTRACK_WEBHOOK_SECRET_SIMULADO_PREVIOUS:}
   # Cadastro (M-0006): OPEN deixa aberto; FIRST_USER_ONLY (padrão de prod) fecha depois do primeiro usuário, que vira ADMIN.
   # Só os dois valores exatos: qualquer outro derruba a partida (um erro de digitação não pode abrir o cadastro).
   signup:

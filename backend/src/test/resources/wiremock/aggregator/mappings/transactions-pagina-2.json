@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/sim/v1/connections/[A-Za-z0-9_-]{1,64}/transactions",
+    "queryParameters": {"since": {"matches": ".+"}, "cursor": {"equalTo": "exemplo-pagina-2"}},
+    "headers": {"Authorization": {"matches": "Bearer .+"}, "X-Connection-Secret": {"matches": ".+"}}
+  },
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json"},
+    "jsonBody": {
+      "items": [
+        {"transactionId": "exemplo-t3", "accountId": "exemplo-cartao", "status": "posted", "amount": "-89.90", "currency": "BRL", "bookedAt": "2025-11-07T12:00:00Z", "description": "Assinatura de exemplo", "merchantName": "Loja Exemplo"},
+        {"transactionId": "exemplo-t4", "accountId": "exemplo-cartao", "status": "posted", "amount": "120.00", "currency": "BRL", "bookedAt": "2025-11-10T12:00:00Z", "description": "Pagamento de fatura de exemplo"}
+      ]
+    }
+  }
+}

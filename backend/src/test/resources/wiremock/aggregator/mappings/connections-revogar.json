@@ -1,0 +1,8 @@
+{
+  "request": {
+    "method": "DELETE",
+    "urlPathPattern": "/sim/v1/connections/[A-Za-z0-9_-]{1,64}",
+    "headers": {"Authorization": {"matches": "Bearer .+"}, "X-Connection-Secret": {"matches": ".+"}}
+  },
+  "response": {"status": 204}
+}
