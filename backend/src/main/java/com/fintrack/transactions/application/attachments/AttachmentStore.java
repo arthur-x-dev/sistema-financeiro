@@ -1,8 +1,10 @@
 package com.fintrack.transactions.application.attachments;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** As linhas dos comprovantes. Tudo recortado pelo dono; transação ou anexo excluído não aparece. */
@@ -27,4 +29,7 @@ public interface AttachmentStore {
 
     /** Apaga de vez todas as linhas da pessoa, as excluídas inclusive. */
     void purge(UUID userId);
+
+    /** Dos informados, os que têm o expurgo registrado na trilha e já não têm usuário. */
+    Set<UUID> purged(Collection<UUID> userIds);
 }
